@@ -182,10 +182,16 @@ class JournalRepository(private val storage: DeviceStorage, private val http: Au
 
     suspend fun review(days: String, refresh: Boolean, summary: Boolean = false): ReviewResponse {
         require(days in listOf("7", "30", "all"))
-        return ServerJson.decodeFromString(authorized("/api/digest/synthesis", mapOf(
+        // Saved writing must remain readable independently of AI availability.
+        if (summary) return savedReviewSummary(moments(), days).copy(status = "summary")
+        val key = state.value.accountKey() ?: error("Sign in to open your review.")
+        val expectedGeneration = generation
+        val response = ServerJson.decodeFromString<ReviewResponse>(authorized("/api/digest/synthesis", mapOf(
             "days" to days, "timezone" to ZoneId.systemDefault().id, "refresh" to if (refresh) "1" else "0",
             "summary" to if (summary) "1" else "0",
         ), timeoutSeconds = if (summary) 30 else 175))
+        checkAccount(key, expectedGeneration)
+        return response
     }
 
     suspend fun graph(): GraphResponse = ServerJson.decodeFromString(authorized("/api/graph"))

@@ -79,3 +79,13 @@ JVM tests cover URL validation, PKCE and callback validation, retry identity, ac
 With a device connected, run `:app:connectedDebugAndroidTest` for the preview navigation/editor smoke test. Live validation still requires signing in on a device, saving a moment, restarting the app, checking draft recovery, sharing text into it, and comparing two accounts against a properly configured backend. An APK build or JVM test does not establish that live Google OAuth has been configured.
 
 `TasksIntegrationTest` uses a synthetic on-device HTTP backend to exercise authenticated task loading, completion/Undo, widget check actions, and notification deduplication/cancellation. Run it on a disposable emulator; it skips an existing signed-in account. JVM tests cover reminder times, overdue/undated exclusion, account boundaries, failed completions, and stale task reads. `node tests/live-tasks.cjs` after compiling test sources checks real Gemini work-intent extraction without database writes.
+
+## Review and writing behavior
+
+Review ranges include the date a moment was written as well as its event date and later plan activity. A new recollection of an older event therefore appears in a recent review. Android reads saved moments independently of AI generation, shows available device-cached writing during refresh or a network failure, and keeps the selected range's saved moments readable after a reflection arrives. Older context remains available to the reflection's source links.
+
+The writing editor marks plans, events, and reflections while a sentence is still being typed. These are writing hints; server extraction determines the saved tasks. Brief cursor sparkles accompany typing. Confirmed saves send themed passage chips to Tasks or Review, with a destination-tab response. These effects use Compose animation timing and follow Android's animation duration setting.
+
+The welcome cover, journal dashboard, review cover, task search and completion cards share the existing rose/linen and dark palettes. The new journal launcher mark includes adaptive and monochrome variants.
+
+Before replacing the public APK, verify that its signing certificate matches the previously published installer. This PC's default debug certificate is not the certificate used for the current website APK. Keep the original keystore and signing credentials outside version control; publishing a different certificate would prevent in-place updates.

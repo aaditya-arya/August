@@ -60,6 +60,13 @@ import app.august.nativejournal.Destination
 import app.august.nativejournal.JournalViewModel
 import app.august.nativejournal.data.Moment
 import app.august.nativejournal.data.SaveResponse
+import app.august.nativejournal.data.writingPassages
+import app.august.nativejournal.data.PassageKind
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import app.august.nativejournal.data.accountKey
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,6 +76,8 @@ fun AugustApp(model: JournalViewModel) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val haptics = LocalHapticFeedback.current
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     var selectedMoment by remember { mutableStateOf<Moment?>(null) }
     val account = state.device.accountKey()
     LaunchedEffect(account, state.preview) { selectedMoment = null }
@@ -103,6 +112,8 @@ fun AugustApp(model: JournalViewModel) {
                     val canSwipe by remember(writing) { derivedStateOf { !writing && pager.currentPage != 3 } }
                     var arrivedTab by remember { mutableStateOf<Destination?>(null) }
                     LaunchedEffect(state.destination) {
+                        focus.clearFocus()
+                        keyboard?.hide()
                         val index = pages.indexOf(state.destination)
                         if (index >= 0 && pager.currentPage != index) {
                             pager.animateScrollToPage(index, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
@@ -110,7 +121,8 @@ fun AugustApp(model: JournalViewModel) {
                     }
                     LaunchedEffect(pager) {
                         snapshotFlow { pager.settledPage }.drop(1).distinctUntilChanged().collect { index ->
-                            if (!writing && pages[index] != model.state.value.destination) model.navigate(pages[index])
+                            val destination = model.state.value.destination
+                            if (destination != Destination.Write && pages[index] != destination) model.navigate(pages[index])
                         }
                     }
                     BackHandler(state.destination != Destination.Moments) { model.navigate(Destination.Moments) }
@@ -227,6 +239,7 @@ fun AugustApp(model: JournalViewModel) {
                         if (!writing) {
                             SavedPassageFlightOverlay(
                                 savedNote = state.savedNote,
+                                savedWriting = state.savedWriting,
                                 onArrive = { arrivedTab = it },
                             )
                         }
@@ -306,6 +319,11 @@ private fun JournalNav(
                         animationSpec = tween(180),
                         label = "NavPillColor",
                     )
+                    val arrivalScale = remember { Animatable(1f) }
+                    LaunchedEffect(arriving) {
+                        if (arriving) { arrivalScale.animateTo(1.16f, tween(140)); arrivalScale.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                        else arrivalScale.animateTo(1f, tween(140))
+                    }
                     val contentColor = if (selected || arriving) palette.primary else palette.onSurfaceVariant
                     val interaction = remember { MutableInteractionSource() }
                     Column(
@@ -324,7 +342,7 @@ private fun JournalNav(
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Box(
-                            Modifier.width(52.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(pillColor),
+                            Modifier.width(52.dp).height(30.dp).graphicsLayer { scaleX = arrivalScale.value; scaleY = arrivalScale.value }.clip(RoundedCornerShape(15.dp)).background(pillColor),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(icon, null, Modifier.size(20.dp), tint = contentColor)
@@ -357,39 +375,41 @@ private data class FlightSpec(
 @Composable
 private fun SavedPassageFlightOverlay(
     savedNote: SaveResponse?,
+    savedWriting: String,
     onArrive: (Destination?) -> Unit,
 ) {
+    val palette = MaterialTheme.colorScheme
     var animatedNoteId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeFlights by remember { mutableStateOf<List<FlightSpec>>(emptyList()) }
 
     LaunchedEffect(savedNote?.noteId) {
-        val receipt = savedNote ?: return@LaunchedEffect
+        val receipt = savedNote ?: run { activeFlights = emptyList(); onArrive(null); return@LaunchedEffect }
         if (receipt.noteId == animatedNoteId) return@LaunchedEffect
         animatedNoteId = receipt.noteId
         val items = buildList {
             receipt.tasks.take(2).forEach { task ->
-                add(FlightSpec(task.title, Destination.Tasks, 1, Color(0xFFC3E5F8), Color(0xFF193C54), size * 210))
+                add(FlightSpec(task.title, Destination.Tasks, 1, palette.secondaryContainer, palette.onSecondaryContainer, size * 210))
             }
             receipt.events.take(1).forEach { event ->
-                add(FlightSpec(event.title, Destination.Tasks, 1, Color(0xFFBCD9FF), Color(0xFF193C54), size * 210))
+                add(FlightSpec(event.title, Destination.Tasks, 1, palette.tertiaryContainer, palette.onTertiaryContainer, size * 210))
             }
             val remaining = receipt.extractedCount - receipt.tasks.size - receipt.events.size
             if (remaining > 0 && size < 4) {
-                add(FlightSpec("$remaining saved", Destination.Review, 2, Color(0xFFFFD0DF), Color(0xFF5E2135), size * 210))
+                val excerpt = writingPassages(savedWriting).firstOrNull { it.kind == PassageKind.Reflection }?.text ?: savedWriting.trim().lineSequence().firstOrNull().orEmpty()
+                add(FlightSpec(excerpt.ifBlank { "$remaining saved moments" }, Destination.Review, 2, palette.primaryContainer, palette.onPrimaryContainer, size * 210))
             }
         }.take(4)
         if (items.isNotEmpty()) {
             activeFlights = items
-            delay(1800)
-            onArrive(null)
-            activeFlights = emptyList()
+            try { delay(1800) }
+            finally { onArrive(null); activeFlights = emptyList() }
         }
     }
 
     if (activeFlights.isEmpty()) return
 
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().clearAndSetSemantics { }) {
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
         val navY = heightPx - with(density) { 42.dp.toPx() }
@@ -415,7 +435,7 @@ private fun SavedPassageFlightOverlay(
             }
 
             listOf(0.14f, 0.07f).forEachIndexed { idx, lag ->
-                Box(
+                Canvas(
                     Modifier
                         .size((14 + idx * 4).dp)
                         .graphicsLayer {
@@ -428,15 +448,13 @@ private fun SavedPassageFlightOverlay(
                             scaleX = s
                             scaleY = s
                         }
-                        .clip(CircleShape)
-                        .background(item.bg),
-                )
+                ) { drawSparkle(Offset(size.width / 2, size.height / 2), size.minDimension / 2, item.ink.copy(alpha = .7f)) }
             }
 
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = item.bg,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),
+                border = BorderStroke(1.dp, item.ink.copy(alpha = 0.18f)),
                 shadowElevation = 6.dp,
                 modifier = Modifier
                     .widthIn(max = 180.dp)

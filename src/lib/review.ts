@@ -39,7 +39,9 @@ export function inReviewPeriod(item: LedgerItem, period: ReviewPeriod): boolean 
   const time = Number.isFinite(event) && event <= Date.parse(period.end) ? event : created;
   const changed = intentionState(item)?.updated_at;
   const inWindow = (value: number) => value <= Date.parse(period.end) && (!period.start || value >= Date.parse(period.start));
-  return inWindow(time) || Boolean(changed && inWindow(Date.parse(changed)));
+  // A recently saved recollection is part of this period too, even when it
+  // describes an older event. Keep the event date for the reflection itself.
+  return inWindow(time) || inWindow(created) || Boolean(changed && inWindow(Date.parse(changed)));
 }
 
 function text(value: unknown, max: number): string {

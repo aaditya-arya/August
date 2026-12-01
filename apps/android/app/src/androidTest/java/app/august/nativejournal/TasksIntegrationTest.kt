@@ -88,7 +88,7 @@ class TasksIntegrationTest {
                     } else AugustJson.encodeToString(TasksResponse(saved.values.sortedBy { it.id }))
                     "/api/notes" -> {
                         val draft = JSONObject(request.body.readUtf8()).getString("content")
-                        if (!draft.contains("call the bank")) {
+                        if (!draft.contains("call the bank") || !draft.endsWith("I feel proud of today.")) {
                             return MockResponse().setResponseCode(400).setBody("""{"error":"Expected the synthetic journal note"}""")
                         }
                         val created = Instant.now()
@@ -102,11 +102,13 @@ class TasksIntegrationTest {
                         saved[reminder.id] = reminder
                         saved[task.id] = task
                         AugustJson.encodeToString(SaveResponse(
-                            true, "synthetic-journal-note", 3, listOf(task, reminder),
+                            true, "synthetic-journal-note", 4, listOf(task, reminder),
                             listOf(DetectedEvent("auto-event", "Dentist appointment", created.plusSeconds(172800).toString())),
                         ))
                     }
-                    "/api/items" -> """{"items":[]}"""
+                    "/api/items" -> AugustJson.encodeToString(ItemsResponse(listOf(
+                        Moment("synthetic-moment", "I sent the first prototype.", "Milestone_HardWork", eventTimestamp = now.toString(), createdAt = now.toString(), memory = Memory("The first prototype")),
+                    )))
                     "/api/digest/synthesis" -> {
                         if (request.requestUrl?.queryParameter("summary") != "1") {
                             reflectionStarted.countDown()
@@ -139,7 +141,7 @@ class TasksIntegrationTest {
     @Test fun signedInTaskGridCompletesAndUndoesWithoutLosingTheUndatedTask() {
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Tasks", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Tasks", useUnmergedTree = true).performClick()
-        compose.onNodeWithText("Your plans").assertIsDisplayed()
+        compose.onNodeWithText("Your tasks").assertIsDisplayed()
         screenshot("tasks-grid.png")
         compose.onNodeWithContentDescription("Complete Build the test website").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Complete Build the test website").performClick()
@@ -188,25 +190,31 @@ class TasksIntegrationTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("1 saved moment").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("The first prototype").assertIsDisplayed()
         compose.waitUntil(10_000) { reflectionStarted.count == 0L && compose.onAllNodesWithText("Reflection unavailable").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("The first prototype").performScrollTo().assertIsDisplayed()
+        compose.onNode(verticalList and hasAnyDescendant(hasText("A LITTLE PERSPECTIVE")))
+            .performScrollToNode(hasText("The first prototype"))
+        compose.onNodeWithText("The first prototype").assertIsDisplayed()
+        screenshot("review-saved-moments.png")
     }
 
     @Test fun journalSaveShowsTheAutomaticActionsAndUpdatesTheTaskBoard() {
         compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Write a moment").fetchSemanticsNodes().isNotEmpty() }
         screenshot("journal-dashboard.png")
         compose.onNodeWithContentDescription("Write a moment").performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("I'm building a portfolio. Remind me to call the bank tomorrow at 9. Dentist appointment on Friday.")
+        compose.onNodeWithContentDescription("Write your moment").performTextInput("I'm building a portfolio. Remind me to call the bank tomorrow at 9. Dentist appointment on Friday. I feel proud of today.")
+        screenshot("journal-editor.png")
         compose.onNodeWithText("Save moment").performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Saved from your note").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Call the bank").assertIsDisplayed()
-        compose.onNodeWithText("Dentist appointment").assertIsDisplayed()
+        displayedText("Call the bank").assertIsDisplayed()
+        displayedText("Dentist appointment").assertIsDisplayed()
         screenshot("journal-receipt.png")
         assertTrue(repository.state.value.cachedTasks.values.flatten().any { it.kind == "reminder" && it.id == "auto-reminder" })
         compose.onNodeWithText("View tasks").performScrollTo().performClick()
         compose.onNodeWithText("Reminders").performClick()
-        compose.onNodeWithText("Call the bank").performScrollTo().assertIsDisplayed()
+        compose.onNode(verticalList and hasAnyDescendant(hasText("Your tasks")))
+            .performScrollToNode(hasText("Call the bank"))
+        displayedText("Call the bank").assertIsDisplayed()
         compose.onNodeWithContentDescription("Focus view").performScrollTo().performClick()
-        compose.onNodeWithText("Call the bank").assertIsDisplayed()
+        displayedText("Call the bank").assertIsDisplayed()
         screenshot("tasks-focus.png")
     }
 
@@ -301,7 +309,15 @@ class TasksIntegrationTest {
         } finally { host.stopListening(); host.deleteAppWidgetId(widgetId) }
     }
 
+    private val verticalList = SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)
+
+    private fun displayedText(text: String): SemanticsNodeInteraction {
+        val matches = compose.onAllNodesWithText(text)
+        return matches.fetchSemanticsNodes().indices.map { matches[it] }.first { it.isDisplayed() }
+    }
+
     private fun screenshot(name: String) {
+        compose.waitForIdle()
         val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: compose.onRoot().captureToImage().asAndroidBitmap()
         File(context.cacheDir, name).outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }

@@ -1,5 +1,8 @@
 package app.august.nativejournal.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import java.time.LocalTime
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -28,47 +31,24 @@ internal fun JournalDashboard(state: JournalUiState, write: () -> Unit, openTask
     val today = LocalDate.now()
     val open = state.tasks.count { !it.completed }
     val palette = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
-        color = palette.surfaceContainerLow,
-        border = BorderStroke(1.dp, palette.outlineVariant),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Text(
-                today.format(DateTimeFormatter.ofPattern("EEEE, MMMM d")),
-                color = palette.onSurfaceVariant,
-                style = MaterialTheme.typography.labelLarge,
-            )
-            Text(
-                if (state.draft.isBlank()) "What's on your mind?" else "Your draft is waiting",
-                color = palette.onSurface,
-                style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Serif),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = write,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                    modifier = Modifier.semantics { contentDescription = "Write a moment" },
-                ) {
-                    Text(if (state.draft.isBlank()) "Start writing" else "Continue draft")
-                    Spacer(Modifier.width(8.dp))
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp))
+    val greeting = when (LocalTime.now().hour) { in 5..11 -> "Good morning."; in 12..16 -> "Good afternoon."; else -> "Good evening." }
+    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(30.dp), color = palette.primaryContainer) {
+        Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(palette.primaryContainer, palette.surfaceContainerLow))).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Text(today.format(DateTimeFormatter.ofPattern("EEE, MMM d")), style = MaterialTheme.typography.labelLarge, color = palette.primary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(greeting, style = MaterialTheme.typography.titleMedium, color = palette.primary)
+                    Text(if (state.draft.isBlank()) "A moment,\njust for you." else "Pick up\nyour thought.", style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Serif), color = palette.onSurface)
                 }
-                if (open > 0) {
-                    FilledTonalButton(
-                        onClick = openTasks,
-                        shape = RoundedCornerShape(999.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = palette.primaryContainer,
-                            contentColor = palette.onPrimaryContainer,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    ) { Text("$open open") }
-                }
+                JournalIllustration(Modifier.size(96.dp))
             }
+            Text(if (open == 0) "Let your thoughts settle here. One sentence is enough." else "You have $open open ${if (open == 1) "plan" else "plans"}. Make a little room for yourself, too.", style = MaterialTheme.typography.bodyMedium, color = palette.onSurfaceVariant)
+            Button(onClick = write, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().height(52.dp).semantics { contentDescription = "Write a moment" }) {
+                Text(if (state.draft.isBlank()) "Start writing" else "Continue draft")
+                Spacer(Modifier.width(10.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp))
+            }
+            if (open > 0) TextButton(onClick = openTasks, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("See your $open open ${if (open == 1) "plan" else "plans"}") }
         }
     }
 }

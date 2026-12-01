@@ -3,7 +3,7 @@ package app.august.nativejournal.ui
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -51,13 +51,15 @@ private val DarkColors = darkColorScheme(
 fun AugustTheme(appearance: String, styleSystemBars: Boolean = true, content: @Composable () -> Unit) {
     val dark = when (appearance) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     val view = LocalView.current
-    if (styleSystemBars && !view.isInEditMode) SideEffect {
+    if (styleSystemBars && !view.isInEditMode) DisposableEffect(view, dark) {
         (view.context as? Activity)?.window?.let { window ->
+            WindowCompat.enableEdgeToEdge(window)
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = !dark
                 isAppearanceLightNavigationBars = !dark
             }
         }
+        onDispose { }
     }
     MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, typography = Typography(
         displayMedium = TextStyle(fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1.5).sp),

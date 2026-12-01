@@ -1,6 +1,8 @@
 package app.august.nativejournal
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -15,6 +17,24 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class JournalScreensTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun writingKeepsCompleteInputAndAcceptsARecoveredDraft() {
+        var draft by androidx.compose.runtime.mutableStateOf("")
+        var revision by androidx.compose.runtime.mutableLongStateOf(0L)
+        compose.setContent { AugustTheme("light", styleSystemBars = false) {
+            WriteScreen(JournalUiState(booting = false, preview = true, draft = draft, draftRevision = revision), edit = { draft = it }, save = {})
+        } }
+        val field = compose.onNodeWithContentDescription("Write your moment")
+        val message = "Today I feel grateful \uD83C\uDF38. Need to finish my portfolio"
+        field.performTextInput(message)
+        field.assertTextEquals(message)
+        compose.runOnIdle { draft = "Today I feel" }
+        field.assertTextEquals(message)
+        compose.runOnIdle { draft = "Recovered draft"; revision++ }
+        field.assertTextEquals("Recovered draft")
+        " and a new thought".forEach { field.performTextInput(it.toString()) }
+        field.assertTextEquals("Recovered draft and a new thought")
+    }
 
     @Test fun failedReviewShowsItsErrorAndRetriesTheSelectedPeriod() {
         var retried = false
@@ -36,6 +56,21 @@ class JournalScreensTest {
         compose.onAllNodesWithText("Why this reflection?").onFirst().performScrollTo().performClick()
         compose.onAllNodesWithText("Open source moment").onFirst().performScrollTo().performClick()
         compose.runOnIdle { assertNotNull(selectedId) }
+    }
+
+    @Test fun readyReflectionStillShowsSavedMomentsAndAllPeriodControls() {
+        var chosen = ""
+        compose.setContent { AugustTheme("light", styleSystemBars = false) {
+            ReviewScreen(JournalUiState(booting = false, review = PreviewJournal.review), load = { days, _ -> chosen = days }, selected = {})
+        } }
+        compose.onNodeWithText("30 days").performClick()
+        compose.runOnIdle { assertEquals("30", chosen) }
+        compose.onNodeWithText("All time").performClick()
+        compose.runOnIdle { assertEquals("all", chosen) }
+        compose.onNode(verticalList).performScrollToNode(hasText("Your saved moments"))
+        compose.onNodeWithText("Your saved moments").assertIsDisplayed()
+        compose.onNode(verticalList).performScrollToNode(hasText(PreviewJournal.moments.first().memory!!.title))
+        compose.onNodeWithText(PreviewJournal.moments.first().memory!!.title).assertIsDisplayed()
     }
 
     @Test fun graphFailureIsNotPresentedAsAnEmptyJournal() {

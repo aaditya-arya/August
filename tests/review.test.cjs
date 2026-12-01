@@ -6,6 +6,12 @@ const { normalizeStoredItem, parseExtraction } = require('../.test-build/ledger.
 
 const now = new Date('2026-10-31T10:00:00Z');
 const period = reviewPeriod('7', now);
+test('a newly written recollection remains in the selected review period', () => {
+  const recollection = { id: 'recollection', category: 'Quiet_Moment', content: 'Remembered a childhood walk', tags: [], created_at: '2026-10-30T10:00:00Z', event_timestamp: '2010-05-01T10:00:00Z' };
+  assert.ok(inReviewPeriod(recollection, period));
+  assert.ok(inReviewPeriod(recollection, reviewPeriod('30', now)));
+  assert.ok(inReviewPeriod(recollection, reviewPeriod('all', now)));
+});
 const entry = (id, category, content, date = '2026-10-30T10:00:00Z') => ({ id, category, content, tags: [], created_at: date, event_timestamp: date, calendar_action: { is_actionable: false } });
 const entries = [
   entry('wish', 'Wishlist', 'I want a PS6', '2026-09-01T10:00:00Z'),

@@ -35,6 +35,26 @@ class JournalRepositoryTest {
             Session("old-access", "refresh-token", if (expired) 1 else Instant.now().epochSecond + 3600, user = Account("account-a", "a@example.test")))
     }
 
+    @Test fun monthAndAllTimeSummaryReadSavedItemsWithoutCallingAi() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val repository = JournalRepository(MemoryStorage(device(server)), AugustHttp(), true)
+            repository.initialize()
+            val recent = Instant.now().minusSeconds(20 * 86400).toString()
+            val old = Instant.now().minusSeconds(90 * 86400).toString()
+            val entries = ItemsResponse(listOf(Moment("month", "Monthly note", "Quiet_Moment", eventTimestamp = recent, createdAt = recent), Moment("old", "An older note", "Quiet_Moment", eventTimestamp = old, createdAt = old)))
+            for (period in listOf("30", "all")) {
+                server.enqueue(MockResponse().setBody(AugustJson.encodeToString(entries)))
+                val summary = repository.review(period, false, summary = true)
+                assertEquals(if (period == "30") 1 else 2, summary.selectedCount)
+                val request = server.takeRequest()
+                assertEquals("/api/items", request.requestUrl!!.encodedPath)
+                assertEquals("all", request.requestUrl!!.queryParameter("days"))
+                assertEquals("Bearer old-access", request.getHeader("Authorization"))
+            }
+        }
+    }
+
     @Test fun tasksStayAccountScopedAndCompletionUsesAnIdempotentDesiredState() = runBlocking {
         MockWebServer().use { server ->
             server.start()

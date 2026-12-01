@@ -11,6 +11,11 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -74,6 +79,7 @@ fun TasksScreen(
     write: () -> Unit,
 ) {
     var layout by rememberSaveable { mutableStateOf("grid") }
+    var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("open") }
     var dayFilter by rememberSaveable { mutableStateOf<Long?>(null) }
     var editing by remember { mutableStateOf<JournalTask?>(null) }
@@ -84,7 +90,7 @@ fun TasksScreen(
     val progress by animateFloatAsState(
         if (state.tasks.isEmpty()) 0f else finished.toFloat() / state.tasks.size, label = "Task progress",
     )
-    val visible = remember(state.tasks, filter, dayFilter) {
+    val visible = remember(state.tasks, filter, dayFilter, query) {
         state.tasks.filter { task ->
             val matchesStatus = when (filter) {
                 "completed" -> task.completed
@@ -95,7 +101,7 @@ fun TasksScreen(
             val matchesDay = dayFilter == null || task.dueAt?.let {
                 runCatching { Instant.parse(it).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay() }.getOrNull()
             } == dayFilter
-            matchesStatus && matchesDay
+            matchesStatus && matchesDay && (query.isBlank() || task.title.contains(query.trim(), ignoreCase = true) || task.content.contains(query.trim(), ignoreCase = true))
         }.sortedWith(compareBy({ it.completed }, { it.dueAt ?: "9999" }, { it.createdAt }))
     }
     PullToRefreshBox(
@@ -111,7 +117,7 @@ fun TasksScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text("Your plans", style = plannerTitle())
+                        Text("Your tasks", style = plannerTitle())
                         Text("${state.tasks.size - finished} open · $finished done",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -121,7 +127,15 @@ fun TasksScreen(
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                PlannerWeek(today, dayFilter) { dayFilter = if (dayFilter == it) null else it }
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        placeholder = { Text("Find a task") }, leadingIcon = { Icon(Icons.Default.Search, null) }, shape = RoundedCornerShape(24.dp),
+                        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear task search") } })
+                    AnimatedVisibility(state.completedTask != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                        CompletionCard(state.completedTask?.title ?: "Another step forward")
+                    }
+                    PlannerWeek(today, dayFilter) { dayFilter = if (dayFilter == it) null else it }
+                }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -230,7 +244,8 @@ private fun TaskDeck(
                 val distance = kotlin.math.abs(pager.currentPage - index + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
                 scaleX = 1f - .09f * distance
                 scaleY = scaleX
-                rotationZ = -3f * distance
+                rotationZ = -3f * (pager.currentPage - index + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
+                translationY = 10.dp.toPx() * distance
                 alpha = 1f - .22f * distance
             }.heightIn(min = 250.dp), complete) { edit(task) }
         }

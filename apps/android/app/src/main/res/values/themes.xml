@@ -3,8 +3,8 @@
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">#F3F4EF</item>
-        <item name="android:colorAccent">#155649</item>
+        <item name="android:windowBackground">#FAF8F5</item>
+        <item name="android:colorAccent">#AA4967</item>
     </style>
     <style name="Theme.August.QuickAdd" parent="Theme.August">
         <item name="android:windowIsTranslucent">true</item>

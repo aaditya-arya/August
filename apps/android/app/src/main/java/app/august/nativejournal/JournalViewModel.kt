@@ -21,6 +21,7 @@ data class JournalUiState(
     val device: DeviceState = DeviceState(),
     val destination: Destination = Destination.Moments,
     val draft: String = "",
+    val draftRevision: Long = 0,
     val draftStored: Boolean = true,
     val moments: List<Moment> = emptyList(),
     val review: ReviewResponse? = null,
@@ -31,6 +32,7 @@ data class JournalUiState(
     val updatingTasks: Set<String> = emptySet(),
     val completedTask: JournalTask? = null,
     val savedNote: SaveResponse? = null,
+    val savedWriting: String = "",
     val taskFormOpen: Boolean = false,
     val creatingTask: Boolean = false,
     val taskFormError: String? = null,
@@ -95,12 +97,12 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                     if (tasksChanged) { reviewJob?.cancel(); reviewRequest++ }
                     mutable.update { current ->
                         if (changed) current.copy(device = device, booting = false,
-                            draft = device.drafts[device.accountKey()]?.content.orEmpty(), draftStored = true,
+                            draft = device.drafts[device.accountKey()]?.content.orEmpty(), draftRevision = current.draftRevision + 1, draftStored = true,
                             moments = device.cachedMoments[device.accountKey()].orEmpty(), review = null, graph = null,
                             destination = if (tasksRequested && device.session != null) Destination.Tasks else Destination.Moments, preview = false, loadingMoments = false, loadingReview = false, loadingGraph = false,
                             momentsError = null, reviewError = null, reflectionError = null, loadingReflection = false,
                             graphError = null, serverStatus = null, servicesError = null, loadingServices = false,
-                            taskFormOpen = false, creatingTask = false, taskFormError = null, savedNote = null,
+                            taskFormOpen = false, creatingTask = false, taskFormError = null, savedNote = null, savedWriting = "",
                             tasks = device.cachedTasks[device.accountKey()].orEmpty(), loadingTasks = false, tasksError = null, updatingTasks = emptySet(), completedTask = null)
                         else current.copy(device = device, booting = false, tasks = if (current.preview) current.tasks else device.cachedTasks[device.accountKey()].orEmpty(),
                             review = if (tasksChanged && current.destination != Destination.Review) null else current.review,
@@ -173,7 +175,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun dismissError() { mutable.update { it.copy(error = null) } }
-    fun dismissSaveReceipt() { mutable.update { it.copy(savedNote = null) } }
+    fun dismissSaveReceipt() { mutable.update { it.copy(savedNote = null, savedWriting = "") } }
     fun consumeMessage() { mutable.update { it.copy(message = null) } }
 
     fun connectionEdited() {
@@ -265,10 +267,10 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                 val saved = repository.save()
                 reviewJob?.cancel(); graphJob?.cancel(); momentJob?.cancel()
                 reviewRequest++; graphRequest++
-                mutable.update { it.copy(draft = "", draftStored = true, review = null, graph = null,
+                mutable.update { it.copy(draft = "", draftRevision = it.draftRevision + 1, draftStored = true, review = null, graph = null,
                     loadingReview = false, loadingReflection = false, loadingGraph = false, loadingMoments = false,
                     reviewError = null, reflectionError = null, graphError = null,
-                    destination = Destination.Moments, savedNote = saved) }
+                    destination = Destination.Moments, savedNote = saved, savedWriting = submitted) }
                 refreshMoments(force = true)
                 refreshTasks(restart = true)
             } catch (error: Exception) { report(error) }
@@ -307,11 +309,16 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun loadReview(period: String = state.value.reviewPeriod, refresh: Boolean = false) {
-        if (state.value.preview) { mutable.update { it.copy(reviewPeriod = period) }; return }
+        if (state.value.preview) {
+            val summary = savedReviewSummary(state.value.moments, period)
+            mutable.update { it.copy(reviewPeriod = period, review = PreviewJournal.review.copy(entries = summary.entries, selectedCount = summary.selectedCount)) }
+            return
+        }
         reviewJob?.cancel()
         val request = ++reviewRequest
+        val local = state.value.moments.takeIf { it.isNotEmpty() }?.let { savedReviewSummary(it, period) }
         mutable.update { it.copy(reviewPeriod = period, loadingReview = true, loadingReflection = false, reviewError = null, reflectionError = null,
-            review = if (it.reviewPeriod == period) it.review else null) }
+            review = if (it.reviewPeriod == period) it.review ?: local else local) }
         reviewJob = viewModelScope.launch {
             var hasSummary = false
             try {
@@ -319,13 +326,16 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                 if (request != reviewRequest) return@launch
                 hasSummary = true
                 mutable.update { it.copy(
-                    review = if (summary.review == null && !refresh && it.review?.review != null) it.review else summary,
+                    review = summary,
                     loadingReview = false, loadingReflection = summary.status == "summary" && summary.selectedCount > 0,
                 ) }
                 if (summary.status != "summary" || summary.selectedCount == 0) return@launch
                 val review = repository.review(period, refresh)
                 if (request == reviewRequest) mutable.update { current ->
-                    current.copy(review = if (review.review != null) review else current.review ?: summary,
+                    current.copy(review = if (review.review != null) review.copy(
+                            entries = (current.review?.entries.orEmpty() + review.entries).distinctBy { it.id },
+                            selectedCount = current.review?.selectedCount ?: review.selectedCount,
+                        ) else current.review ?: summary,
                         reflectionError = review.message.takeIf { review.review == null })
                 }
             }
@@ -451,7 +461,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
         if (state.value.saving) return
         val shared = state.value.incomingShare ?: return
         edit(listOf(state.value.draft, shared).filter { it.isNotBlank() }.joinToString("\n\n"))
-        mutable.update { it.copy(incomingShare = null, destination = Destination.Write) }
+        mutable.update { it.copy(incomingShare = null, destination = Destination.Write, draftRevision = it.draftRevision + 1) }
     }
     fun dismissShare() { mutable.update { it.copy(incomingShare = null) } }
 

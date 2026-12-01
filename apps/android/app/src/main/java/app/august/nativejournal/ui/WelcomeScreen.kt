@@ -17,6 +17,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
+import app.august.nativejournal.R
 import app.august.nativejournal.JournalUiState
 import app.august.nativejournal.data.PUBLIC_JOURNAL
 
@@ -37,7 +40,10 @@ fun WelcomeScreen(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Text("August", style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(painterResource(R.drawable.ic_august_foreground), null, Modifier.size(42.dp), tint = palette.primary)
+            Text("August", style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic), color = palette.primary)
+        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
@@ -45,19 +51,10 @@ fun WelcomeScreen(
             border = BorderStroke(1.dp, palette.outlineVariant),
         ) {
             Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                Surface(shape = CircleShape, color = palette.primaryContainer) {
-                    Icon(Icons.Default.Edit, null, Modifier.padding(12.dp).size(24.dp), tint = palette.primary)
-                }
-                Text(
-                    "Make time\nfor yourself.",
-                    style = MaterialTheme.typography.displayMedium.copy(fontFamily = FontFamily.Serif),
-                    color = palette.onSurface,
-                )
-                Text(
-                    "A journal for what’s on your mind.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = palette.onSurfaceVariant,
-                )
+                JournalIllustration(Modifier.fillMaxWidth().height(170.dp))
+                Text("Your words.\nYour little world.", style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Serif), color = palette.onSurface)
+                Text("A quiet place for your thoughts, and a little clarity for what comes next.", style = MaterialTheme.typography.bodyLarge, color = palette.onSurfaceVariant)
+
             }
         }
         if (custom) {

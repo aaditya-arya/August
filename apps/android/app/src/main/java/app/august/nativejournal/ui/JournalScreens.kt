@@ -29,18 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.august.nativejournal.BuildConfig
 import app.august.nativejournal.JournalUiState
 import app.august.nativejournal.data.*
@@ -109,69 +100,26 @@ fun MomentsScreen(
     }
 }
 
-private val sentenceRegex = Regex("""[^.!?\n]+(?:[.!?]+|\n)""")
-private val cancelledRegex = Regex("""\b(cancelled|canceled|skipped|skipping|someday|might buy|wish i had)\b""", RegexOption.IGNORE_CASE)
-private val eventRegex = Regex("""\b(meeting|appointment|conference|dentist|doctor|interview|flight|dinner with)\b""", RegexOption.IGNORE_CASE)
-private val datedEventRegex = Regex("""\b(tomorrow|next\s+(?:mon|tue|wed|thu|fri|sat|sun)\w*)\b.*\b(\d{1,2}\s*(?:a\.?m\.?|p\.?m\.?)|at\s+\d)""", RegexOption.IGNORE_CASE)
-private val workRegex = Regex("""\b(remind me|need to|have to|must|working on|building a|finish|submit|pay the|call the|deadline|due\s+(?:by|on|tomorrow))\b""", RegexOption.IGNORE_CASE)
-private val feelingRegex = Regex("""\b(feel|felt|feeling|happy|sad|grateful|anxious|lonely|proud|overwhelmed|calm|peaceful|rushed|stressed|relieved|excited|angry|hurt|loved|missed|quiet walk|heart)\b""", RegexOption.IGNORE_CASE)
-
-private class PassageHighlightTransformation(private val dark: Boolean) : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val raw = text.text
-        if (raw.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
-        val annotated = buildAnnotatedString {
-            append(raw)
-            sentenceRegex.findAll(raw).forEach { match ->
-                val line = match.value.trim()
-                if (line.isEmpty()) return@forEach
-                val end = match.range.first + match.value.trimEnd('\n', '\r').length
-                if (end <= match.range.first) return@forEach
-                val cancelled = cancelledRegex.containsMatchIn(line)
-                val color = when {
-                    !cancelled && (eventRegex.containsMatchIn(line) || datedEventRegex.containsMatchIn(line)) ->
-                        if (dark) Color(0x4D7AB8FF) else Color(0xFFBCD9FF)
-                    !cancelled && workRegex.containsMatchIn(line) ->
-                        if (dark) Color(0x4D7CC8F8) else Color(0xFFC3E5F8)
-                    feelingRegex.containsMatchIn(line) ->
-                        if (dark) Color(0x4DE89AB5) else Color(0xFFFFD0DF)
-                    else -> null
-                }
-                color?.let { addStyle(SpanStyle(background = it), match.range.first, end) }
-            }
-        }
-        return TransformedText(annotated, OffsetMapping.Identity)
-    }
-}
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WriteScreen(state: JournalUiState, edit: (String) -> Unit, save: () -> Unit) {
     val palette = MaterialTheme.colorScheme
-    val dark = palette.background.red < 0.5f
-    val highlighter = remember(dark) { PassageHighlightTransformation(dark) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Text("Your page", style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Serif))
-        OutlinedTextField(
-            state.draft, edit,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 330.dp),
-            enabled = !state.saving,
-            placeholder = { Text("Start anywhere...", style = MaterialTheme.typography.bodyLarge) },
-            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 21.sp, lineHeight = 33.sp, fontFamily = FontFamily.Serif),
-            visualTransformation = highlighter,
-            shape = RoundedCornerShape(22.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = palette.surfaceContainerLow,
-                unfocusedContainerColor = palette.surfaceContainerLow,
-                focusedBorderColor = palette.primary,
-                unfocusedBorderColor = palette.outlineVariant,
-            ),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        )
+        Text("A thought, a feeling, a plan. There's room for all of it.", style = MaterialTheme.typography.bodyMedium, color = palette.onSurfaceVariant)
+        WritingEditor(state.draft, state.draftRevision, enabled = !state.saving, edit = edit)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("• Plans", style = MaterialTheme.typography.labelSmall, color = palette.secondary)
+            Text("• Events", style = MaterialTheme.typography.labelSmall, color = palette.tertiary)
+            Text("• Reflections", style = MaterialTheme.typography.labelSmall, color = palette.primary)
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             if (state.draft.isNotBlank() && !state.preview) Text(if (state.draftStored) "Draft saved on device" else "Saving draft…", style = MaterialTheme.typography.labelSmall, color = palette.onSurfaceVariant)
         }
         Button(
-            onClick = save,
+            onClick = { focus.clearFocus(); keyboard?.hide(); save() },
             enabled = state.draft.isNotBlank() && !state.saving,
             modifier = Modifier.fillMaxWidth().height(54.dp),
             shape = RoundedCornerShape(16.dp),
@@ -186,82 +134,84 @@ fun WriteScreen(state: JournalUiState, edit: (String) -> Unit, save: () -> Unit)
 fun ReviewScreen(state: JournalUiState, load: (String, Boolean) -> Unit, selected: (Moment) -> Unit) {
     val response = state.review
     val reflection = response?.review
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        item { Text("See the bigger picture.", style = MaterialTheme.typography.displayMedium) }
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("7" to "7 days", "30" to "30 days", "all" to "All time")) { (period, title) ->
-                    FilterChip(selected = state.reviewPeriod == period, onClick = { load(period, false) }, label = { Text(title) })
+    val list = rememberLazyListState()
+    LaunchedEffect(state.reviewPeriod) { list.scrollToItem(0) }
+    Column(Modifier.fillMaxSize()) {
+        // Keep ranges reachable while reading and with larger accessibility text.
+        LazyRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(listOf("7" to "7 days", "30" to "30 days", "all" to "All time")) { (period, title) ->
+                FilterChip(selected = state.reviewPeriod == period, onClick = { load(period, false) }, label = { Text(title) })
+            }
+        }
+        LazyColumn(state = list, modifier = Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            item { ReviewCover(state.reviewPeriod, response?.selectedCount) }
+            if (state.loadingReview) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            state.reviewError?.let { message -> item { RequestError("Couldn't prepare your review", message) { load(state.reviewPeriod, true) } } }
+            if (response?.status == "saved") item { Text(if (state.loadingReview) "Saved on this device. Checking for your latest moments…" else "Showing moments saved on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (state.loadingReflection) item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text("Preparing your reflection", style = MaterialTheme.typography.bodyMedium)
                 }
             }
-        }
-        if (state.loadingReview) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        state.reviewError?.let { message -> item { RequestError("Couldn't prepare your review", message) { load(state.reviewPeriod, true) } } }
-        if (response != null && response.selectedCount > 0) item {
-            Text("${response.selectedCount} saved ${if (response.selectedCount == 1) "moment" else "moments"}", style = MaterialTheme.typography.headlineSmall)
-        }
-        if (state.loadingReflection) item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Text("Preparing your reflection", style = MaterialTheme.typography.bodyMedium)
+            val reflectionError = state.reflectionError ?: response?.message?.takeIf { reflection == null && response.selectedCount > 0 }
+            reflectionError?.let { message ->
+                item { RequestError("Reflection unavailable", message) { load(state.reviewPeriod, true) } }
             }
-        }
-        val reflectionError = state.reflectionError ?: response?.message?.takeIf { reflection == null && response.selectedCount > 0 }
-        reflectionError?.let { message ->
-            item { RequestError("Reflection unavailable", message) { load(state.reviewPeriod, true) } }
-        }
-        if (!state.loadingReview && response?.selectedCount == 0) item {
-            val switchToAll = state.reviewPeriod != "all"
-            EmptyState("No moments in this period", if (switchToAll) "You can look back at your full journal." else "Saved moments will appear here.",
-                if (switchToAll) "Review all time" else null) { load("all", false) }
-        }
-        reflection?.let { review ->
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(review.opening, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    response.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (!state.loadingReview && state.reviewError == null && response?.selectedCount == 0) item {
+                val switchToAll = state.reviewPeriod != "all"
+                EmptyState("No moments in this period", if (switchToAll) "You can look back at your full journal." else "Saved moments will appear here.",
+                    if (switchToAll) "Review all time" else null) { load("all", false) }
+            }
+            reflection?.let { review ->
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(review.opening, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        response.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
                 }
+                review.focus?.let { insight -> item { InsightCard(insight, response.entries, selected, featured = true) } }
+                listOf("Progress" to review.progress, "Experiences" to review.experiences, "Lessons" to review.lessons, "Patterns" to review.patterns).forEach { (title, insights) ->
+                    if (insights.isNotEmpty()) item { Text(title, style = MaterialTheme.typography.titleLarge) }
+                    items(insights) { insight -> InsightCard(insight, response.entries, selected) }
+                }
+                review.nextStep?.let { insight ->
+                    item { Text("A next step", style = MaterialTheme.typography.titleLarge) }
+                    item { InsightCard(insight, response.entries, selected) }
+                }
+                if (review.question.isNotBlank()) item {
+                    OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("SOMETHING TO SIT WITH", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(review.question, style = MaterialTheme.typography.titleLarge)
+                    } }
+                }
+                if (!state.preview) item { TextButton(onClick = { load(state.reviewPeriod, true) }) { Icon(Icons.Default.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Prepare a fresh reflection") } }
             }
-            review.focus?.let { insight -> item { InsightCard(insight, response.entries, selected, featured = true) } }
-            listOf("Progress" to review.progress, "Experiences" to review.experiences, "Lessons" to review.lessons, "Patterns" to review.patterns).forEach { (title, insights) ->
-                if (insights.isNotEmpty()) item { Text(title, style = MaterialTheme.typography.titleLarge) }
-                items(insights) { insight -> InsightCard(insight, response.entries, selected) }
-            }
-            review.nextStep?.let { insight ->
-                item { Text("A next step", style = MaterialTheme.typography.titleLarge) }
-                item { InsightCard(insight, response.entries, selected) }
-            }
-            if (review.question.isNotBlank()) item {
-                OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("SOMETHING TO SIT WITH", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    Text(review.question, style = MaterialTheme.typography.titleLarge)
-                } }
-            }
-            if (!state.preview) item { TextButton(onClick = { load(state.reviewPeriod, true) }) { Icon(Icons.Default.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Prepare a fresh reflection") } }
-        }
-        if (response?.intentions?.isNotEmpty() == true) {
-            item { Text("Things you're carrying forward", style = MaterialTheme.typography.titleLarge) }
-            items(response.intentions) { intention ->
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("${intention.kind.replaceFirstChar { it.uppercase() }} · ${intention.status.replaceFirstChar { it.uppercase() }}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                        Text(intention.title, style = MaterialTheme.typography.titleMedium)
-                        if (intention.reflection.isNotBlank()) Text(intention.reflection)
-                        if (intention.gap.isNotBlank()) Text(intention.gap, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (intention.nextStep.isNotBlank()) Text(intention.nextStep, style = MaterialTheme.typography.bodyLarge)
-                        intention.deadline?.let { Text("Target: $it", style = MaterialTheme.typography.labelMedium) }
-                        SourceMoments(intention.sourceIds, response.entries, selected)
+            if (response?.intentions?.isNotEmpty() == true) {
+                item { Text("Things you're carrying forward", style = MaterialTheme.typography.titleLarge) }
+                items(response.intentions) { intention ->
+                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("${intention.kind.replaceFirstChar { it.uppercase() }} · ${intention.status.replaceFirstChar { it.uppercase() }}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(intention.title, style = MaterialTheme.typography.titleMedium)
+                            if (intention.reflection.isNotBlank()) Text(intention.reflection)
+                            if (intention.gap.isNotBlank()) Text(intention.gap, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (intention.nextStep.isNotBlank()) Text(intention.nextStep, style = MaterialTheme.typography.bodyLarge)
+                            intention.deadline?.let { Text("Target: $it", style = MaterialTheme.typography.labelMedium) }
+                            SourceMoments(intention.sourceIds, response.entries, selected)
+                        }
                     }
                 }
             }
-        }
-        if (reflection == null && response?.entries?.isNotEmpty() == true) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Your saved moments", style = MaterialTheme.typography.titleLarge)
+            val savedMoments = response?.let { selectedReviewMoments(it.entries, state.reviewPeriod) }.orEmpty()
+            if (savedMoments.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Your saved moments", style = MaterialTheme.typography.titleLarge)
+                    }
                 }
+                items(savedMoments, key = { "source:${it.id}" }) { moment -> MomentCard(moment) { selected(moment) } }
             }
-            items(response.entries, key = { "source:${it.id}" }) { moment -> MomentCard(moment) { selected(moment) } }
         }
     }
 }

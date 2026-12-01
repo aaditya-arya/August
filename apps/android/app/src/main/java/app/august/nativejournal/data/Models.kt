@@ -40,7 +40,11 @@ data class Moment(
     @SerialName("event_timestamp") val eventTimestamp: String,
     @SerialName("created_at") val createdAt: String,
     val memory: Memory? = null,
+    @SerialName("review_state") val reviewState: ReviewActivity? = null,
+    @SerialName("calendar_action") val calendarAction: MomentAction? = null,
 )
+@Serializable data class ReviewActivity(@SerialName("updated_at") val updatedAt: String = "")
+@Serializable data class MomentAction(@SerialName("review_state") val reviewState: ReviewActivity? = null)
 @Serializable
 data class ItemsResponse(val items: List<Moment>)
 @Serializable
@@ -92,7 +96,9 @@ data class ReviewResponse(
     val entries: List<Moment> = emptyList(),
     @SerialName("selected_count") val selectedCount: Int = 0,
     val intentions: List<ReviewIntention> = emptyList(),
+    val period: ReviewPeriod? = null,
 )
+@Serializable data class ReviewPeriod(val days: String, val start: String? = null, val end: String)
 @Serializable
 data class GraphNode(val id: String, val name: String, val group: String, val color: String, val tags: List<String> = emptyList())
 @Serializable
