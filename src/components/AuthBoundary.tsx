@@ -8,6 +8,7 @@ import { resetIntentions } from '@/lib/use-intentions';
 import { resetTasks } from '@/lib/use-tasks';
 import { flushCloudDraft } from '@/lib/use-cloud-draft';
 import { AndroidDownload } from './AndroidDownload';
+import { ThemeToggle } from './ThemeToggle';
 
 const Context = createContext<User | null>(null);
 export function useAccount() {
@@ -77,7 +78,10 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
   if (loading) return <main className="flex min-h-dvh flex-1 items-center justify-center px-6 py-14"><div className="w-full max-w-md"><p role="status" className="mb-7 flex items-center justify-center gap-3 text-sm text-muted"><Loader2 className="animate-spin text-accent" size={18} /> Opening your journal…</p><AndroidDownload /></div></main>;
   if (!user) return <main className="flex min-h-dvh flex-1 items-center justify-center bg-background px-6 py-14">
     <div className="w-full max-w-md">
-      <p className="mb-9 font-serif text-3xl italic text-accent">August</p>
+      <div className="mb-9 flex items-center justify-between gap-2">
+        <p className="font-serif text-2xl italic text-accent min-[360px]:text-3xl">August</p>
+        <div className="w-48 shrink-0"><ThemeToggle /></div>
+      </div>
       <div className="mb-7 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Feather size={23} /></div>
       <h1 className="font-serif text-4xl leading-tight tracking-tight">Your words.<br /><em className="text-accent">Your little world.</em></h1>
       <p className="mb-8 mt-5 text-sm leading-7 text-muted">Keep your moments, ideas, and progress together. Sign in with the same Google account on your phone and the web.</p>
