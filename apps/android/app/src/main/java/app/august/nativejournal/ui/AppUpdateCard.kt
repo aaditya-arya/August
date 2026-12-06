@@ -1,10 +1,13 @@
 package app.august.nativejournal.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -26,43 +29,73 @@ internal fun AppUpdateCard(updater: AppUpdateViewModel = viewModel()) {
         updater.resumeDownload()
         onDispose { lifecycle.removeObserver(observer) }
     }
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("App updates", style = MaterialTheme.typography.titleLarge)
-            Text(state.release?.let { "August ${it.version}" } ?: "Installed · ${BuildConfig.VERSION_NAME}")
-            Text(state.message ?: when (state.phase) {
-                UpdatePhase.Idle -> "Download and install new versions here. Your journal stays in place."
-                UpdatePhase.Checking -> "Checking for updates…"
-                UpdatePhase.Current -> "You're up to date."
-                UpdatePhase.Available -> "An update is available."
-                UpdatePhase.Preparing -> "Starting the download…"
-                UpdatePhase.Downloading -> "Downloading · ${(state.progress * 100).toInt()}%"
-                UpdatePhase.Verifying -> "Verifying the update…"
-                UpdatePhase.Ready -> "Ready to install. Android may ask you to allow updates from August."
-                UpdatePhase.Error -> "Couldn't check for an update. Try again."
-            }, style = MaterialTheme.typography.bodyMedium)
-            if (state.phase == UpdatePhase.Downloading) LinearProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth())
-            if (state.phase == UpdatePhase.Downloading) TextButton(onClick = updater::cancelDownload) { Text("Cancel download") }
+            Text("App updates", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text(
+                state.release?.let { "August ${it.version}" } ?: "Installed · ${BuildConfig.VERSION_NAME}",
+                color = Color.White.copy(alpha = 0.88f),
+            )
+            Text(
+                state.message ?: when (state.phase) {
+                    UpdatePhase.Idle -> "Download and install new versions here. Your journal stays in place."
+                    UpdatePhase.Checking -> "Checking for updates…"
+                    UpdatePhase.Current -> "You're up to date."
+                    UpdatePhase.Available -> "An update is available."
+                    UpdatePhase.Preparing -> "Starting the download…"
+                    UpdatePhase.Downloading -> "Downloading · ${(state.progress * 100).toInt()}%"
+                    UpdatePhase.Verifying -> "Verifying the update…"
+                    UpdatePhase.Ready -> "Ready to install. Android may ask you to allow updates from August."
+                    UpdatePhase.Error -> "Couldn't check for an update. Try again."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.82f),
+            )
+            if (state.phase == UpdatePhase.Downloading) {
+                LinearProgressIndicator(
+                    progress = { state.progress },
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.22f),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (state.phase == UpdatePhase.Downloading) {
+                TextButton(
+                    onClick = updater::cancelDownload,
+                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                ) { Text("Cancel download") }
+            }
             val busy = state.phase in listOf(UpdatePhase.Checking, UpdatePhase.Preparing, UpdatePhase.Downloading, UpdatePhase.Verifying)
-            Button(enabled = !busy, onClick = {
-                when (state.phase) {
-                    UpdatePhase.Available -> updater.download()
-                    UpdatePhase.Ready -> scope.launch {
-                        updater.installIntent()?.let { intent ->
-                            runCatching { context.startActivity(intent) }.onFailure { updater.failed(Exception("Android couldn't open the installer. Try again.")) }
+            Button(
+                enabled = !busy,
+                shape = RoundedCornerShape(999.dp),
+                colors = glassPillButtonColors(),
+                onClick = {
+                    when (state.phase) {
+                        UpdatePhase.Available -> updater.download()
+                        UpdatePhase.Ready -> scope.launch {
+                            updater.installIntent()?.let { intent ->
+                                runCatching { context.startActivity(intent) }
+                                    .onFailure { updater.failed(Exception("Android couldn't open the installer. Try again.")) }
+                            }
                         }
+                        else -> updater.check()
                     }
-                    else -> updater.check()
-                }
-            }) { Text(when (state.phase) {
-                UpdatePhase.Available -> "Download update"
-                UpdatePhase.Ready -> "Install update"
-                UpdatePhase.Downloading -> "Downloading…"
-                UpdatePhase.Preparing -> "Starting…"
-                UpdatePhase.Verifying -> "Verifying…"
-                UpdatePhase.Checking -> "Checking…"
-                else -> "Check for updates"
-            }) }
+                },
+            ) {
+                Text(
+                    when (state.phase) {
+                        UpdatePhase.Available -> "Download update"
+                        UpdatePhase.Ready -> "Install update"
+                        UpdatePhase.Downloading -> "Downloading…"
+                        UpdatePhase.Preparing -> "Starting…"
+                        UpdatePhase.Verifying -> "Verifying…"
+                        UpdatePhase.Checking -> "Checking…"
+                        else -> "Check for updates"
+                    },
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }

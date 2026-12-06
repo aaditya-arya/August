@@ -55,6 +55,20 @@ class AppUpdateViewModel @JvmOverloads constructor(application: Application,
         }
     }
 
+    fun checkSilently() {
+        if (mutable.value.phase != UpdatePhase.Idle) return
+        viewModelScope.launch {
+            try {
+                val release = source.latest()
+                if (release != null && mutable.value.phase == UpdatePhase.Idle) {
+                    mutable.value = UpdateState(UpdatePhase.Available, release)
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+            }
+        }
+    }
+
     fun download() {
         val release = mutable.value.release ?: return
         if (mutable.value.phase != UpdatePhase.Available) return
