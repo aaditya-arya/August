@@ -85,5 +85,6 @@ fun WelcomeScreen(
         TextButton(onClick = { custom = !custom; addressChanged() }, enabled = !blocked, modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Text(if (custom) "Use the public journal" else "Use a different server")
         }
+        AppUpdateCard()
     }
 }

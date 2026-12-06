@@ -20,9 +20,11 @@ The installable development APK is `app/build/outputs/apk/debug/app-debug.apk`. 
 
 ## Website download
 
-The website includes **Download for Android** on the public sign-in screen and in its navigation. The [0.7.0 preview APK](https://august-topaz.vercel.app/downloads/august-android-preview.apk) is available without signing in. The [release manifest](https://august-topaz.vercel.app/downloads/android-release.json) records its version, byte count, and SHA-256. The app reads the public manifest from **Settings → App updates**. Each website release must retain the distributed APK's signing certificate for in-place updates.
+The website includes **Download for Android** on the public sign-in screen and in its navigation. The [published preview APK](https://august-topaz.vercel.app/downloads/august-android-preview.apk) is available without signing in. The [release manifest](https://august-topaz.vercel.app/downloads/android-release.json) records its version, byte count, and SHA-256. **App updates** is available in Settings and on the welcome screen. It checks the public manifest, downloads with Android DownloadManager, resumes tracked downloads after reopening the app, and checks the file's size, hash, package, version, and installed signing certificate before offering Android's installer. Android may first ask the person to allow installations from August. Installation still requires the system confirmation.
 
-After a new debug build, run `npm run package:android` from the repository root. This copies the APK into `public/downloads` and regenerates the release metadata. Commit both files so the web host can serve the installer without needing an Android SDK during deployment. The website labels this as a development preview, installed as August Dev; it is not a Play Store release.
+After a new debug build, run `npm run package:android` from the repository root. This verifies that the version advances and that the APK's signing certificate matches the existing download before copying it into `public/downloads` and regenerating the release metadata. A mismatch leaves both published files unchanged. Commit both files so the web host can serve the installer without needing an Android SDK during deployment. The website labels this as a development preview, installed as August Dev; it is not a Play Store release.
+
+To use the original signing file, set `AUGUST_KEYSTORE` to its absolute path before building. Optional `AUGUST_STORE_PASSWORD`, `AUGUST_KEY_ALIAS`, and `AUGUST_KEY_PASSWORD` override the standard debug values (`android`, `androiddebugkey`, and the store password). Keep the file and passwords outside version control. Creating a new key cannot provide an in-place update for an existing installation. Source version 0.10.0 is awaiting the original key; the public download remains 0.9.0.
 
 The debug app is labelled **August Dev**, with application ID `app.august.nativejournal.debug`. The release application ID is `app.august.nativejournal`.
 
@@ -56,7 +58,7 @@ Google's authorized redirect URI remains the **Supabase** callback shown in its 
 
 - Material 3 navigation, edge-to-edge layout, light/dark/system appearance, and native text input.
 - Google sign-in through the system browser/Custom Tabs with Supabase PKCE and token refresh.
-- Account-scoped writing drafts, stable retry identities, and a disabled editor while saving.
+- Account-scoped drafts saved on the device while typing. Leaving the editor, backgrounding the app, or pressing Save moment moves the writing into an encrypted upload queue, with a stable retry identity per entry.
 - Searchable journal with category filters, expandable entries, and Android share-out.
 - Seven-day, thirty-day, and all-time reviews. Saved moments appear first while Gemini prepares the source-backed reflection.
 - A journal dashboard with a single writing action and a save summary showing tasks, reminders, and events recognized from the note. Gemini runs on the backend and its results are validated and stored before the summary appears.
@@ -68,9 +70,9 @@ Google's authorized redirect URI remains the **Supabase** callback shown in its 
 - AES-GCM encryption using an Android Keystore key and atomic file replacement for sessions, drafts, and a cache of the latest 200 loaded moments. Device data is excluded from backup.
 - An explicitly labelled sample journal for exploring the interface without credentials. Sample entries are never sent to the backend.
 
-Cached moments and widget tasks can be read offline while the local account session is retained. Saving, widget completion, new reviews, graphs, and authentication need connectivity. A widget completion that cannot reach the server leaves the task open. Draft persistence is debounced by 300 ms and flushed on activity stop and before saving. Sign-out clears sessions and cached entries while retaining the account's encrypted draft.
+Cached moments and widget tasks can be read offline while the local account session is retained. Writing can be queued offline; connected foreground and background uploads share one serialized uploader. Failed uploads retain their exact content and retry identity across restarts. The journal shows queued writing and Retry sync. A new draft is kept separately from entries being uploaded. Extraction into Tasks/Review, widget completion, new AI reviews, graphs, and authentication need connectivity. A widget completion that cannot reach the server leaves the task open. Draft persistence is debounced by 300 ms. Sign-out clears sessions and cached entries while retaining encrypted drafts and queued writing scoped to their account; only signing back into that account on the same server resumes those uploads.
 
-Detailed financial/goal-plan editing, Calendar authorization/session handoff, biometric locking, and offline note-upload synchronization remain follow-up work. Task sync and deadline notifications are available; saved writing still needs a network connection.
+Detailed financial/goal-plan editing, Calendar authorization/session handoff, and biometric locking remain follow-up work. Task sync, deadline notifications, and offline note-upload retries are available.
 
 ## Verification
 
@@ -79,6 +81,10 @@ JVM tests cover URL validation, PKCE and callback validation, retry identity, ac
 With a device connected, run `:app:connectedDebugAndroidTest` for the preview navigation/editor smoke test. Live validation still requires signing in on a device, saving a moment, restarting the app, checking draft recovery, sharing text into it, and comparing two accounts against a properly configured backend. An APK build or JVM test does not establish that live Google OAuth has been configured.
 
 `TasksIntegrationTest` uses a synthetic on-device HTTP backend to exercise authenticated task loading, completion/Undo, widget check actions, and notification deduplication/cancellation. Run it on a disposable emulator; it skips an existing signed-in account. JVM tests cover reminder times, overdue/undated exclusion, account boundaries, failed completions, and stale task reads. `node tests/live-tasks.cjs` after compiling test sources checks real Gemini work-intent extraction without database writes.
+
+`TasksIntegrationTest` also checks autosaving when leaving or backgrounding the editor. JVM outbox tests cover failure/restart recovery, concurrent uploads, account isolation, and preserving a new draft. `node tests/live-task-boundaries.cjs` checks real Gemini splitting of English, numbered, and Hinglish action lists, separate deadlines, and object lists without database writes.
+
+`AppUpdateIntegrationTest` needs a disposable emulator and a higher-version APK signed with the same key as the installed test build. On Windows, `node scripts/create-android-update-fixture.cjs` from the repository root creates a tiny fixture in the temporary directory. Push it to `/sdcard/Android/data/app.august.nativejournal.debug/files/qa-update.apk`, then use `adb -s emulator-5554 shell run-as app.august.nativejournal.debug cp /sdcard/Android/data/app.august.nativejournal.debug/files/qa-update.apk files/qa-update.apk`. Run `AppUpdateIntegrationTest` to check the update buttons, DownloadManager, verification, controller recreation, installer intent, and corrupt-download rejection. Run it with the install-source permission both denied and allowed to exercise both system intents. **Never install the fixture:** it deliberately contains no application code and exists only to verify the updater.
 
 ## Review and writing behavior
 

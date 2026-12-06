@@ -203,6 +203,77 @@ class JournalRepositoryTest {
         }
     }
 
+    @Test fun queuedWritingSurvivesRestartAndRetriesWithoutErasingTheNextDraft() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val storage = MemoryStorage(device(server))
+            val repository = JournalRepository(storage, AugustHttp(), true)
+            repository.initialize()
+            val account = storage.value.accountKey()!!
+            repository.queueNote("Call Mum and finish the report.", account)
+            val submission = storage.value.queuedNotes[account]!!.single()
+            assertEquals("", storage.value.drafts[account]!!.content)
+            repository.setDraft("The next unfinished thought", account)
+            server.enqueue(MockResponse().setResponseCode(503).setBody("""{"error":"Offline"}"""))
+            try { repository.uploadQueued(account); fail("Expected an upload failure") } catch (_: ApiFailure) { }
+            val first = server.takeRequest(2, TimeUnit.SECONDS)!!
+            assertEquals(submission.key, first.getHeader("Idempotency-Key"))
+            val restored = JournalRepository(storage, AugustHttp(), true)
+            restored.initialize()
+            assertEquals(submission, restored.state.value.queuedNotes[account]!!.single())
+            val tasks = listOf("Call Mum", "Finish the report").mapIndexed { index, title ->
+                JournalTask("task-$index", title, title, updatedAt = Instant.now().toString(), createdAt = Instant.now().toString())
+            }
+            server.enqueue(MockResponse().setBody(AugustJson.encodeToString(SaveResponse(true, "queued-note", 2, tasks))))
+            restored.uploadQueued(account)
+            val retry = server.takeRequest(2, TimeUnit.SECONDS)!!
+            assertEquals(submission.key, retry.getHeader("Idempotency-Key"))
+            assertEquals(first.body.readUtf8(), retry.body.readUtf8())
+            assertTrue(storage.value.queuedNotes[account].orEmpty().isEmpty())
+            assertEquals("The next unfinished thought", storage.value.drafts[account]!!.content)
+            assertEquals(2, storage.value.cachedTasks[account]!!.size)
+            assertFalse(storage.value.cachedTasks[account]!!.any { it.completed })
+        }
+    }
+
+    @Test fun foregroundAndWorkerUploadsShareTheOutboxWithoutSendingTwice() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val storage = MemoryStorage(device(server))
+            val repository = JournalRepository(storage, AugustHttp(), true)
+            repository.initialize()
+            val account = storage.value.accountKey()!!
+            repository.queueNote("First entry", account)
+            repository.queueNote("Second entry", account)
+            val keys = storage.value.queuedNotes[account]!!.map { it.key }
+            assertEquals(2, keys.distinct().size)
+            repeat(2) { server.enqueue(MockResponse().setBody("""{"success":true,"noteId":"note-$it","extractedCount":1}""").setBodyDelay(100, TimeUnit.MILLISECONDS)) }
+            awaitAll(async { repository.uploadQueued(account) }, async { repository.uploadQueued(account) })
+            assertEquals(2, server.requestCount)
+            assertEquals(keys, List(2) { server.takeRequest().getHeader("Idempotency-Key") })
+            assertTrue(storage.value.queuedNotes[account].orEmpty().isEmpty())
+        }
+    }
+
+    @Test fun anotherAccountCannotUploadOrReplaceQueuedPrivateWriting() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val storage = MemoryStorage(device(server))
+            val repository = JournalRepository(storage, AugustHttp(), true)
+            repository.initialize()
+            val account = storage.value.accountKey()!!
+            repository.queueNote("Private account A entry", account)
+            val queue = storage.value.queuedNotes[account]
+            storage.value = storage.value.copy(session = storage.value.session!!.copy(user = Account("account-b")))
+            val other = JournalRepository(storage, AugustHttp(), true)
+            other.initialize()
+            other.uploadQueued(account)
+            try { other.queueNote("Wrong account", account); fail("Expected account rejection") } catch (_: IllegalStateException) { }
+            assertEquals(0, server.requestCount)
+            assertEquals(queue, storage.value.queuedNotes[account])
+        }
+    }
+
     @Test fun tokenRefreshIsSharedAndRequestsUseTheRotatedToken() = runBlocking {
         MockWebServer().use { server ->
             server.start()

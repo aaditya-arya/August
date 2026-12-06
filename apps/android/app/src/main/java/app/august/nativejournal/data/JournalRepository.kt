@@ -5,6 +5,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.buildJsonObject
@@ -17,6 +19,10 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicInteger
 
 class JournalRepository(private val storage: DeviceStorage, private val http: AugustHttp, private val allowHttp: Boolean) {
+    data class FiledNote(val account: String, val content: String, val receipt: SaveResponse)
+    private val filed = MutableSharedFlow<FiledNote>(extraBufferCapacity = 8)
+    val filedNotes = filed.asSharedFlow()
+    private val uploadMutex = Mutex()
     private val mutable = MutableStateFlow(DeviceState())
     val state = mutable.asStateFlow()
     private val refreshMutex = Mutex()
@@ -156,26 +162,59 @@ class JournalRepository(private val storage: DeviceStorage, private val http: Au
         }
     }
 
-    suspend fun save(): SaveResponse {
+    suspend fun save(): SaveResponse = uploadMutex.withLock {
         val key = state.value.accountKey() ?: error("Sign in to save a moment.")
         val expectedGeneration = generation
         val draft = state.value.drafts[key] ?: Draft()
         val submission = draft.submission()
         // Write the exact retry identity before sending anything over the network.
         change { it.copy(drafts = it.drafts + (key to (it.drafts[key] ?: Draft()).copy(pending = submission))) }
+        val saved = upload(submission, key, expectedGeneration)
+        change { current ->
+            check(current.accountKey() == key && generation == expectedGeneration) { "The active account changed. Please try again." }
+            current.copy(drafts = current.drafts + (key to (current.drafts[key] ?: Draft()).afterSave(submission)))
+        }
+        saved
+    }
+
+    /** Atomically move the latest writing into an encrypted, account-scoped outbox. */
+    suspend fun queueNote(content: String, key: String) {
+        require(content.isNotBlank()) { "Write a note first." }
+        change { current ->
+            check(current.accountKey() == key) { "The active account changed. Your writing has not been sent." }
+            val draft = (current.drafts[key] ?: Draft()).copy(content = content)
+            val submission = draft.submission()
+            val queue = current.queuedNotes[key].orEmpty()
+            current.copy(drafts = current.drafts + (key to Draft()),
+                queuedNotes = current.queuedNotes + (key to (queue + submission).distinctBy { it.key }))
+        }
+    }
+
+    /** Foreground saves and background retries share one uploader and retry identity. */
+    suspend fun uploadQueued(key: String) = uploadMutex.withLock {
+        while (state.value.accountKey() == key) {
+            val submission = state.value.queuedNotes[key]?.firstOrNull() ?: break
+            val expectedGeneration = generation
+            val receipt = upload(submission, key, expectedGeneration)
+            change { current ->
+                check(current.accountKey() == key && generation == expectedGeneration) { "The active account changed. Please try again." }
+                current.copy(queuedNotes = current.queuedNotes + (key to current.queuedNotes[key].orEmpty().filterNot { it.key == submission.key }))
+            }
+            filed.emit(FiledNote(key, submission.content, receipt))
+        }
+    }
+
+    private suspend fun upload(submission: NoteSubmission, key: String, expectedGeneration: Long): SaveResponse {
+        checkAccount(key, expectedGeneration)
         val body = buildJsonObject { put("content", submission.content); put("currentTime", submission.currentTime); put("timezone", submission.timezone) }.toString()
         val saved = ServerJson.decodeFromString<SaveResponse>(authorized("/api/notes", method = "POST", body = body, retryKey = submission.key, timeoutSeconds = 300))
-        check(saved.success) { "The moment was not saved. Your draft is still here." }
+        check(saved.success) { "The moment was not saved. Your writing is still on this device." }
         checkAccount(key, expectedGeneration)
         if (saved.tasks.isNotEmpty()) taskRevision.incrementAndGet()
         change { current ->
             check(current.accountKey() == key && generation == expectedGeneration) { "The active account changed. Please try again." }
-            val existing = current.cachedTasks[key].orEmpty()
-            val merged = (existing + saved.tasks).distinctBy { it.id }.sortedBy { it.id }
-            current.copy(
-                drafts = current.drafts + (key to (current.drafts[key] ?: Draft()).afterSave(submission)),
-                cachedTasks = if (saved.tasks.isEmpty()) current.cachedTasks else current.cachedTasks + (key to merged),
-            )
+            val merged = (current.cachedTasks[key].orEmpty() + saved.tasks).distinctBy { it.id }.sortedBy { it.id }
+            current.copy(cachedTasks = if (saved.tasks.isEmpty()) current.cachedTasks else current.cachedTasks + (key to merged))
         }
         return saved
     }

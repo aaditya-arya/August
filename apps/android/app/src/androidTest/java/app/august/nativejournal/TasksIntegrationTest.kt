@@ -196,6 +196,39 @@ class TasksIntegrationTest {
         screenshot("review-saved-moments.png")
     }
 
+    @Test fun leavingTheEditorFilesWritingWithoutPressingSave() {
+        compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Write a moment").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Write a moment").performClick()
+        compose.onNodeWithContentDescription("Write your moment").performTextInput("I'm building a portfolio. Remind me to call the bank tomorrow at 9. I feel proud of today.")
+        compose.onNodeWithContentDescription("Back to journal").performClick()
+        compose.waitUntil(15_000) {
+            val receipts = compose.onAllNodesWithText("Saved from your note")
+            receipts.fetchSemanticsNodes().indices.any { receipts[it].isDisplayed() }
+        }
+        compose.onNodeWithText("Saved from your note").assertIsDisplayed()
+        displayedText("Call the bank").assertIsDisplayed()
+        assertTrue(repository.state.value.queuedNotes.values.flatten().isEmpty())
+        assertEquals("", repository.state.value.drafts[repository.state.value.accountKey()]!!.content)
+        assertTrue(repository.state.value.cachedTasks.values.flatten().any { it.id == "auto-task" })
+        compose.onNode(verticalList and hasAnyDescendant(hasText("Saved from your note"))).performScrollToIndex(0)
+        compose.onNodeWithContentDescription("Write a moment").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Write your moment").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Write your moment").assertTextEquals("")
+    }
+
+    @Test fun backgroundingTheEditorAlsoFilesWriting() {
+        compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Write a moment").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Write a moment").performClick()
+        compose.onNodeWithContentDescription("Write your moment").performTextInput("Remind me to call the bank tomorrow at 9. I feel proud of today.")
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        compose.waitUntil(15_000) {
+            repository.state.value.cachedTasks.values.flatten().any { it.id == "auto-reminder" } && repository.state.value.queuedNotes.values.flatten().isEmpty()
+        }
+        compose.onNodeWithContentDescription("Write your moment").assertTextEquals("")
+        assertTrue(repository.state.value.queuedNotes.values.flatten().isEmpty())
+    }
+
     @Test fun journalSaveShowsTheAutomaticActionsAndUpdatesTheTaskBoard() {
         compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Write a moment").fetchSemanticsNodes().isNotEmpty() }
         screenshot("journal-dashboard.png")
@@ -203,8 +236,14 @@ class TasksIntegrationTest {
         compose.onNodeWithContentDescription("Write your moment").performTextInput("I'm building a portfolio. Remind me to call the bank tomorrow at 9. Dentist appointment on Friday. I feel proud of today.")
         screenshot("journal-editor.png")
         compose.onNodeWithText("Save moment").performScrollTo().performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Saved from your note").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) {
+            val receipts = compose.onAllNodesWithText("Saved from your note")
+            receipts.fetchSemanticsNodes().indices.any { receipts[it].isDisplayed() }
+        }
+        compose.onNodeWithText("Saved from your note").assertIsDisplayed()
         displayedText("Call the bank").assertIsDisplayed()
+        compose.onNode(verticalList and hasAnyDescendant(hasText("Saved from your note")))
+            .performScrollToNode(hasText("Dentist appointment"))
         displayedText("Dentist appointment").assertIsDisplayed()
         screenshot("journal-receipt.png")
         assertTrue(repository.state.value.cachedTasks.values.flatten().any { it.kind == "reminder" && it.id == "auto-reminder" })

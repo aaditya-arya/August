@@ -131,6 +131,7 @@ data class DeviceState(
     val session: Session? = null,
     val authAttempt: AuthAttempt? = null,
     val drafts: Map<String, Draft> = emptyMap(),
+    val queuedNotes: Map<String, List<NoteSubmission>> = emptyMap(),
     val cachedMoments: Map<String, List<Moment>> = emptyMap(),
     val cachedTasks: Map<String, List<JournalTask>> = emptyMap(),
     val taskSyncAt: Map<String, Long> = emptyMap(),

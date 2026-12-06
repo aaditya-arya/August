@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -65,6 +66,7 @@ import app.august.nativejournal.data.PassageKind
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import app.august.nativejournal.data.accountKey
@@ -112,7 +114,7 @@ fun AugustApp(model: JournalViewModel) {
                     val canSwipe by remember(writing) { derivedStateOf { !writing && pager.currentPage != 3 } }
                     var arrivedTab by remember { mutableStateOf<Destination?>(null) }
                     LaunchedEffect(state.destination) {
-                        focus.clearFocus()
+                        focus.clearFocus(force = true)
                         keyboard?.hide()
                         val index = pages.indexOf(state.destination)
                         if (index >= 0 && pager.currentPage != index) {
@@ -125,7 +127,11 @@ fun AugustApp(model: JournalViewModel) {
                             if (destination != Destination.Write && pages[index] != destination) model.navigate(pages[index])
                         }
                     }
-                    BackHandler(state.destination != Destination.Moments) { model.navigate(Destination.Moments) }
+                    BackHandler(state.destination != Destination.Moments) {
+                        focus.clearFocus(force = true)
+                        keyboard?.hide()
+                        model.navigate(Destination.Moments)
+                    }
                     Box(Modifier.fillMaxSize()) {
                         Scaffold(
                             topBar = {
@@ -158,7 +164,12 @@ fun AugustApp(model: JournalViewModel) {
                                             exit = fadeOut(tween(120)) + shrinkHorizontally(),
                                         ) {
                                             IconButton(
-                                                onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); model.navigate(Destination.Moments) },
+                                                onClick = {
+                                                    focus.clearFocus(force = true)
+                                                    keyboard?.hide()
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    model.navigate(Destination.Moments)
+                                                },
                                             ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to journal") }
                                         }
                                     },
@@ -204,23 +215,37 @@ fun AugustApp(model: JournalViewModel) {
                                     key = { pages[it].name },
                                 ) { index ->
                                     val destination = pages[index]
-                                    tabs.SaveableStateProvider(destination.name) {
-                                        when (destination) {
-                                            Destination.Moments -> MomentsScreen(
-                                                state, selected = { selectedMoment = it }, write = { model.navigate(Destination.Write) },
-                                                retry = { model.refreshMoments(force = true) }, dismissReceipt = model::dismissSaveReceipt, openTasks = model::openTasks,
-                                            )
-                                            Destination.Write -> Unit
-                                            Destination.Review -> ReviewScreen(state, load = model::loadReview, selected = { selectedMoment = it })
-                                            Destination.Tasks -> TasksScreen(
-                                                state, refresh = { model.refreshTasks(restart = true) }, complete = model::completeTask, edit = model::editTask,
-                                                add = model::openTaskForm, reminders = model::taskReminders, write = { model.navigate(Destination.Write) },
-                                            )
-                                            Destination.Graph -> ConnectionsScreen(state, refresh = model::loadGraph, selectedMoment = { selectedMoment = it })
-                                            Destination.Settings -> SettingsScreen(
-                                                state, appearance = model::appearance, signOut = model::signOut,
-                                                checkServices = model::checkServices, sync = { model.syncFromCloud(force = true) },
-                                            )
+                                    val pageActive = !writing && pager.currentPage == index && pages[index] == state.destination
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .focusProperties {
+                                                canFocus = pageActive
+                                                onEnter = { if (!pageActive) cancelFocusChange() }
+                                            }
+                                            .focusGroup()
+                                    ) {
+                                        tabs.SaveableStateProvider(destination.name) {
+                                            when (destination) {
+                                                Destination.Moments -> MomentsScreen(
+                                                    state, selected = { selectedMoment = it }, write = { model.navigate(Destination.Write) },
+                                                    retry = { model.refreshMoments(force = true) }, dismissReceipt = model::dismissSaveReceipt, openTasks = model::openTasks,
+                                                    retryWriting = model::retryWritingSync,
+                                                    active = pageActive,
+                                                )
+                                                Destination.Write -> Unit
+                                                Destination.Review -> ReviewScreen(state, load = model::loadReview, selected = { selectedMoment = it })
+                                                Destination.Tasks -> TasksScreen(
+                                                    state, refresh = { model.refreshTasks(restart = true) }, complete = model::completeTask, edit = model::editTask,
+                                                    add = model::openTaskForm, reminders = model::taskReminders, write = { model.navigate(Destination.Write) },
+                                                    active = pageActive,
+                                                )
+                                                Destination.Graph -> ConnectionsScreen(state, refresh = model::loadGraph, selectedMoment = { selectedMoment = it })
+                                                Destination.Settings -> SettingsScreen(
+                                                    state, appearance = model::appearance, signOut = model::signOut,
+                                                    checkServices = model::checkServices, sync = { model.syncFromCloud(force = true) },
+                                                )
+                                            }
                                         }
                                     }
                                 }

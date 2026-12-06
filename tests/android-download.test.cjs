@@ -5,7 +5,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const release = require('../public/downloads/android-release.json');
 
-test('the public Android download matches its release metadata and native version', () => {
+test('the published Android download matches its manifest and cannot be ahead of the source', () => {
   const directory = path.resolve(__dirname, '../public/downloads');
   const apkPath = path.resolve(__dirname, '../public', '.' + release.path);
   assert.equal(path.dirname(apkPath), directory);
@@ -16,6 +16,8 @@ test('the public Android download matches its release metadata and native versio
   assert.equal(release.channel, 'preview');
   assert.equal(release.applicationId, 'app.august.nativejournal.debug');
   const gradle = fs.readFileSync(path.resolve(__dirname, '../apps/android/app/build.gradle.kts'), 'utf8');
-  assert.equal(/versionName\s*=\s*"([^"]+)"/.exec(gradle)[1], release.version);
-  assert.equal(Number(/versionCode\s*=\s*(\d+)/.exec(gradle)[1]), release.versionCode);
+  const sourceCode = Number(/versionCode\s*=\s*(\d+)/.exec(gradle)[1]);
+  assert.ok(sourceCode >= release.versionCode, 'Published installer cannot be newer than the source.');
+  // A source version can wait for the original signing key before publication.
+  if (sourceCode === release.versionCode) assert.equal(/versionName\s*=\s*"([^"]+)"/.exec(gradle)[1], release.version);
 });

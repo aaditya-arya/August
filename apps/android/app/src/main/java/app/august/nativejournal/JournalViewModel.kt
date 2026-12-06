@@ -33,6 +33,7 @@ data class JournalUiState(
     val completedTask: JournalTask? = null,
     val savedNote: SaveResponse? = null,
     val savedWriting: String = "",
+    val autosaveError: String? = null,
     val taskFormOpen: Boolean = false,
     val creatingTask: Boolean = false,
     val taskFormError: String? = null,
@@ -102,7 +103,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                             destination = if (tasksRequested && device.session != null) Destination.Tasks else Destination.Moments, preview = false, loadingMoments = false, loadingReview = false, loadingGraph = false,
                             momentsError = null, reviewError = null, reflectionError = null, loadingReflection = false,
                             graphError = null, serverStatus = null, servicesError = null, loadingServices = false,
-                            taskFormOpen = false, creatingTask = false, taskFormError = null, savedNote = null, savedWriting = "",
+                            taskFormOpen = false, creatingTask = false, taskFormError = null, savedNote = null, savedWriting = "", saving = false, autosaveError = null,
                             tasks = device.cachedTasks[device.accountKey()].orEmpty(), loadingTasks = false, tasksError = null, updatingTasks = emptySet(), completedTask = null)
                         else current.copy(device = device, booting = false, tasks = if (current.preview) current.tasks else device.cachedTasks[device.accountKey()].orEmpty(),
                             review = if (tasksChanged && current.destination != Destination.Review) null else current.review,
@@ -121,7 +122,26 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    init {
+        viewModelScope.launch {
+            initialized.await()
+            repository.filedNotes.collect { note ->
+                if (state.value.device.accountKey() == note.account) {
+                    reviewJob?.cancel(); graphJob?.cancel(); momentJob?.cancel()
+                    reviewRequest++; graphRequest++
+                    mutable.update { it.copy(review = null, graph = null, loadingReview = false, loadingReflection = false,
+                        loadingGraph = false, loadingMoments = false, reviewError = null, reflectionError = null, graphError = null,
+                        savedNote = note.receipt, savedWriting = note.content, autosaveError = null) }
+                    refreshMoments(force = true)
+                    refreshTasks(restart = true)
+                    if (state.value.destination == Destination.Review) loadReview()
+                }
+            }
+        }
+    }
+
     fun navigate(destination: Destination) {
+        if (state.value.destination == Destination.Write && destination != Destination.Write) queueWriting()
         mutable.update { it.copy(destination = destination) }
         if (destination == Destination.Moments && !state.value.preview) refreshMoments(force = false)
         if (destination == Destination.Review && state.value.review == null && !state.value.preview && !state.value.loadingReview) loadReview()
@@ -249,6 +269,11 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun flushDraft() {
+        if (state.value.saving) return
+        if (state.value.destination == Destination.Write && !state.value.preview && state.value.draft.isNotBlank()) {
+            queueWriting()
+            return
+        }
         if (state.value.preview || state.value.draftStored) return
         draftJob?.cancel()
         val current = state.value
@@ -258,23 +283,46 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     fun save() {
         if (state.value.saving || state.value.draft.isBlank()) return
         if (state.value.preview) { mutable.update { it.copy(message = "This is a sample journal. Connect your server to save your own moments.") }; return }
+        queueWriting()
+        mutable.update { it.copy(destination = Destination.Moments) }
+    }
+
+    private fun queueWriting() {
+        if (state.value.saving || state.value.preview || state.value.draft.isBlank()) return
         val submitted = state.value.draft
+        val account = state.value.device.accountKey() ?: return
+        draftJob?.cancel()
         mutable.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             try {
-                draftJob?.cancel()
-                repository.setDraft(submitted)
-                val saved = repository.save()
-                reviewJob?.cancel(); graphJob?.cancel(); momentJob?.cancel()
-                reviewRequest++; graphRequest++
-                mutable.update { it.copy(draft = "", draftRevision = it.draftRevision + 1, draftStored = true, review = null, graph = null,
-                    loadingReview = false, loadingReflection = false, loadingGraph = false, loadingMoments = false,
-                    reviewError = null, reflectionError = null, graphError = null,
-                    destination = Destination.Moments, savedNote = saved, savedWriting = submitted) }
-                refreshMoments(force = true)
-                refreshTasks(restart = true)
+                repository.queueNote(submitted, account)
+                if (state.value.device.accountKey() != account) return@launch
+                mutable.update { current ->
+                    if (current.draft == submitted) current.copy(draft = "", draftRevision = current.draftRevision + 1, draftStored = true)
+                    else current
+                }
+                // The durable worker is scheduled by AugustApplication. Start
+                // immediately while foregrounded as well; the repository serializes both.
+                uploadWriting(account)
             } catch (error: Exception) { report(error) }
-            finally { mutable.update { it.copy(saving = false) } }
+            finally { if (state.value.device.accountKey() == account) mutable.update { it.copy(saving = false) } }
+        }
+    }
+
+    fun retryWritingSync() {
+        val account = state.value.device.accountKey() ?: return
+        scheduleJournalUpload(getApplication(), account, retryNow = true)
+        uploadWriting(account)
+    }
+
+    private fun uploadWriting(account: String) {
+        viewModelScope.launch {
+            mutable.update { it.copy(autosaveError = null) }
+            try { repository.uploadQueued(account) }
+            catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (state.value.device.accountKey() == account) mutable.update { it.copy(autosaveError = requestMessage(error)) }
+            }
         }
     }
 

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -39,6 +40,10 @@ class PreviewSmokeTest {
         compose.onNodeWithContentDescription("Write a moment").performClick()
         compose.onNodeWithContentDescription("Write your moment").performTextInput("My own words in the native editor")
         compose.onNodeWithText("Save moment").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            val messages = compose.onAllNodesWithText("This is a sample journal. Connect your server to save your own moments.")
+            messages.fetchSemanticsNodes().indices.any { messages[it].isDisplayed() }
+        }
         compose.onNodeWithText("This is a sample journal. Connect your server to save your own moments.").assertIsDisplayed()
     }
 }

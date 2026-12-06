@@ -12,8 +12,8 @@ android {
         applicationId = "app.august.nativejournal"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.9.0"
+        versionCode = 10
+        versionName = "0.10.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
@@ -22,6 +22,14 @@ android {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+    signingConfigs.getByName("debug") {
+        System.getenv("AUGUST_KEYSTORE")?.takeIf { it.isNotBlank() }?.let {
+            storeFile = file(it)
+            storePassword = System.getenv("AUGUST_STORE_PASSWORD") ?: "android"
+            keyAlias = System.getenv("AUGUST_KEY_ALIAS") ?: "androiddebugkey"
+            keyPassword = System.getenv("AUGUST_KEY_PASSWORD") ?: storePassword
         }
     }
     compileOptions {

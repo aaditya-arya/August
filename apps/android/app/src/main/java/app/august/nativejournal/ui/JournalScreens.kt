@@ -27,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -43,6 +44,8 @@ import kotlinx.coroutines.launch
 fun MomentsScreen(
     state: JournalUiState, selected: (Moment) -> Unit, write: () -> Unit, retry: () -> Unit,
     dismissReceipt: () -> Unit, openTasks: () -> Unit,
+    retryWriting: () -> Unit = {},
+    active: Boolean = true,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
@@ -65,6 +68,21 @@ fun MomentsScreen(
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item { JournalDashboard(state, write, openTasks) }
+            val waiting = state.device.queuedNotes[state.device.accountKey()].orEmpty()
+            if (waiting.isNotEmpty()) item {
+                var expanded by remember { mutableStateOf(false) }
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("${waiting.size} ${if (waiting.size == 1) "entry" else "entries"} saved on this device", style = MaterialTheme.typography.titleMedium)
+                        Text(state.autosaveError ?: "Syncs to Tasks and Review automatically when connected.", style = MaterialTheme.typography.bodyMedium)
+                        Row {
+                            TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide writing" else "View saved writing") }
+                            TextButton(onClick = retryWriting) { Text("Retry sync") }
+                        }
+                        if (expanded) waiting.forEach { note -> Text(note.content) }
+                    }
+                }
+            }
             state.savedNote?.let { receipt -> item(key = "receipt:${receipt.noteId}") { NoteReceipt(receipt, state, dismissReceipt, openTasks) } }
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -75,7 +93,7 @@ fun MomentsScreen(
                 }
             }
             if (searching) item {
-                OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Find a moment, person, or idea") },
+                OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth().focusProperties { canFocus = active }, placeholder = { Text("Find a moment, person, or idea") },
                     leadingIcon = { Icon(Icons.Default.Search, null) }, trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear search") } },
                     singleLine = true, shape = RoundedCornerShape(28.dp))
             }
@@ -116,10 +134,10 @@ fun WriteScreen(state: JournalUiState, edit: (String) -> Unit, save: () -> Unit)
             Text("• Reflections", style = MaterialTheme.typography.labelSmall, color = palette.primary)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            if (state.draft.isNotBlank() && !state.preview) Text(if (state.draftStored) "Draft saved on device" else "Saving draft…", style = MaterialTheme.typography.labelSmall, color = palette.onSurfaceVariant)
+            if (!state.preview) Text(if (!state.draftStored) "Saving draft…" else "Draft saved on device · Files automatically when you leave", style = MaterialTheme.typography.labelSmall, color = palette.onSurfaceVariant)
         }
         Button(
-            onClick = { focus.clearFocus(); keyboard?.hide(); save() },
+            onClick = { focus.clearFocus(force = true); keyboard?.hide(); save() },
             enabled = state.draft.isNotBlank() && !state.saving,
             modifier = Modifier.fillMaxWidth().height(54.dp),
             shape = RoundedCornerShape(16.dp),
@@ -267,7 +285,7 @@ fun SettingsScreen(
     val server = state.device.connection?.server.orEmpty()
     val syncing = state.loadingMoments || state.loadingTasks
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        if (BuildConfig.DEBUG && !state.preview) AppUpdateCard()
+        AppUpdateCard()
         Card(
             shape = RoundedCornerShape(20.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -343,45 +361,7 @@ fun SettingsScreen(
         Text("August for Android · ${BuildConfig.VERSION_NAME}\nBuilt with Kotlin & Jetpack Compose", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (confirmSignOut) AlertDialog(onDismissRequest = { confirmSignOut = false }, title = { Text("Sign out of August?") },
-        text = { Text("Your draft stays encrypted on this device for this account. Cached moments will be cleared.") },
+        text = { Text("Your drafts and queued writing stay encrypted on this device for this account. Cached moments will be cleared.") },
         confirmButton = { TextButton(onClick = { confirmSignOut = false; signOut() }) { Text("Sign out") } },
         dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } })
-}
-
-@Composable
-private fun AppUpdateCard() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var checking by remember { mutableStateOf(false) }
-    var release by remember { mutableStateOf<AppRelease?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("App updates", style = MaterialTheme.typography.titleLarge)
-            Text(release?.let { "August ${it.version} is available" } ?: "Installed · ${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.bodyMedium)
-            message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            Button(onClick = {
-                val update = release
-                if (update != null) {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, update.downloadUrl.toUri())) }
-                        .onFailure { message = "Open the August website to download the update." }
-                } else {
-                    checking = true
-                    message = null
-                    scope.launch {
-                        try {
-                            release = availableAppUpdate()
-                            if (release == null) message = "You're up to date."
-                        } catch (error: Exception) {
-                            if (error is CancellationException) throw error
-                            message = "Couldn't check for an update. Try again."
-                        } finally { checking = false }
-                    }
-                }
-            }, enabled = !checking) {
-                Text(if (checking) "Checking…" else if (release != null) "Download update" else "Check for updates")
-            }
-        }
-    }
 }

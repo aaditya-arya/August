@@ -16,6 +16,27 @@ const valid = () => Response.json({ candidates: [{ content: { role: 'model', par
 ] }) }] }, finishReason: 'STOP' }] });
 const context = { currentTime: '2026-10-31T10:00:00Z', timezone: 'Asia/Kolkata' };
 
+test('a merged two-task response is audited into independent checkboxes before storage', async t => {
+  configure(t);
+  const note = 'Finish my report and email Sam.';
+  const row = (content, title, whole = false) => ({ category: 'Task', title, tags: [],
+    task_action: { is_task: true, kind: 'task', title, due_at: null },
+    source_spans: [{ block_id: 'b1', start_quote: whole ? null : content, end_quote: whole ? null : content }],
+    event_timestamp: context.currentTime, calendar_action: { is_actionable: false } });
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    calls++;
+    if (calls === 2) assert.match(options.body, /TASK BOUNDARY AUDIT/);
+    const items = calls === 1 ? [row(note, 'Finish report and email Sam', true)]
+      : [row('Finish my report and', 'Finish my report'), row('email Sam.', 'Email Sam')];
+    return Response.json({ candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify({ items }) }] }, finishReason: 'STOP' }] });
+  });
+  const items = await extractItems(note, context);
+  assert.equal(calls, 2);
+  assert.equal(items.length, 2);
+  assert.deepEqual(items.map(item => item.calendar_action.task.title), ['Finish my report', 'Email Sam']);
+});
+
 test('extraction prefers distinct Lite models and supports independent review overrides', t => {
   configure(t);
   assert.deepEqual(candidateModels(), ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash']);

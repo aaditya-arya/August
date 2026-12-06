@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -77,6 +78,7 @@ fun TasksScreen(
     state: JournalUiState, refresh: () -> Unit, complete: (JournalTask, Boolean) -> Unit,
     edit: (JournalTask, String, String?) -> Unit, add: () -> Unit, reminders: (Boolean) -> Unit,
     write: () -> Unit,
+    active: Boolean = true,
 ) {
     var layout by rememberSaveable { mutableStateOf("grid") }
     var query by rememberSaveable { mutableStateOf("") }
@@ -128,7 +130,7 @@ fun TasksScreen(
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth().focusProperties { canFocus = active }, singleLine = true,
                         placeholder = { Text("Find a task") }, leadingIcon = { Icon(Icons.Default.Search, null) }, shape = RoundedCornerShape(24.dp),
                         trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear task search") } })
                     AnimatedVisibility(state.completedTask != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {

@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
+const { signerCertificate, assertCompatibleRelease } = require('./android-signing.cjs');
 
 const root = path.join(__dirname, '..');
 const outputs = path.join(root, 'apps/android/app/build/outputs/apk/debug');
@@ -18,8 +19,16 @@ const source = path.join(outputs, path.basename(artifact.outputFile));
 const bytes = fs.readFileSync(source);
 if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('The APK is not a valid ZIP-based package.');
 const directory = path.join(root, 'public/downloads');
+const installer = path.join(directory, 'august-android-preview.apk');
+const manifest = path.join(directory, 'android-release.json');
+const signerSha256 = signerCertificate(source);
+if (fs.existsSync(installer)) {
+  if (!fs.existsSync(manifest)) throw new Error('The existing APK needs release metadata before it can be replaced.');
+  assertCompatibleRelease(JSON.parse(fs.readFileSync(manifest, 'utf8')),
+    { applicationId: metadata.applicationId, versionCode }, signerCertificate(installer), signerSha256);
+}
 fs.mkdirSync(directory, { recursive: true });
-fs.copyFileSync(source, path.join(directory, 'august-android-preview.apk'));
+fs.copyFileSync(source, installer);
 const release = {
   version: artifact.versionName,
   versionCode: artifact.versionCode,
@@ -30,6 +39,7 @@ const release = {
   filename: `August-Android-v${artifact.versionName}-preview.apk`,
   bytes: bytes.length,
   sha256: createHash('sha256').update(bytes).digest('hex'),
+  signerSha256,
 };
 fs.writeFileSync(path.join(directory, 'android-release.json'), JSON.stringify(release, null, 2) + '\n');
 console.log(`Packaged August Android ${release.version} preview (${(release.bytes / 1e6).toFixed(1)} MB) for website download.`);
