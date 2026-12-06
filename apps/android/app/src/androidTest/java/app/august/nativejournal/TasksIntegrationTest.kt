@@ -143,7 +143,6 @@ class TasksIntegrationTest {
         compose.onNodeWithText("Tasks", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Your tasks").assertIsDisplayed()
         screenshot("tasks-grid.png")
-        compose.onNodeWithContentDescription("Complete Build the test website").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Complete Build the test website").performClick()
         compose.waitUntil(10_000) { repository.state.value.cachedTasks.values.flatten().any { it.id == id && it.completed } }
         compose.onNodeWithText("One more thing, done.").assertIsDisplayed()
@@ -177,7 +176,7 @@ class TasksIntegrationTest {
     @Test fun clearingADeadlineKeepsTheTaskOnTheBoard() {
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Tasks", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Tasks", useUnmergedTree = true).performClick()
-        compose.onNodeWithContentDescription("Edit Build the test website").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Edit Build the test website").performClick()
         compose.onNodeWithContentDescription("Remove deadline").performClick()
         compose.onNodeWithText("Save task").performClick()
         compose.waitUntil(10_000) { saved[id]?.dueAt == null && repository.state.value.cachedTasks.values.flatten().any { it.id == id && it.dueAt == null } }
@@ -197,10 +196,10 @@ class TasksIntegrationTest {
     }
 
     @Test fun leavingTheEditorFilesWritingWithoutPressingSave() {
-        compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Write a moment").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Write a moment").performClick()
+        compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Write your moment").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Write your moment").performTextInput("I'm building a portfolio. Remind me to call the bank tomorrow at 9. I feel proud of today.")
-        compose.onNodeWithContentDescription("Back to journal").performClick()
+        compose.onNodeWithText("Tasks", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Journal", useUnmergedTree = true).performClick()
         compose.waitUntil(15_000) {
             val receipts = compose.onAllNodesWithText("Saved from your note")
             receipts.fetchSemanticsNodes().indices.any { receipts[it].isDisplayed() }
@@ -211,14 +210,12 @@ class TasksIntegrationTest {
         assertEquals("", repository.state.value.drafts[repository.state.value.accountKey()]!!.content)
         assertTrue(repository.state.value.cachedTasks.values.flatten().any { it.id == "auto-task" })
         compose.onNode(verticalList and hasAnyDescendant(hasText("Saved from your note"))).performScrollToIndex(0)
-        compose.onNodeWithContentDescription("Write a moment").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Write your moment").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Write your moment").assertTextEquals("")
     }
 
     @Test fun backgroundingTheEditorAlsoFilesWriting() {
-        compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Write a moment").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Write a moment").performClick()
+        compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Write your moment").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Write your moment").performTextInput("Remind me to call the bank tomorrow at 9. I feel proud of today.")
         compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
         compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
@@ -230,9 +227,8 @@ class TasksIntegrationTest {
     }
 
     @Test fun journalSaveShowsTheAutomaticActionsAndUpdatesTheTaskBoard() {
-        compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Write a moment").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Write your moment").fetchSemanticsNodes().isNotEmpty() }
         screenshot("journal-dashboard.png")
-        compose.onNodeWithContentDescription("Write a moment").performClick()
         compose.onNodeWithContentDescription("Write your moment").performTextInput("I'm building a portfolio. Remind me to call the bank tomorrow at 9. Dentist appointment on Friday. I feel proud of today.")
         screenshot("journal-editor.png")
         compose.onNodeWithText("Save moment").performScrollTo().performClick()
@@ -249,10 +245,7 @@ class TasksIntegrationTest {
         assertTrue(repository.state.value.cachedTasks.values.flatten().any { it.kind == "reminder" && it.id == "auto-reminder" })
         compose.onNodeWithText("View tasks").performScrollTo().performClick()
         compose.onNodeWithText("Reminders").performClick()
-        compose.onNode(verticalList and hasAnyDescendant(hasText("Your tasks")))
-            .performScrollToNode(hasText("Call the bank"))
-        displayedText("Call the bank").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Focus view").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Call the bank").fetchSemanticsNodes().isNotEmpty() }
         displayedText("Call the bank").assertIsDisplayed()
         screenshot("tasks-focus.png")
     }
@@ -297,7 +290,7 @@ class TasksIntegrationTest {
     }
 
     @Test fun widgetQuickAddSavesWithoutNavigatingToTheTaskBoard() = withWidget(showApp = true) { widget, _, _ ->
-        compose.onNodeWithContentDescription("Write a moment").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Write your moment").assertIsDisplayed()
         compose.runOnIdle { widget.findViewById<TextView>(R.id.widget_add).performClick() }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("New task").fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasSetTextAction() and hasText("Task title")).performTextInput("Pick up the prints")
@@ -312,7 +305,7 @@ class TasksIntegrationTest {
             }
             journalResumed
         }
-        compose.onNodeWithContentDescription("Write a moment").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Write your moment").assertIsDisplayed()
         assertTrue(repository.state.value.cachedTasks.values.flatten().any { it.title == "Pick up the prints" })
     }
 

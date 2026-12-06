@@ -2,7 +2,10 @@ package app.august.nativejournal.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,7 +17,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
@@ -36,18 +42,21 @@ import app.august.nativejournal.data.writingPassages
 
 @Composable
 internal fun WritingEditor(text: String, revision: Long, enabled: Boolean, edit: (String) -> Unit) {
-    val palette = MaterialTheme.colorScheme
     // IME state changes immediately; storage acknowledgements must not replay
     // older text over it. Only explicit draft replacements change revision.
     var value by remember(revision) { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var burst by remember { mutableIntStateOf(0) }
-    val shimmer = remember { Animatable(1f) }
-    LaunchedEffect(burst) {
-        if (burst > 0) { shimmer.snapTo(0f); shimmer.animateTo(1f, tween(600)) }
-    }
+    var focused by remember { mutableStateOf(false) }
+    val dark = LocalAugustDark.current
+
     val highlight = remember {
+        var cachedSource: String? = null
+        var cachedTransformed: TransformedText? = null
         VisualTransformation { input ->
+            if (cachedSource == input.text && cachedTransformed != null) {
+                return@VisualTransformation cachedTransformed!!
+            }
             val styled = buildAnnotatedString {
                 append(input)
                 writingPassages(input.text).forEach { passage ->
@@ -59,48 +68,109 @@ internal fun WritingEditor(text: String, revision: Long, enabled: Boolean, edit:
                     addStyle(SpanStyle(background = color), passage.start, passage.end)
                 }
             }
-            TransformedText(styled, OffsetMapping.Identity)
+            TransformedText(styled, OffsetMapping.Identity).also {
+                cachedSource = input.text
+                cachedTransformed = it
+            }
         }
     }
-    GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp)) {
-        Box(Modifier.fillMaxWidth().padding(22.dp)) {
-            if (value.text.isEmpty()) Text(
-                "Start anywhere.\nWhat stayed with you today?",
-                color = Color.White.copy(alpha = 0.62f),
-                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.SansSerif, fontSize = 20.sp, lineHeight = 32.sp),
+
+    val shape = RoundedCornerShape(26.dp)
+    val fillBrush = remember(dark, focused) {
+        val top = (if (dark) 0.12f else 0.22f) + if (focused) 0.05f else 0f
+        val bottom = (if (dark) 0.06f else 0.11f) + if (focused) 0.03f else 0f
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom)))
+    }
+    val borderBrush = remember(dark, focused) {
+        val top = if (focused) 0.72f else if (dark) 0.28f else 0.48f
+        val bottom = if (focused) 0.28f else if (dark) 0.08f else 0.14f
+        Brush.linearGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom)))
+    }
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(fillBrush, shape)
+            .border(BorderStroke(if (focused) 1.3.dp else 1.dp, borderBrush), shape)
+            .padding(20.dp),
+    ) {
+        if (value.text.isEmpty()) Text(
+            "Start anywhere.\nWhat stayed with you today?",
+            color = Color.White.copy(alpha = 0.62f),
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 19.sp,
+                lineHeight = 30.sp,
+            ),
+        )
+        BasicTextField(
+            value = value,
+            onValueChange = { next ->
+                val changed = next.text != value.text
+                if (next.text.length > value.text.length) burst++
+                value = next
+                if (changed) edit(next.text)
+            },
+            enabled = enabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 176.dp)
+                .onFocusChanged { focused = it.isFocused }
+                .semantics { contentDescription = "Write your moment" },
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                color = Color.White,
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 19.sp,
+                lineHeight = 30.sp,
+            ),
+            cursorBrush = SolidColor(Color.White),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            visualTransformation = highlight,
+            onTextLayout = { layout = it },
+        )
+        CursorSparkles(
+            burst = burst,
+            enabled = enabled && value.text.isNotEmpty(),
+            caretIndex = value.selection.end,
+            layout = layout,
+            modifier = Modifier.matchParentSize(),
+        )
+    }
+}
+
+@Composable
+private fun CursorSparkles(
+    burst: Int,
+    enabled: Boolean,
+    caretIndex: Int,
+    layout: TextLayoutResult?,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MaterialTheme.colorScheme
+    val shimmer = remember { Animatable(1f) }
+    LaunchedEffect(burst) {
+        if (burst > 0) {
+            shimmer.snapTo(0f)
+            shimmer.animateTo(1f, tween(560))
+        }
+    }
+    Canvas(modifier) {
+        val result = layout ?: return@Canvas
+        if (shimmer.value >= 1f || !enabled) return@Canvas
+        val caret = result.getCursorRect(caretIndex.coerceIn(0, result.layoutInput.text.length))
+        val t = shimmer.value
+        val colors = listOf(Color.White, palette.secondary, palette.tertiary, Color.White)
+        repeat(4) { i ->
+            val dir = if (i % 2 == 0) 1f else -1f
+            val x = caret.left + dir * (6f + i * 5f + t * 18f).dp.toPx()
+            val y = caret.top - (6f + t * (16f + i * 7f)).dp.toPx()
+            val radius = (2.4f + (i % 3) * 0.7f).dp.toPx() * (1f - t * 0.35f)
+            drawSparkle(
+                Offset(x.coerceIn(5.dp.toPx(), size.width - 5.dp.toPx()), y.coerceAtLeast(5.dp.toPx())),
+                radius,
+                colors[i].copy(alpha = (1f - t) * 0.90f),
             )
-            BasicTextField(
-                value = value,
-                onValueChange = { next ->
-                    val changed = next.text != value.text
-                    if (next.text.length > value.text.length) burst++
-                    value = next
-                    if (changed) edit(next.text)
-                },
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 290.dp).semantics { contentDescription = "Write your moment" },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontFamily = FontFamily.SansSerif, fontSize = 20.sp, lineHeight = 32.sp),
-                cursorBrush = SolidColor(Color.White),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                visualTransformation = highlight,
-                onTextLayout = { layout = it },
-            )
-            Canvas(Modifier.matchParentSize()) {
-                val result = layout ?: return@Canvas
-                if (shimmer.value >= 1f || !enabled || value.text.isEmpty()) return@Canvas
-                val caret = result.getCursorRect(value.selection.end.coerceIn(0, result.layoutInput.text.length))
-                val t = shimmer.value
-                val colors = listOf(Color.White, palette.secondary, palette.tertiary)
-                repeat(3) { i ->
-                    val x = caret.left + (i - 1) * (9 + t * 15).dp.toPx()
-                    val y = caret.top - (7 + t * (19 + i * 7)).dp.toPx()
-                    drawSparkle(
-                        Offset(x.coerceIn(5.dp.toPx(), size.width - 5.dp.toPx()), y.coerceAtLeast(5.dp.toPx())),
-                        (2.5f + i * .6f).dp.toPx() * (1 - t * .4f),
-                        colors[i].copy(alpha = (1 - t) * .85f),
-                    )
-                }
-            }
         }
     }
 }

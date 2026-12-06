@@ -141,7 +141,8 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun navigate(destination: Destination) {
-        if (state.value.destination == Destination.Write && destination != Destination.Write) queueWriting()
+        val onEditor = state.value.destination == Destination.Moments || state.value.destination == Destination.Write
+        if (onEditor && destination != Destination.Moments && destination != Destination.Write) queueWriting()
         mutable.update { it.copy(destination = destination) }
         if (destination == Destination.Moments && !state.value.preview) refreshMoments(force = false)
         if (destination == Destination.Review && state.value.review == null && !state.value.preview && !state.value.loadingReview) loadReview()
@@ -270,7 +271,8 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
 
     fun flushDraft() {
         if (state.value.saving) return
-        if (state.value.destination == Destination.Write && !state.value.preview && state.value.draft.isNotBlank()) {
+        val onEditor = state.value.destination == Destination.Moments || state.value.destination == Destination.Write
+        if (onEditor && !state.value.preview && state.value.draft.isNotBlank()) {
             queueWriting()
             return
         }
@@ -509,7 +511,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
         if (state.value.saving) return
         val shared = state.value.incomingShare ?: return
         edit(listOf(state.value.draft, shared).filter { it.isNotBlank() }.joinToString("\n\n"))
-        mutable.update { it.copy(incomingShare = null, destination = Destination.Write, draftRevision = it.draftRevision + 1) }
+        mutable.update { it.copy(incomingShare = null, destination = Destination.Moments, draftRevision = it.draftRevision + 1) }
     }
     fun dismissShare() { mutable.update { it.copy(incomingShare = null) } }
 

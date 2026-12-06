@@ -1,13 +1,17 @@
 package app.august.nativejournal.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.*
@@ -15,15 +19,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.august.nativejournal.JournalUiState
@@ -33,166 +46,211 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import kotlin.math.roundToInt
 
 @Composable
-internal fun JournalDashboard(
+internal fun EditorialWritingHero(
     state: JournalUiState,
-    write: () -> Unit,
+    edit: (String) -> Unit,
+    save: () -> Unit,
     openTasks: () -> Unit,
-    openReview: () -> Unit = {},
 ) {
-    val today = LocalDate.now()
+    val today = remember { LocalDate.now() }
     val totalTasks = state.tasks.size
     val done = state.tasks.count { it.completed }
     val open = totalTasks - done
-    val greeting = when (LocalTime.now().hour) {
-        in 5..11 -> "Good morning"
-        in 12..16 -> "Good afternoon"
-        else -> "Good evening"
+    val reminders = state.tasks.count { !it.completed && it.kind == "reminder" }
+    val palette = MaterialTheme.colorScheme
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    val greetingPrefix = when (LocalTime.now().hour) {
+        in 5..11 -> "Good morning,"
+        in 12..16 -> "Good afternoon,"
+        else -> "Good evening,"
     }
-    val heroNumber = when {
-        totalTasks > 0 && done > 0 -> "${((done * 100f) / totalTasks).roundToInt()}%"
-        totalTasks > 0 -> "$open"
-        else -> "${state.moments.size}"
+    val userName = remember(state.device.session?.user?.email, state.preview) {
+        if (state.preview) "there"
+        else state.device.session?.user?.email
+            ?.substringBefore('@')
+            ?.split('.', '_', '-')
+            ?.firstOrNull { it.isNotBlank() }
+            ?.replaceFirstChar { it.uppercase() }
+            ?: "there"
     }
-    val heroSubtitle = when {
-        totalTasks > 0 && open == 0 -> "All plans clear"
-        totalTasks > 0 && done > 0 -> "$open open ${if (open == 1) "plan" else "plans"}"
-        totalTasks > 0 -> "open ${if (open == 1) "plan" else "plans"}"
-        else -> "${if (state.moments.size == 1) "moment" else "moments"} kept"
-    }
-    val orbProgress = when {
-        totalTasks > 0 -> (done.toFloat() / totalTasks.toFloat()).coerceAtLeast(0.18f)
-        else -> (state.moments.size.coerceAtMost(10) / 10f).coerceAtLeast(0.28f)
-    }
-    val taskSpark = remember(state.tasks) {
-        if (totalTasks == 0) listOf(0.28f, 0.42f, 0.36f, 0.62f, 0.50f, 0.72f)
-        else listOf(0.32f, 0.54f, 0.44f, 0.68f, (done.toFloat() / totalTasks.coerceAtLeast(1)).coerceIn(0.2f, 0.9f), 0.80f)
-    }
-    val momentBars = remember(state.moments) {
-        if (state.moments.isEmpty()) listOf(0.4f, 0.65f, 0.38f, 0.82f, 0.56f, 0.45f, 0.72f)
-        else state.moments.take(7).mapIndexed { i, m ->
-            ((m.content.length % 70) / 80f + 0.25f + (i % 2) * 0.1f).coerceIn(0.22f, 0.95f)
+
+    val strongInk = Color.White
+    val mutedInk = Color.White.copy(alpha = 0.62f)
+
+    val dateLine = remember(today) {
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = strongInk, fontWeight = FontWeight.Bold)) {
+                append(today.format(DateTimeFormatter.ofPattern("EEE,")))
+            }
+            withStyle(SpanStyle(color = mutedInk, fontWeight = FontWeight.SemiBold)) {
+                append(today.format(DateTimeFormatter.ofPattern(" MMM d")))
+            }
         }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        // Pure-light animated orbital aura centerpiece
-        Box(
-            Modifier.fillMaxWidth().padding(top = 6.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            LuminousOrbitalAura(
-                progress = orbProgress,
-                modifier = Modifier.size(272.dp),
-                orbSize = 152.dp,
-                showLabels = true,
+    val editorialParagraph = remember(greetingPrefix, userName, open, reminders) {
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = strongInk, fontWeight = FontWeight.Bold)) {
+                append("$greetingPrefix ")
+            }
+            withStyle(SpanStyle(color = mutedInk, fontWeight = FontWeight.SemiBold)) {
+                append("$userName!\n")
+            }
+            if (open > 0) {
+                withStyle(SpanStyle(color = mutedInk, fontWeight = FontWeight.Medium)) {
+                    append("You have ")
+                }
+                appendInlineContent("taskIcon", "[tasks]")
+                withStyle(SpanStyle(color = strongInk, fontWeight = FontWeight.Bold)) {
+                    append(" $open ${if (open == 1) "task" else "tasks"}")
+                }
+                withStyle(SpanStyle(color = mutedInk, fontWeight = FontWeight.Medium)) {
+                    append(" planned")
+                }
+                if (reminders > 0) {
+                    withStyle(SpanStyle(color = mutedInk, fontWeight = FontWeight.Medium)) {
+                        append(", including ")
+                    }
+                    appendInlineContent("bellIcon", "[reminders]")
+                    withStyle(SpanStyle(color = strongInk, fontWeight = FontWeight.Bold)) {
+                        append(" $reminders ${if (reminders == 1) "reminder" else "reminders"}")
+                    }
+                }
+                withStyle(SpanStyle(color = mutedInk, fontWeight = FontWeight.Medium)) {
+                    append(". Ready to write? ")
+                }
+                appendInlineContent("sparkIcon", "[spark]")
+            } else {
+                withStyle(SpanStyle(color = mutedInk, fontWeight = FontWeight.Medium)) {
+                    append("Your board is ")
+                }
+                withStyle(SpanStyle(color = strongInk, fontWeight = FontWeight.Bold)) {
+                    append("clear")
+                }
+                withStyle(SpanStyle(color = mutedInk, fontWeight = FontWeight.Medium)) {
+                    append(" today. ")
+                }
+                withStyle(SpanStyle(color = strongInk, fontWeight = FontWeight.Bold)) {
+                    append("What stayed with you? ")
+                }
+                appendInlineContent("sparkIcon", "[spark]")
+            }
+        }
+    }
+
+    val inlineIcons = remember {
+        mapOf(
+            "taskIcon" to InlineTextContent(
+                Placeholder(width = 24.sp, height = 24.sp, placeholderVerticalAlign = PlaceholderVerticalAlign.Center)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(12.dp),
-                ) {
-                    Text(
-                        heroNumber,
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontSize = 42.sp,
-                            fontWeight = FontWeight.Light,
-                            letterSpacing = (-1.2).sp,
-                        ),
+                Canvas(Modifier.fillMaxSize().padding(2.dp)) {
+                    val stroke = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round)
+                    drawRoundRect(
                         color = Color.White,
-                        textAlign = TextAlign.Center,
+                        topLeft = Offset(size.width * 0.14f, size.height * 0.12f),
+                        size = Size(size.width * 0.72f, size.height * 0.76f),
+                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                        style = stroke,
                     )
-                    Text(
-                        heroSubtitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.86f),
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
+                    drawPath(
+                        Path().apply {
+                            moveTo(size.width * 0.32f, size.height * 0.52f)
+                            lineTo(size.width * 0.45f, size.height * 0.65f)
+                            lineTo(size.width * 0.70f, size.height * 0.36f)
+                        },
+                        color = Color.White,
+                        style = stroke,
                     )
                 }
-            }
-        }
-
-        // Daily reflection insight + signature white pill CTA
-        GlassCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "${today.format(DateTimeFormatter.ofPattern("EEE, MMM d"))} · $greeting",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.78f),
-                )
-                Text(
-                    if (state.draft.isBlank()) "A moment,\njust for you." else "Pick up\nyour thought.",
-                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light),
-                    color = Color.White,
-                )
-                Text(
-                    if (open == 0) "Let your thoughts settle here. One sentence is enough."
-                    else "You have $open open ${if (open == 1) "plan" else "plans"}. Make a little room for yourself, too.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.84f),
-                )
-                Button(
-                    onClick = write,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = glassPillButtonColors(),
-                    modifier = Modifier.fillMaxWidth().height(52.dp).semantics { contentDescription = "Write a moment" },
-                ) {
-                    Text(if (state.draft.isBlank()) "Start writing" else "Continue draft", fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.width(10.dp))
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp))
+            },
+            "bellIcon" to InlineTextContent(
+                Placeholder(width = 24.sp, height = 24.sp, placeholderVerticalAlign = PlaceholderVerticalAlign.Center)
+            ) {
+                Icon(Icons.Default.Notifications, contentDescription = null, tint = Color.White, modifier = Modifier.fillMaxSize().padding(2.dp))
+            },
+            "sparkIcon" to InlineTextContent(
+                Placeholder(width = 24.sp, height = 24.sp, placeholderVerticalAlign = PlaceholderVerticalAlign.Center)
+            ) {
+                Canvas(Modifier.fillMaxSize().padding(2.dp)) {
+                    drawSparkle(Offset(size.width * 0.5f, size.height * 0.5f), size.minDimension * 0.45f, Color.White)
                 }
-            }
-        }
+            },
+        )
+    }
 
-        // 2-Column Frosted Glass Bento Grid with spring-press feedback & animated charts
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlassCard(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(24.dp),
+    val metaLine = remember(state.moments.size, open, done) {
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = mutedInk)) { append("Moments: ") }
+            withStyle(SpanStyle(color = strongInk, fontWeight = FontWeight.SemiBold)) { append("${state.moments.size}") }
+            withStyle(SpanStyle(color = mutedInk)) { append("    Open: ") }
+            withStyle(SpanStyle(color = strongInk, fontWeight = FontWeight.SemiBold)) { append("$open") }
+            withStyle(SpanStyle(color = mutedInk)) { append("    Done: ") }
+            withStyle(SpanStyle(color = strongInk, fontWeight = FontWeight.SemiBold)) { append("$done") }
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(
+            text = dateLine,
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, letterSpacing = (-0.3).sp),
+        )
+        Text(
+            text = editorialParagraph,
+            inlineContent = inlineIcons,
+            style = MaterialTheme.typography.headlineMedium.copy(
+                fontSize = 27.sp,
+                lineHeight = 35.sp,
+                letterSpacing = (-0.6).sp,
+            ),
+            modifier = if (open > 0) Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
                 onClick = openTasks,
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Open plans", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.80f))
-                    Text(
-                        "$open",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, fontWeight = FontWeight.Light),
-                        color = Color.White,
-                    )
-                    AugustSparkline(taskSpark, Modifier.fillMaxWidth().height(46.dp))
-                    Text(
-                        "$done completed",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            ) else Modifier,
+        )
+        Text(
+            text = metaLine,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+        )
+
+        // Direct inline sparkling writing surface — no gate button!
+        WritingEditor(state.draft, state.draftRevision, enabled = !state.saving, edit = edit)
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("• Plans", style = MaterialTheme.typography.labelSmall, color = palette.secondary)
+                Text("• Events", style = MaterialTheme.typography.labelSmall, color = palette.tertiary)
+                Text("• Reflections", style = MaterialTheme.typography.labelSmall, color = Color.White)
             }
-            GlassCard(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(24.dp),
-                onClick = openReview,
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Moments", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.80f))
-                    Text(
-                        "${state.moments.size}",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, fontWeight = FontWeight.Light),
-                        color = Color.White,
-                    )
-                    AugustTimelineBars(momentBars, Modifier.fillMaxWidth().height(46.dp))
-                    Text(
-                        "Recent rhythm",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            if (!state.preview) {
+                Text(
+                    if (!state.draftStored) "Saving draft…" else "Auto-files when you leave",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.72f),
+                )
             }
+        }
+
+        Button(
+            onClick = { focus.clearFocus(force = true); keyboard?.hide(); save() },
+            enabled = state.draft.isNotBlank() && !state.saving,
+            colors = glassPillButtonColors(),
+            shape = RoundedCornerShape(999.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+        ) {
+            if (state.saving) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = GlassInkDark, strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(if (state.saving) "Saving your moment…" else "Save moment", fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -213,7 +271,7 @@ internal fun NoteReceipt(receipt: SaveResponse, state: JournalUiState, dismiss: 
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Saved from your note", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = Color.White)
-                IconButton(onClick = dismiss) { Icon(Icons.Default.Close, "Dismiss save summary", tint = Color.White) }
+                IconButton(onClick = dismiss) { Icon(Icons.Default.Check, "Dismiss save summary", tint = Color.White) }
             }
             Text(
                 "${receipt.extractedCount} saved ${if (receipt.extractedCount == 1) "moment" else "moments"}",

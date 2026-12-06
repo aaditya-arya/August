@@ -1,7 +1,11 @@
 package app.august.nativejournal.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -10,6 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -30,6 +36,7 @@ fun WelcomeScreen(
     var custom by rememberSaveable { mutableStateOf(saved != PUBLIC_JOURNAL) }
     var address by rememberSaveable { mutableStateOf(saved) }
     val blocked = state.busy || state.checkingConnection
+    val dark = LocalAugustDark.current
     Column(
         Modifier
             .fillMaxSize()
@@ -45,23 +52,27 @@ fun WelcomeScreen(
         }
         GlassCard(Modifier.fillMaxWidth()) {
             Column(
-                Modifier.fillMaxWidth().padding(24.dp),
+                Modifier.fillMaxWidth().padding(28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                LuminousOrbitalAura(
-                    progress = 0.72f,
-                    modifier = Modifier.size(204.dp),
-                    orbSize = 112.dp,
-                    showLabels = false,
+                Box(
+                    Modifier
+                        .size(96.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (dark) 0.20f else 0.34f),
+                                    Color.White.copy(alpha = if (dark) 0.08f else 0.14f),
+                                )
+                            ),
+                            CircleShape,
+                        )
+                        .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)), CircleShape),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        AugustCrestMark(Modifier.size(28.dp))
-                        Text("August", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    }
+                    AugustCrestMark(Modifier.size(40.dp))
                 }
                 Text(
                     "Your words.\nYour little world.",

@@ -12,7 +12,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,20 +24,19 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -52,14 +55,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -77,6 +84,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,7 +98,8 @@ fun TasksScreen(
     write: () -> Unit,
     active: Boolean = true,
 ) {
-    var layout by rememberSaveable { mutableStateOf("grid") }
+    var layout by rememberSaveable { mutableStateOf("deck") }
+    var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("open") }
     var dayFilter by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -122,131 +131,130 @@ fun TasksScreen(
         }.sortedWith(compareBy({ it.completed }, { it.dueAt ?: "9999" }, { it.createdAt }))
     }
     val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
+
     PullToRefreshBox(
         isRefreshing = state.loadingTasks && state.tasks.isNotEmpty() && !state.preview,
         onRefresh = { if (!state.preview) refresh() },
         modifier = Modifier.fillMaxSize(),
     ) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(if (layout == "grid") 2 else 1),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = bottomPadding),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(13.dp),
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Your tasks", style = plannerTitle(), color = Color.White)
-                        Text(
-                            "${state.tasks.size - finished} open · $finished done",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.80f),
-                        )
-                    }
-                    FilledIconButton(
-                        onClick = add,
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = Color.White,
-                            contentColor = GlassInkDark,
-                        ),
-                        modifier = Modifier.size(48.dp).semantics { contentDescription = "Add task" },
-                    ) {
-                        Icon(Icons.Default.Add, null)
-                    }
-                }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    OutlinedTextField(
-                        query,
-                        { query = it },
-                        modifier = Modifier.fillMaxWidth().focusProperties { canFocus = active },
-                        singleLine = true,
-                        placeholder = { Text("Find a task") },
-                        leadingIcon = { Icon(Icons.Default.Search, null) },
-                        shape = RoundedCornerShape(999.dp),
-                        colors = GlassFieldColors(),
-                        trailingIcon = {
-                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Default.Close, "Clear task search")
-                            }
-                        },
-                    )
-                    AnimatedVisibility(state.completedTask != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                        CompletionCard(state.completedTask?.title ?: "Another step forward")
-                    }
-                    PlannerWeek(today, dayFilter) { dayFilter = if (dayFilter == it) null else it }
-                }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        color = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.22f),
-                        modifier = Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(4.dp)),
-                    )
-                    TextButton(
-                        onClick = { dayFilter = null },
-                        enabled = dayFilter != null,
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = Color.White,
-                            disabledContentColor = Color.White.copy(alpha = 0.65f),
-                        ),
-                    ) {
-                        Text(if (dayFilter == null) "All dates" else "Clear date")
-                    }
-                }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("open" to "To do", "reminders" to "Reminders", "completed" to "Done", "all" to "All")) { (value, label) ->
-                        val selectedChip = filter == value
-                        FilterChip(
-                            selected = selectedChip,
-                            onClick = { filter = value },
-                            label = { Text(label) },
-                            colors = GlassChipColors(),
-                            border = glassChipBorder(selectedChip),
-                        )
-                    }
-                }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Your tasks", style = plannerTitle(), color = Color.White)
                     Text(
-                        if (filter == "completed") "Completed" else "Up next",
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color.White,
+                        "${state.tasks.size - finished} open · $finished done",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.80f),
                     )
-                    IconButton(onClick = { layout = if (layout == "grid") "list" else "grid" }) {
-                        if (layout == "grid") Icon(Icons.AutoMirrored.Filled.List, "Switch to list view", tint = Color.White)
-                        else Box(Modifier.semantics { contentDescription = "Switch to grid view" }) { GridIcon() }
-                    }
-                    FilledTonalIconButton(
-                        onClick = { layout = if (layout == "focus") "grid" else "focus" },
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = Color.White.copy(alpha = 0.22f),
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Icon(Icons.Default.PlayArrow, if (layout == "focus") "Exit focus view" else "Focus view")
-                    }
-                    IconButton(onClick = refresh, enabled = !state.loadingTasks && !state.preview) {
-                        Icon(Icons.Default.Refresh, "Refresh tasks", tint = Color.White)
-                    }
+                }
+                IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
+                    Icon(
+                        if (searching) Icons.Default.Close else Icons.Default.Search,
+                        if (searching) "Hide task search" else "Search tasks",
+                        tint = Color.White,
+                    )
+                }
+                IconButton(onClick = { layout = if (layout == "deck") "grid" else "deck" }) {
+                    if (layout == "deck") Box(Modifier.semantics { contentDescription = "Switch to grid view" }) { GridIcon() }
+                    else Icon(Icons.Default.PlayArrow, "Switch to card deck", tint = Color.White)
+                }
+                IconButton(onClick = refresh, enabled = !state.loadingTasks && !state.preview) {
+                    Icon(Icons.Default.Refresh, "Refresh tasks", tint = Color.White)
+                }
+                FilledIconButton(
+                    onClick = add,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = Color.White,
+                        contentColor = GlassInkDark,
+                    ),
+                    modifier = Modifier.size(44.dp).semantics { contentDescription = "Add task" },
+                ) {
+                    Icon(Icons.Default.Add, null)
                 }
             }
-            if (state.loadingTasks && state.tasks.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+
+            if (searching) {
+                OutlinedTextField(
+                    query,
+                    { query = it },
+                    modifier = Modifier.fillMaxWidth().focusProperties { canFocus = active },
+                    singleLine = true,
+                    placeholder = { Text("Find a task") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = GlassFieldColors(),
+                    trailingIcon = {
+                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Default.Close, "Clear task search")
+                        }
+                    },
+                )
+            }
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf("open" to "To do", "reminders" to "Reminders", "completed" to "Done", "all" to "All")) { (value, label) ->
+                    val selectedChip = filter == value
+                    FilterChip(
+                        selected = selectedChip,
+                        onClick = { filter = value },
+                        label = { Text(label) },
+                        colors = GlassChipColors(),
+                        border = glassChipBorder(selectedChip),
+                    )
+                }
+            }
+
+            LinearProgressIndicator(
+                progress = { progress },
+                color = Color.White,
+                trackColor = Color.White.copy(alpha = 0.20f),
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)),
+            )
+
+            AnimatedVisibility(state.completedTask != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                CompletionCard(state.completedTask?.title ?: "Another step forward")
+            }
+
+            if (state.loadingTasks && state.tasks.isEmpty()) {
                 LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color.White, trackColor = Color.White.copy(alpha = 0.22f))
             }
             state.tasksError?.let { message ->
-                item(span = { GridItemSpan(maxLineSpan) }) { RequestError("Couldn't sync tasks", message, refresh) }
+                RequestError("Couldn't sync tasks", message, refresh)
             }
-            if (visible.isEmpty() && !state.loadingTasks && state.tasksError == null) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+
+            if (layout == "deck") {
+                if (visible.isEmpty() && !state.loadingTasks && state.tasksError == null) {
+                    DeckEmptyStage(
+                        allCaughtUp = filter == "open" && state.tasks.isNotEmpty() && dayFilter == null && query.isBlank(),
+                        hasNoTasks = state.tasks.isEmpty(),
+                        onWrite = write,
+                    )
+                } else if (visible.isNotEmpty()) {
+                    SwipeTaskDeck(
+                        tasks = visible,
+                        updating = state.updatingTasks,
+                        now = now,
+                        complete = complete,
+                        edit = { editing = it },
+                    )
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PlannerWeek(today, dayFilter) { dayFilter = if (dayFilter == it) null else it }
+                }
+                if (dayFilter != null) {
+                    TextButton(
+                        onClick = { dayFilter = null },
+                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                    ) { Text("Clear date") }
+                }
+                if (visible.isEmpty() && !state.loadingTasks && state.tasksError == null) {
                     EmptyState(
                         if (dayFilter != null) "Nothing due that day" else if (filter == "completed") "No completed tasks yet" else "Nothing on this list",
                         if (state.tasks.isEmpty()) "Write naturally in your journal. August picks up tasks and reminders when you save."
@@ -254,24 +262,390 @@ fun TasksScreen(
                         if (state.tasks.isEmpty()) "Write in journal" else null,
                         write,
                     )
-                }
-            } else if (layout == "focus" && visible.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    TaskDeck(visible, state.updatingTasks, now, complete) { editing = it }
-                }
-            } else {
-                items(visible, key = { it.id }) { task ->
-                    PlannerCard(task, task.id in state.updatingTasks, now, false, Modifier.animateItem(), complete) { editing = task }
+                } else {
+                    visible.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            pair.forEach { task ->
+                                PlannerCard(
+                                    task = task,
+                                    updating = task.id in state.updatingTasks,
+                                    now = now,
+                                    modifier = Modifier.weight(1f),
+                                    complete = complete,
+                                ) { editing = task }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
             }
-            if (!state.preview) item(span = { GridItemSpan(maxLineSpan) }) { TaskTools(state, reminders) }
+
+            if (!state.preview) TaskTools(state, reminders)
         }
     }
+
     editing?.let { task ->
         TaskEditor(task, close = { editing = null }, save = { title, due, _ ->
             edit(task, title, due)
             editing = null
         })
+    }
+}
+
+@Composable
+private fun DeckEmptyStage(
+    allCaughtUp: Boolean,
+    hasNoTasks: Boolean,
+    onWrite: () -> Unit,
+) {
+    GlassCard(Modifier.fillMaxWidth().padding(vertical = 8.dp), shape = RoundedCornerShape(30.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 64.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                if (allCaughtUp) "Boom!\nYou're up to date." else "Nothing here\nright now.",
+                style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Light),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                if (hasNoTasks) "Write naturally in your journal. August picks up tasks and reminders automatically."
+                else "Every task in this filter is handled.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.78f),
+                textAlign = TextAlign.Center,
+            )
+            if (hasNoTasks) {
+                Button(
+                    onClick = onWrite,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = glassPillButtonColors(),
+                ) { Text("Write in journal", fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwipeTaskDeck(
+    tasks: List<JournalTask>,
+    updating: Set<String>,
+    now: Long,
+    complete: (JournalTask, Boolean) -> Unit,
+    edit: (JournalTask) -> Unit,
+) {
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var skippedIds by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    val ordered = remember(tasks, skippedIds) {
+        val visibleIds = tasks.map { it.id }.toSet()
+        val validSkips = skippedIds.filter { it in visibleIds }
+        val remaining = tasks.filterNot { it.id in validSkips }
+        if (remaining.isNotEmpty()) remaining + validSkips.mapNotNull { id -> tasks.find { it.id == id } }
+        else tasks
+    }
+    val topTask = ordered.first()
+    val offsetX = remember(topTask.id) { Animatable(0f) }
+    val thresholdPx = with(density) { 108.dp.toPx() }
+    val flingPx = with(density) { 420.dp.toPx() }
+    val stack = ordered.take(3)
+    val isTopUpdating = topTask.id in updating
+
+    fun triggerComplete() {
+        if (isTopUpdating || offsetX.isRunning) return
+        scope.launch {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            offsetX.animateTo(flingPx, tween(210))
+            complete(topTask, !topTask.completed)
+        }
+    }
+
+    fun triggerNext() {
+        if (ordered.size <= 1 || offsetX.isRunning) return
+        scope.launch {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            offsetX.animateTo(-flingPx, tween(210))
+            val nextSkipped = (skippedIds.filter { it != topTask.id } + topTask.id)
+            skippedIds = if (nextSkipped.size >= tasks.size) emptyList() else nextSkipped
+        }
+    }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(
+            Modifier.fillMaxWidth().height(276.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            for (depth in stack.lastIndex downTo 0) {
+                val cardTask = stack[depth]
+                val isTop = depth == 0
+                val cardModifier = if (isTop) {
+                    Modifier
+                        .fillMaxWidth()
+                        .height(248.dp)
+                        .graphicsLayer {
+                            translationX = offsetX.value
+                            rotationZ = (offsetX.value / 28f).coerceIn(-13f, 13f)
+                        }
+                        .pointerInput(cardTask.id, isTopUpdating, ordered.size) {
+                            if (isTopUpdating) return@pointerInput
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    scope.launch {
+                                        when {
+                                            offsetX.value > thresholdPx -> {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                offsetX.animateTo(flingPx, tween(180))
+                                                complete(cardTask, !cardTask.completed)
+                                            }
+                                            offsetX.value < -thresholdPx && ordered.size > 1 -> {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                offsetX.animateTo(-flingPx, tween(180))
+                                                val nextSkipped = skippedIds.filter { it != cardTask.id } + cardTask.id
+                                                skippedIds = if (nextSkipped.size >= tasks.size) emptyList() else nextSkipped
+                                            }
+                                            else -> offsetX.animateTo(
+                                                0f,
+                                                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                                            )
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
+                                    scope.launch {
+                                        offsetX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+                                    }
+                                },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    scope.launch { offsetX.snapTo(offsetX.value + dragAmount) }
+                                },
+                            )
+                        }
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .height(248.dp)
+                        .graphicsLayer {
+                            val dragLift = (abs(offsetX.value) / thresholdPx).coerceIn(0f, 1f)
+                            val effectiveDepth = (depth - dragLift).coerceAtLeast(0f)
+                            val scale = 1f - effectiveDepth * 0.055f
+                            scaleX = scale
+                            scaleY = scale
+                            translationY = effectiveDepth * 13.dp.toPx()
+                            alpha = (1f - effectiveDepth * 0.22f).coerceIn(0.45f, 1f)
+                        }
+                }
+
+                DeckTaskCard(
+                    task = cardTask,
+                    now = now,
+                    updating = isTop && isTopUpdating,
+                    showContent = isTop,
+                    modifier = cardModifier,
+                    onEdit = { edit(cardTask) },
+                )
+            }
+        }
+
+        // Video-inspired bottom action dock: Edit | Complete | Next
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DeckDockAction(
+                label = "Edit",
+                enabled = !isTopUpdating,
+                onClick = { edit(topTask) },
+            ) {
+                Icon(Icons.Default.Edit, "Edit ${topTask.title}", Modifier.size(20.dp), tint = Color.White)
+            }
+            DeckDockAction(
+                label = if (topTask.completed) "Reopen" else "Complete",
+                enabled = !isTopUpdating,
+                onClick = ::triggerComplete,
+            ) {
+                if (isTopUpdating) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
+                } else if (topTask.completed) {
+                    Icon(Icons.Default.CheckCircle, "Reopen ${topTask.title}", Modifier.size(24.dp), tint = Color.White)
+                } else {
+                    TaskCircle(topTask.title)
+                }
+            }
+            DeckDockAction(
+                label = "Next",
+                enabled = ordered.size > 1 && !isTopUpdating,
+                onClick = ::triggerNext,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowForward,
+                    "Next task",
+                    Modifier.size(20.dp),
+                    tint = if (ordered.size > 1) Color.White else Color.White.copy(alpha = 0.40f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeckDockAction(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit,
+) {
+    val dark = LocalAugustDark.current
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = if (dark) 0.14f else 0.22f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            icon()
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (enabled) Color.White else Color.White.copy(alpha = 0.45f),
+        )
+    }
+}
+
+@Composable
+private fun DeckTaskCard(
+    task: JournalTask,
+    now: Long,
+    updating: Boolean,
+    showContent: Boolean,
+    modifier: Modifier = Modifier,
+    onEdit: () -> Unit,
+) {
+    val dark = LocalAugustDark.current
+    val palette = MaterialTheme.colorScheme
+    val reminder = task.kind == "reminder"
+    val overdue = !reminder && !task.completed &&
+        task.dueAt?.let { runCatching { Instant.parse(it).epochSecond < now }.getOrDefault(false) } == true
+    val shape = RoundedCornerShape(28.dp)
+    val surfaceColors = when {
+        task.completed -> if (dark) listOf(Color(0xFF212642), Color(0xFF1A1E36)) else listOf(Color(0xFF7B82B2), Color(0xFF6E75A4))
+        overdue -> if (dark) listOf(Color(0xFF4A2338), Color(0xFF331928)) else listOf(Color(0xFF9F6E8B), Color(0xFF8B5D79))
+        reminder -> if (dark) listOf(Color(0xFF2A315A), Color(0xFF202546)) else listOf(Color(0xFF8F98CE), Color(0xFF7D87BE))
+        task.dueAt != null -> if (dark) listOf(Color(0xFF332948), Color(0xFF251E37)) else listOf(Color(0xFF9B8FB8), Color(0xFF897EA8))
+        else -> if (dark) listOf(Color(0xFF272D4F), Color(0xFF1E233E)) else listOf(Color(0xFF8C94C4), Color(0xFF7B84B6))
+    }
+    val fillBrush = remember(surfaceColors) { androidx.compose.ui.graphics.Brush.verticalGradient(surfaceColors) }
+    val borderBrush = remember(dark) {
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.White.copy(alpha = if (dark) 0.30f else 0.54f), Color.White.copy(alpha = if (dark) 0.08f else 0.16f))
+        )
+    }
+    val due = task.dueAt?.let { momentDate(it, "MMM d · h:mm a") } ?: if (reminder) "No time set" else "No deadline"
+
+    Surface(
+        modifier = modifier,
+        shape = shape,
+        color = Color.Transparent,
+        shadowElevation = if (showContent) 10.dp else 2.dp,
+        border = BorderStroke(1.dp, borderBrush),
+    ) {
+        Box(Modifier.fillMaxSize().background(fillBrush, shape)) {
+            if (showContent) {
+                Column(
+                    Modifier.fillMaxSize().padding(20.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.36f)),
+                        ) {
+                            Text(
+                                if (reminder) "#reminder" else "#task",
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (overdue) palette.errorContainer else Color.White.copy(alpha = 0.16f),
+                        ) {
+                            Text(
+                                if (overdue) "Overdue · $due" else due,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                            )
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            task.title,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontSize = 24.sp,
+                                lineHeight = 30.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = if (task.completed) Color.White.copy(alpha = 0.65f) else Color.White,
+                            textDecoration = if (task.completed) TextDecoration.LineThrough else TextDecoration.None,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (task.content != task.title) {
+                            Text(
+                                task.content,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.86f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (updating) "Saving…" else "Swipe right to complete · left for next",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        TextButton(
+                            onClick = onEdit,
+                            enabled = !updating,
+                            colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                        ) { Text("Details ↗") }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -310,57 +684,10 @@ private fun PlannerWeek(today: LocalDate, selected: Long?, choose: (Long) -> Uni
 }
 
 @Composable
-private fun TaskDeck(
-    tasks: List<JournalTask>,
-    updating: Set<String>,
-    now: Long,
-    complete: (JournalTask, Boolean) -> Unit,
-    edit: (JournalTask) -> Unit,
-) {
-    val pager = rememberPagerState(pageCount = { tasks.size })
-    val scope = rememberCoroutineScope()
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        HorizontalPager(
-            state = pager,
-            contentPadding = PaddingValues(end = if (tasks.size > 1) 22.dp else 0.dp),
-            pageSpacing = 10.dp,
-            key = { tasks[it].id },
-        ) { index ->
-            val task = tasks[index]
-            PlannerCard(
-                task,
-                task.id in updating,
-                now,
-                true,
-                Modifier.graphicsLayer {
-                    val distance = kotlin.math.abs(pager.currentPage - index + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
-                    scaleX = 1f - .09f * distance
-                    scaleY = scaleX
-                    rotationZ = -3f * (pager.currentPage - index + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
-                    translationY = 10.dp.toPx() * distance
-                    alpha = 1f - .22f * distance
-                }.heightIn(min = 250.dp),
-                complete,
-            ) { edit(task) }
-        }
-        if (tasks.size > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }, enabled = pager.currentPage > 0) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Previous task", tint = Color.White)
-            }
-            Text("${pager.currentPage + 1} of ${tasks.size}", style = MaterialTheme.typography.labelMedium, color = Color.White)
-            IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, enabled = pager.currentPage < tasks.lastIndex) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, "Next task", tint = Color.White)
-            }
-        }
-    }
-}
-
-@Composable
 private fun PlannerCard(
     task: JournalTask,
     updating: Boolean,
     now: Long,
-    focused: Boolean,
     modifier: Modifier,
     complete: (JournalTask, Boolean) -> Unit,
     edit: () -> Unit,
@@ -390,19 +717,10 @@ private fun PlannerCard(
             )
             Text(
                 task.title,
-                style = if (focused) plannerTitle() else MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
                 color = if (task.completed) Color.White.copy(alpha = 0.65f) else Color.White,
                 textDecoration = if (task.completed) TextDecoration.LineThrough else TextDecoration.None,
             )
-            if (focused && task.title != task.content) {
-                Text(
-                    task.content,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.84f),
-                )
-            }
             val due = task.dueAt?.let { momentDate(it, "MMM d · h:mm a") } ?: if (reminder) "No time set" else "No deadline"
             Text(
                 if (overdue) "Overdue · $due" else due,
@@ -437,7 +755,7 @@ private fun PlannerCard(
 
 @Composable
 private fun TaskCircle(title: String) {
-    Canvas(Modifier.size(28.dp).semantics { contentDescription = "Complete $title" }) {
+    Canvas(Modifier.size(26.dp).semantics { contentDescription = "Complete $title" }) {
         drawCircle(Color.White, radius = size.minDimension / 2 - 2.dp.toPx(), style = Stroke(2.dp.toPx()))
     }
 }

@@ -30,9 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.august.nativejournal.BuildConfig
@@ -41,18 +38,19 @@ import app.august.nativejournal.data.Moment
 import app.august.nativejournal.data.PUBLIC_JOURNAL
 import app.august.nativejournal.data.accountKey
 import app.august.nativejournal.data.selectedReviewMoments
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MomentsScreen(
     state: JournalUiState,
     selected: (Moment) -> Unit,
-    write: () -> Unit,
+    edit: (String) -> Unit,
+    save: () -> Unit,
     retry: () -> Unit,
     dismissReceipt: () -> Unit,
     openTasks: () -> Unit,
     retryWriting: () -> Unit = {},
-    openReview: () -> Unit = {},
     active: Boolean = true,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -71,10 +69,12 @@ fun MomentsScreen(
         }
     }
     val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     LaunchedEffect(state.savedNote?.noteId) {
         if (state.savedNote != null) list.scrollToItem(1)
     }
-    val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 28.dp
+    val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+        WindowInsets.ime.asPaddingValues().calculateBottomPadding() + 28.dp
     PullToRefreshBox(
         isRefreshing = state.loadingMoments && state.moments.isNotEmpty() && !state.preview,
         onRefresh = { if (!state.preview) retry() },
@@ -86,7 +86,7 @@ fun MomentsScreen(
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item { JournalDashboard(state, write, openTasks, openReview) }
+            item { EditorialWritingHero(state, edit, save, openTasks) }
             val waiting = state.device.queuedNotes[state.device.accountKey()].orEmpty()
             if (waiting.isNotEmpty()) item {
                 var expanded by remember { mutableStateOf(false) }
@@ -181,11 +181,10 @@ fun MomentsScreen(
             if (filtered.isEmpty() && !state.loadingMoments && state.momentsError == null) item {
                 EmptyState(
                     if (state.moments.isEmpty()) "Start with something small." else "No matching moments",
-                    if (state.moments.isEmpty()) "A sentence is enough. Your journal grows one moment at a time."
+                    if (state.moments.isEmpty()) "Write right above. Your journal grows one moment at a time."
                     else "Try a different word or category.",
-                    if (state.moments.isEmpty()) "Write your first moment" else null,
-                    write,
-                )
+                    if (state.moments.isEmpty()) "Jump to editor" else null,
+                ) { scope.launch { list.animateScrollToItem(0) } }
             }
             filtered.groupBy { momentDay(it.eventTimestamp) }.forEach { (day, moments) ->
                 item(key = "day:$day") {
@@ -200,60 +199,6 @@ fun MomentsScreen(
                     MomentCard(moment, modifier = Modifier.animateItem()) { selected(moment) }
                 }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun WriteScreen(state: JournalUiState, edit: (String) -> Unit, save: () -> Unit) {
-    val focus = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    Column(
-        Modifier
-            .fillMaxSize()
-            .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 14.dp)
-            .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        Text(
-            "Your page",
-            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light),
-            color = Color.White,
-        )
-        Text(
-            "A thought, a feeling, a plan. There's room for all of it.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.84f),
-        )
-        WritingEditor(state.draft, state.draftRevision, enabled = !state.saving, edit = edit)
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("• Plans", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-            Text("• Events", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-            Text("• Reflections", style = MaterialTheme.typography.labelSmall, color = Color.White)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            if (!state.preview) Text(
-                if (!state.draftStored) "Saving draft…" else "Draft saved on device · Files automatically when you leave",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.78f),
-            )
-        }
-        Button(
-            onClick = { focus.clearFocus(force = true); keyboard?.hide(); save() },
-            enabled = state.draft.isNotBlank() && !state.saving,
-            colors = glassPillButtonColors(),
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-            shape = RoundedCornerShape(999.dp),
-        ) {
-            if (state.saving) {
-                CircularProgressIndicator(Modifier.size(20.dp), color = GlassInkDark, strokeWidth = 2.dp)
-                Spacer(Modifier.width(12.dp))
-            }
-            Text(if (state.saving) "Saving your moment…" else "Save moment", fontWeight = FontWeight.SemiBold)
         }
     }
 }

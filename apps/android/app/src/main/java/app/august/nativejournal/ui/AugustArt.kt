@@ -1,14 +1,20 @@
 package app.august.nativejournal.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -30,6 +36,7 @@ internal fun DrawScope.drawSparkle(center: Offset, radius: Float, color: Color) 
 
 @Composable
 internal fun ReviewCover(period: String, count: Int?) {
+    val dark = LocalAugustDark.current
     GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp)) {
         Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
@@ -44,13 +51,23 @@ internal fun ReviewCover(period: String, count: Int?) {
                     style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Light),
                     color = Color.White,
                 )
-                LuminousOrbitalAura(
-                    progress = ((count ?: 3).coerceAtMost(10) / 10f).coerceAtLeast(0.35f),
-                    modifier = Modifier.size(88.dp),
-                    orbSize = 54.dp,
-                    showLabels = false,
+                Box(
+                    Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (dark) 0.18f else 0.30f),
+                                    Color.White.copy(alpha = if (dark) 0.06f else 0.12f),
+                                )
+                            ),
+                            CircleShape,
+                        )
+                        .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.50f)), CircleShape),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    AugustCrestMark(Modifier.size(24.dp))
+                    AugustCrestMark(Modifier.size(26.dp))
                 }
             }
             Text(

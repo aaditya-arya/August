@@ -22,7 +22,15 @@ class JournalScreensTest {
         var draft by androidx.compose.runtime.mutableStateOf("")
         var revision by androidx.compose.runtime.mutableLongStateOf(0L)
         compose.setContent { AugustTheme("light", styleSystemBars = false) {
-            WriteScreen(JournalUiState(booting = false, preview = true, draft = draft, draftRevision = revision), edit = { draft = it }, save = {})
+            MomentsScreen(
+                state = JournalUiState(booting = false, preview = true, draft = draft, draftRevision = revision),
+                selected = {},
+                edit = { draft = it },
+                save = {},
+                retry = {},
+                dismissReceipt = {},
+                openTasks = {},
+            )
         } }
         val field = compose.onNodeWithContentDescription("Write your moment")
         val message = "Today I feel grateful \uD83C\uDF38. Need to finish my portfolio"
