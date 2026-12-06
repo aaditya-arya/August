@@ -24,7 +24,7 @@ The website includes **Download for Android** on the public sign-in screen and i
 
 After a new debug build, run `npm run package:android` from the repository root. This verifies that the version advances and that the APK's signing certificate matches the existing download before copying it into `public/downloads` and regenerating the release metadata. A mismatch leaves both published files unchanged. Commit both files so the web host can serve the installer without needing an Android SDK during deployment. The website labels this as a development preview, installed as August Dev; it is not a Play Store release.
 
-To use the original signing file, set `AUGUST_KEYSTORE` to its absolute path before building. Optional `AUGUST_STORE_PASSWORD`, `AUGUST_KEY_ALIAS`, and `AUGUST_KEY_PASSWORD` override the standard debug values (`android`, `androiddebugkey`, and the store password). Keep the file and passwords outside version control. Creating a new key cannot provide an in-place update for an existing installation. Source version 0.10.0 is awaiting the original key; the public download remains 0.9.0.
+To use a persistent signing keystore, either set `AUGUST_KEYSTORE` (with optional `AUGUST_STORE_PASSWORD`, `AUGUST_KEY_ALIAS`, and `AUGUST_KEY_PASSWORD` overriding the standard debug values `android`, `androiddebugkey`, and the store password) or configure the gitignored `apps/android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Keep the keystore file and credentials outside version control. Creating a new key requires a one-time uninstall and reinstall before in-place updates can continue with that key.
 
 The debug app is labelled **August Dev**, with application ID `app.august.nativejournal.debug`. The release application ID is `app.august.nativejournal`.
 
@@ -94,4 +94,4 @@ The writing editor marks plans, events, and reflections while a sentence is stil
 
 The welcome cover, journal dashboard, review cover, task search and completion cards share the existing rose/linen and dark palettes. The new journal launcher mark includes adaptive and monochrome variants.
 
-Before replacing the public APK, verify that its signing certificate matches the previously published installer. This PC's default debug certificate is not the certificate used for the current website APK. Keep the original keystore and signing credentials outside version control; publishing a different certificate would prevent in-place updates.
+Before replacing the public APK, verify that its signing certificate matches the previously published installer. The public preview APK (v0.10.0+) uses a dedicated persistent keystore configured via `AUGUST_KEYSTORE` or the gitignored `apps/android/keystore.properties`. Back up that keystore and its credentials outside version control; losing or changing it would prevent in-place updates for installed apps.

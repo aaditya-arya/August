@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -25,11 +27,19 @@ android {
         }
     }
     signingConfigs.getByName("debug") {
-        System.getenv("AUGUST_KEYSTORE")?.takeIf { it.isNotBlank() }?.let {
-            storeFile = file(it)
-            storePassword = System.getenv("AUGUST_STORE_PASSWORD") ?: "android"
-            keyAlias = System.getenv("AUGUST_KEY_ALIAS") ?: "androiddebugkey"
-            keyPassword = System.getenv("AUGUST_KEY_PASSWORD") ?: storePassword
+        val props = Properties()
+        val propsFile = rootProject.file("keystore.properties")
+        if (propsFile.isFile) propsFile.inputStream().use { props.load(it) }
+        val keystorePath = System.getenv("AUGUST_KEYSTORE")?.takeIf { it.isNotBlank() }
+            ?: props.getProperty("storeFile")?.takeIf { it.isNotBlank() }
+        if (keystorePath != null) {
+            storeFile = file(keystorePath)
+            storePassword = System.getenv("AUGUST_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
+                ?: props.getProperty("storePassword")?.takeIf { it.isNotBlank() } ?: "android"
+            keyAlias = System.getenv("AUGUST_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+                ?: props.getProperty("keyAlias")?.takeIf { it.isNotBlank() } ?: "androiddebugkey"
+            keyPassword = System.getenv("AUGUST_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+                ?: props.getProperty("keyPassword")?.takeIf { it.isNotBlank() } ?: storePassword
         }
     }
     compileOptions {
