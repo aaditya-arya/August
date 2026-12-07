@@ -95,38 +95,51 @@ fun AugustApp(model: JournalViewModel) {
         }
     }
 
-    AugustTheme(state.device.appearance) {
-        AugustBackdrop {
+    val isOnBlue = state.booting || (state.device.session == null && !state.preview) || state.destination == Destination.Moments
+    val darkTheme = when (state.device.appearance) {
+        "dark" -> true
+        "light" -> false
+        else -> androidx.compose.foundation.isSystemInDarkTheme()
+    }
+    AugustTheme(state.device.appearance, lightSystemBars = !darkTheme && !isOnBlue) {
+        val tabs = remember {
+            listOf(
+                Destination.Moments,
+                Destination.Tasks,
+                Destination.Review,
+                Destination.Settings,
+            )
+        }
+        val pager = rememberPagerState(
+            initialPage = tabs.indexOf(state.destination).coerceAtLeast(0),
+            pageCount = { tabs.size },
+        )
+        AugustBackdrop(
+            blueAlpha = {
+                if (state.booting || (state.device.session == null && !state.preview)) 1f
+                else (1f - (pager.currentPage + pager.currentPageOffsetFraction)).coerceIn(0f, 1f)
+            },
+        ) {
             Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
                 when {
                     state.booting -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Color.White)
                     }
-                    state.device.session == null && !state.preview -> WelcomeScreen(
-                        state = state,
-                        addressChanged = model::connectionEdited,
-                        checkConnection = model::checkConnection,
-                        signIn = { address ->
-                            model.signIn(address) { url ->
-                                CustomTabsIntent.Builder().build().launchUrl(context, url.toUri())
-                            }
-                        },
-                        preview = model::preview,
-                    )
-                    else -> key(account, state.preview) {
-                        val tabs = rememberSaveableStateHolder()
-                        val pages = remember {
-                            listOf(
-                                Destination.Moments,
-                                Destination.Tasks,
-                                Destination.Review,
-                                Destination.Settings,
-                            )
-                        }
-                        val pager = rememberPagerState(
-                            initialPage = pages.indexOf(state.destination).coerceAtLeast(0),
-                            pageCount = { pages.size },
+                    state.device.session == null && !state.preview -> CompositionLocalProvider(LocalAugustBlueSurface provides true) {
+                        WelcomeScreen(
+                            state = state,
+                            addressChanged = model::connectionEdited,
+                            checkConnection = model::checkConnection,
+                            signIn = { address ->
+                                model.signIn(address) { url ->
+                                    CustomTabsIntent.Builder().build().launchUrl(context, url.toUri())
+                                }
+                            },
+                            preview = model::preview,
                         )
+                    }
+                    else -> key(account, state.preview) {
+                        val stateHolder = rememberSaveableStateHolder()
                         // Disable outer pager swipe on Tasks tab so horizontal card-deck drags stay responsive.
                         val canSwipe by remember { derivedStateOf { pager.currentPage != 1 } }
                         var arrivedTab by remember { mutableStateOf<Destination?>(null) }
@@ -134,7 +147,7 @@ fun AugustApp(model: JournalViewModel) {
                         LaunchedEffect(state.destination) {
                             focus.clearFocus(force = true)
                             keyboard?.hide()
-                            val index = pages.indexOf(state.destination)
+                            val index = tabs.indexOf(state.destination)
                             if (index >= 0 && pager.currentPage != index) {
                                 pager.animateScrollToPage(index, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
                             }
@@ -142,7 +155,7 @@ fun AugustApp(model: JournalViewModel) {
                         LaunchedEffect(pager) {
                             snapshotFlow { pager.settledPage }.drop(1).distinctUntilChanged().collect { index ->
                                 val destination = model.state.value.destination
-                                if (pages[index] != destination) model.navigate(pages[index])
+                                if (tabs[index] != destination) model.navigate(tabs[index])
                             }
                         }
                         BackHandler(state.destination != Destination.Moments) {
@@ -155,26 +168,28 @@ fun AugustApp(model: JournalViewModel) {
                                 containerColor = Color.Transparent,
                                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                                 topBar = {
-                                    AugustTopBar(
-                                        state = state,
-                                        pagerOffset = { pager.currentPage + pager.currentPageOffsetFraction },
-                                        arrivedTab = arrivedTab,
-                                        updateReady = updateReady,
-                                        onRefreshMoments = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            model.refreshMoments(force = true)
-                                        },
-                                        navigate = model::navigate,
-                                    )
+                                    CompositionLocalProvider(LocalAugustBlueSurface provides (state.destination == Destination.Moments)) {
+                                        AugustTopBar(
+                                            state = state,
+                                            pagerOffset = { pager.currentPage + pager.currentPageOffsetFraction },
+                                            arrivedTab = arrivedTab,
+                                            updateReady = updateReady,
+                                            onRefreshMoments = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                model.refreshMoments(force = true)
+                                            },
+                                            navigate = model::navigate,
+                                        )
+                                    }
                                 },
                                 snackbarHost = {
                                     SnackbarHost(snackbar, modifier = Modifier.navigationBarsPadding()) { data ->
                                         Snackbar(
                                             snackbarData = data,
                                             shape = RoundedCornerShape(18.dp),
-                                            containerColor = Color(0xEB2F365E),
+                                            containerColor = Color(0xFF141720),
                                             contentColor = Color.White,
-                                            actionColor = MaterialTheme.colorScheme.secondary,
+                                            actionColor = Color(0xFF7CB4FF),
                                         )
                                     }
                                 },
@@ -185,10 +200,10 @@ fun AugustApp(model: JournalViewModel) {
                                         beyondViewportPageCount = 0,
                                         userScrollEnabled = canSwipe,
                                         modifier = Modifier.fillMaxSize(),
-                                        key = { pages[it].name },
+                                        key = { tabs[it].name },
                                     ) { index ->
-                                        val destination = pages[index]
-                                        val pageActive = pager.currentPage == index && pages[index] == state.destination
+                                        val destination = tabs[index]
+                                        val pageActive = pager.currentPage == index && tabs[index] == state.destination
                                         Box(
                                             Modifier
                                                 .fillMaxSize()
@@ -206,42 +221,45 @@ fun AugustApp(model: JournalViewModel) {
                                                 }
                                                 .focusGroup()
                                         ) {
-                                            tabs.SaveableStateProvider(destination.name) {
-                                                when (destination) {
-                                                    Destination.Moments, Destination.Write -> MomentsScreen(
-                                                        state = state,
-                                                        selected = { selectedMoment = it },
-                                                        edit = model::edit,
-                                                        save = model::save,
-                                                        retry = { model.refreshMoments(force = true) },
-                                                        dismissReceipt = model::dismissSaveReceipt,
-                                                        openTasks = model::openTasks,
-                                                        retryWriting = model::retryWritingSync,
-                                                        active = pageActive,
-                                                    )
-                                                    Destination.Review -> ReviewScreen(
-                                                        state = state,
-                                                        load = model::loadReview,
-                                                        selected = { selectedMoment = it },
-                                                    )
-                                                    Destination.Tasks -> TasksScreen(
-                                                        state = state,
-                                                        refresh = { model.refreshTasks(restart = true) },
-                                                        complete = model::completeTask,
-                                                        edit = model::editTask,
-                                                        add = model::openTaskForm,
-                                                        reminders = model::taskReminders,
-                                                        write = { model.navigate(Destination.Moments) },
-                                                        active = pageActive,
-                                                    )
-                                                    Destination.Graph -> Unit
-                                                    Destination.Settings -> SettingsScreen(
-                                                        state = state,
-                                                        appearance = model::appearance,
-                                                        signOut = model::signOut,
-                                                        checkServices = model::checkServices,
-                                                        sync = { model.syncFromCloud(force = true) },
-                                                    )
+                                            stateHolder.SaveableStateProvider(destination.name) {
+                                                CompositionLocalProvider(LocalAugustBlueSurface provides (destination == Destination.Moments)) {
+                                                    when (destination) {
+                                                        Destination.Moments, Destination.Write -> MomentsScreen(
+                                                            state = state,
+                                                            selected = { selectedMoment = it },
+                                                            edit = model::edit,
+                                                            save = model::save,
+                                                            retry = { model.refreshMoments(force = true) },
+                                                            dismissReceipt = model::dismissSaveReceipt,
+                                                            openTasks = model::openTasks,
+                                                            retryWriting = model::retryWritingSync,
+                                                            active = pageActive,
+                                                        )
+                                                        Destination.Review -> ReviewScreen(
+                                                            state = state,
+                                                            load = model::loadReview,
+                                                            selected = { selectedMoment = it },
+                                                        )
+                                                        Destination.Tasks -> TasksScreen(
+                                                            state = state,
+                                                            refresh = { model.refreshTasks(restart = true) },
+                                                            complete = model::completeTask,
+                                                            edit = model::editTask,
+                                                            toggleSubtask = model::toggleSubtask,
+                                                            add = model::openTaskForm,
+                                                            reminders = model::taskReminders,
+                                                            write = { model.navigate(Destination.Moments) },
+                                                            active = pageActive,
+                                                        )
+                                                        Destination.Graph -> Unit
+                                                        Destination.Settings -> SettingsScreen(
+                                                            state = state,
+                                                            appearance = model::appearance,
+                                                            signOut = model::signOut,
+                                                            checkServices = model::checkServices,
+                                                            sync = { model.syncFromCloud(force = true) },
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -257,30 +275,34 @@ fun AugustApp(model: JournalViewModel) {
                     }
                 }
                 if (state.taskFormOpen && (state.device.session != null || state.preview)) {
-                    TaskEditor(
-                        busy = state.creatingTask,
-                        saveError = state.taskFormError,
-                        close = model::closeTaskForm,
-                        save = model::createTask,
-                    )
+                    CompositionLocalProvider(LocalAugustBlueSurface provides false) {
+                        TaskEditor(
+                            busy = state.creatingTask,
+                            saveError = state.taskFormError,
+                            close = model::closeTaskForm,
+                            save = model::createTask,
+                        )
+                    }
                 }
                 selectedMoment?.let { moment ->
-                    ModalBottomSheet(
-                        onDismissRequest = { selectedMoment = null },
-                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = Color.White,
-                    ) {
-                        MomentDetail(
-                            moment,
-                            share = {
-                                val share = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, moment.content)
-                                }
-                                context.startActivity(Intent.createChooser(share, "Share moment"))
-                            },
-                        )
+                    CompositionLocalProvider(LocalAugustBlueSurface provides false) {
+                        ModalBottomSheet(
+                            onDismissRequest = { selectedMoment = null },
+                            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ) {
+                            MomentDetail(
+                                moment,
+                                share = {
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, moment.content)
+                                    }
+                                    context.startActivity(Intent.createChooser(share, "Share moment"))
+                                },
+                            )
+                        }
                     }
                 }
                 state.error?.let { message ->
@@ -318,6 +340,19 @@ private fun AugustTopBar(
 ) {
     val haptics = LocalHapticFeedback.current
     val dark = LocalAugustDark.current
+    val blueChrome = LocalAugustBlueSurface.current || dark
+    val primaryInk = surfacePrimaryInk()
+    val secondaryInk = surfaceSecondaryInk()
+    val pillBg = when {
+        LocalAugustBlueSurface.current -> Color.White.copy(alpha = 0.16f)
+        dark -> Color(0xFF1F2435)
+        else -> Color.White
+    }
+    val pillBorder = when {
+        LocalAugustBlueSurface.current -> Color.White.copy(alpha = 0.34f)
+        dark -> StudioBorderDark
+        else -> StudioBorderLight
+    }
     val greetingName = remember(state.device.session?.user?.email, state.preview) {
         if (state.preview) "Explorer"
         else state.device.session?.user?.email
@@ -337,11 +372,11 @@ private fun AugustTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                AugustCrestMark(Modifier.size(26.dp))
+                AugustCrestMark(Modifier.size(26.dp), tint = primaryInk)
                 Text(
                     text = if (greetingName != null) "Hi, $greetingName" else "August",
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = primaryInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -350,14 +385,14 @@ private fun AugustTopBar(
                 Surface(
                     onClick = { navigate(Destination.Settings) },
                     shape = RoundedCornerShape(999.dp),
-                    color = Color.White.copy(alpha = if (dark) 0.14f else 0.22f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.36f)),
+                    color = pillBg,
+                    border = BorderStroke(1.dp, pillBorder),
                 ) {
                     Text(
                         "Sample journal",
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
+                        color = primaryInk,
                     )
                 }
             } else {
@@ -369,20 +404,20 @@ private fun AugustTopBar(
                         Surface(
                             onClick = { navigate(Destination.Settings) },
                             shape = RoundedCornerShape(999.dp),
-                            color = Color.White,
+                            color = if (blueChrome) Color.White else StudioBlueAccent,
                         ) {
                             Text(
                                 "Update",
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = GlassInkDark,
+                                color = if (blueChrome) GlassInkDark else Color.White,
                             )
                         }
                     }
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = Color.White.copy(alpha = if (dark) 0.12f else 0.20f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.34f)),
+                        color = pillBg,
+                        border = BorderStroke(1.dp, pillBorder),
                     ) {
                         Row(
                             Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -394,14 +429,14 @@ private fun AugustTopBar(
                                     enabled = !state.loadingMoments,
                                     modifier = Modifier.size(36.dp),
                                 ) {
-                                    Icon(Icons.Default.Refresh, "Refresh moments", Modifier.size(18.dp), tint = Color.White)
+                                    Icon(Icons.Default.Refresh, "Refresh moments", Modifier.size(18.dp), tint = primaryInk)
                                 }
                             }
                             IconButton(
                                 onClick = { navigate(Destination.Settings) },
                                 modifier = Modifier.size(36.dp),
                             ) {
-                                Icon(Icons.Default.Settings, "Open settings", Modifier.size(18.dp), tint = Color.White)
+                                Icon(Icons.Default.Settings, "Open settings", Modifier.size(18.dp), tint = primaryInk)
                             }
                         }
                     }
@@ -423,7 +458,7 @@ private fun AugustTopBar(
             val tabWidthPx = with(LocalDensity.current) { tabWidth.toPx() }
             val maxTabIndex = (tabs.size - 1).toFloat()
 
-            // Zero-recomposition sliding frosted glass indicator pill + crisp bottom accent
+            // Zero-recomposition sliding indicator pill + crisp bottom accent
             Box(
                 Modifier
                     .width(tabWidth)
@@ -432,8 +467,24 @@ private fun AugustTopBar(
                         translationX = pagerOffset().coerceIn(0f, maxTabIndex) * tabWidthPx
                     }
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color.White.copy(alpha = if (dark) 0.18f else 0.26f))
-                    .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)), RoundedCornerShape(999.dp)),
+                    .background(
+                        when {
+                            LocalAugustBlueSurface.current -> Color.White.copy(alpha = 0.22f)
+                            dark -> Color(0xFF23283A)
+                            else -> Color.White
+                        }
+                    )
+                    .border(
+                        BorderStroke(
+                            1.dp,
+                            when {
+                                LocalAugustBlueSurface.current -> Color.White.copy(alpha = 0.48f)
+                                dark -> StudioBorderDark
+                                else -> StudioBorderLight
+                            },
+                        ),
+                        RoundedCornerShape(999.dp),
+                    ),
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 Box(
@@ -442,7 +493,7 @@ private fun AugustTopBar(
                         .width(22.dp)
                         .height(2.dp)
                         .clip(RoundedCornerShape(1.dp))
-                        .background(Color.White)
+                        .background(if (LocalAugustBlueSurface.current) Color.White else MaterialTheme.colorScheme.primary)
                 )
             }
 
@@ -484,7 +535,11 @@ private fun AugustTopBar(
                             text = label,
                             fontSize = 12.5.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected || arriving) Color.White else Color.White.copy(alpha = 0.72f),
+                            color = when {
+                                selected || arriving -> if (LocalAugustBlueSurface.current) Color.White else MaterialTheme.colorScheme.primary
+                                LocalAugustBlueSurface.current -> Color.White.copy(alpha = 0.74f)
+                                else -> secondaryInk
+                            },
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -492,7 +547,7 @@ private fun AugustTopBar(
                 }
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = Color.White.copy(alpha = 0.16f))
+        HorizontalDivider(thickness = 1.dp, color = surfaceDividerColor())
     }
 }
 

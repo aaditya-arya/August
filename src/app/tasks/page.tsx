@@ -58,7 +58,19 @@ export default function TasksPage() {
         <button disabled={updating.includes(task.id)} onClick={() => setEditing(task)} aria-label={`Edit ${task.title}`} className="rounded-lg p-2 text-muted hover:bg-accent/10 hover:text-accent"><Pencil size={15} /></button>
       </div>
       <h2 className={`mt-3 break-words font-sans text-base font-semibold leading-7 ${task.completed ? 'line-through decoration-accent/50' : ''}`}>{task.title}</h2>
-      <p className="mb-5 mt-3 line-clamp-3 text-sm leading-6 text-muted">{task.content}</p><div className={`flex items-center gap-2 text-xs ${!task.completed && task.due_at && Date.parse(task.due_at) < now ? 'text-rose-600 dark:text-rose-300' : 'text-muted'}`}><Clock3 size={14} />{deadline(task)}{!task.completed && task.due_at && Date.parse(task.due_at) < now ? ' · Overdue' : ''}</div>
+      <p className="mb-4 mt-3 line-clamp-3 text-sm leading-6 text-muted">{task.content}</p>
+      {task.subtasks.length > 0 && <ul className="mb-4 space-y-2 border-t border-border/70 pt-3">
+        {task.subtasks.map(step => <li key={step.id}>
+          <button type="button" disabled={updating.includes(task.id)} onClick={() => {
+            const nextSubtasks = task.subtasks.map(item => item.id === step.id ? { ...item, completed: !item.completed } : item);
+            void updateTask(task.id, { subtasks: nextSubtasks });
+          }} className="flex w-full items-start gap-2.5 text-left text-xs leading-5 text-foreground/90">
+            <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${step.completed ? 'border-accent bg-accent text-white' : 'border-border'}`}>{step.completed && <Check size={11} />}</span>
+            <span className={step.completed ? 'line-through text-muted' : ''}>{step.title}</span>
+          </button>
+        </li>)}
+      </ul>}
+      <div className={`flex items-center gap-2 text-xs ${!task.completed && task.due_at && Date.parse(task.due_at) < now ? 'text-rose-600 dark:text-rose-300' : 'text-muted'}`}><Clock3 size={14} />{deadline(task)}{!task.completed && task.due_at && Date.parse(task.due_at) < now ? ' · Overdue' : ''}</div>
       {task.tags.length > 0 && <p className="mt-4 truncate text-xs text-accent/80">{task.tags.slice(0, 3).map(tag => `#${tag}`).join('  ')}</p>}
     </article>)}</div>
     <p className="mt-8 text-xs leading-6 text-muted">Tasks come from your saved journal. Android can remind you one day and one hour before a deadline, with notification permission enabled.</p>

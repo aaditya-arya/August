@@ -4,12 +4,15 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -40,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import app.august.nativejournal.data.PassageKind
 import app.august.nativejournal.data.writingPassages
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun WritingEditor(text: String, revision: Long, enabled: Boolean, edit: (String) -> Unit) {
     // IME state changes immediately; storage acknowledgements must not replay
@@ -49,6 +54,17 @@ internal fun WritingEditor(text: String, revision: Long, enabled: Boolean, edit:
     var burst by remember { mutableIntStateOf(0) }
     var focused by remember { mutableStateOf(false) }
     val dark = LocalAugustDark.current
+    val density = LocalDensity.current
+    val bringIntoView = remember { BringIntoViewRequester() }
+
+    LaunchedEffect(value.text, value.selection, layout, focused) {
+        val result = layout ?: return@LaunchedEffect
+        if (!focused) return@LaunchedEffect
+        val index = value.selection.end.coerceIn(0, result.layoutInput.text.length)
+        val rect = result.getCursorRect(index)
+        val extraBottom = with(density) { 72.dp.toPx() }
+        bringIntoView.bringIntoView(rect.copy(bottom = rect.bottom + extraBottom))
+    }
 
     val highlight = remember {
         var cachedSource: String? = null
@@ -61,9 +77,9 @@ internal fun WritingEditor(text: String, revision: Long, enabled: Boolean, edit:
                 append(input)
                 writingPassages(input.text).forEach { passage ->
                     val color = when (passage.kind) {
-                        PassageKind.Task -> Color(0x52F6D2DA)
-                        PassageKind.Event -> Color(0x4AD6DEFF)
-                        PassageKind.Reflection -> Color(0x38FFFFFF)
+                        PassageKind.Task -> Color(0x478DD1FF)
+                        PassageKind.Event -> Color(0x42BCE0FF)
+                        PassageKind.Reflection -> Color(0x28FFFFFF)
                     }
                     addStyle(SpanStyle(background = color), passage.start, passage.end)
                 }
@@ -77,13 +93,13 @@ internal fun WritingEditor(text: String, revision: Long, enabled: Boolean, edit:
 
     val shape = RoundedCornerShape(26.dp)
     val fillBrush = remember(dark, focused) {
-        val top = (if (dark) 0.12f else 0.22f) + if (focused) 0.05f else 0f
-        val bottom = (if (dark) 0.06f else 0.11f) + if (focused) 0.03f else 0f
+        val top = (if (dark) 0.10f else 0.12f) + if (focused) 0.05f else 0f
+        val bottom = (if (dark) 0.05f else 0.06f) + if (focused) 0.03f else 0f
         Brush.verticalGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom)))
     }
     val borderBrush = remember(dark, focused) {
-        val top = if (focused) 0.72f else if (dark) 0.28f else 0.48f
-        val bottom = if (focused) 0.28f else if (dark) 0.08f else 0.14f
+        val top = if (focused) 0.68f else if (dark) 0.24f else 0.36f
+        val bottom = if (focused) 0.22f else if (dark) 0.08f else 0.12f
         Brush.linearGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom)))
     }
 
@@ -92,16 +108,16 @@ internal fun WritingEditor(text: String, revision: Long, enabled: Boolean, edit:
             .fillMaxWidth()
             .clip(shape)
             .background(fillBrush, shape)
-            .border(BorderStroke(if (focused) 1.3.dp else 1.dp, borderBrush), shape)
+            .border(BorderStroke(if (focused) 1.2.dp else 1.dp, borderBrush), shape)
             .padding(20.dp),
     ) {
         if (value.text.isEmpty()) Text(
-            "Start anywhere.\nWhat stayed with you today?",
-            color = Color.White.copy(alpha = 0.62f),
+            "Start anywhere.\nWrite cleanly without rushing — let your thoughts flow.",
+            color = BlueIceMutedInk.copy(alpha = 0.84f),
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontFamily = FontFamily.SansSerif,
-                fontSize = 19.sp,
-                lineHeight = 30.sp,
+                fontSize = 20.sp,
+                lineHeight = 31.sp,
             ),
         )
         BasicTextField(
@@ -115,14 +131,15 @@ internal fun WritingEditor(text: String, revision: Long, enabled: Boolean, edit:
             enabled = enabled,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 176.dp)
+                .heightIn(min = 210.dp)
+                .bringIntoViewRequester(bringIntoView)
                 .onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = "Write your moment" },
             textStyle = MaterialTheme.typography.bodyLarge.copy(
                 color = Color.White,
                 fontFamily = FontFamily.SansSerif,
-                fontSize = 19.sp,
-                lineHeight = 30.sp,
+                fontSize = 20.sp,
+                lineHeight = 31.sp,
             ),
             cursorBrush = SolidColor(Color.White),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -147,7 +164,6 @@ private fun CursorSparkles(
     layout: TextLayoutResult?,
     modifier: Modifier = Modifier,
 ) {
-    val palette = MaterialTheme.colorScheme
     val shimmer = remember { Animatable(1f) }
     LaunchedEffect(burst) {
         if (burst > 0) {
@@ -160,7 +176,7 @@ private fun CursorSparkles(
         if (shimmer.value >= 1f || !enabled) return@Canvas
         val caret = result.getCursorRect(caretIndex.coerceIn(0, result.layoutInput.text.length))
         val t = shimmer.value
-        val colors = listOf(Color.White, palette.secondary, palette.tertiary, Color.White)
+        val colors = listOf(Color.White, Color(0xFF9CD5FF), Color(0xFFD8EBFF), Color.White)
         repeat(4) { i ->
             val dir = if (i % 2 == 0) 1f else -1f
             val x = caret.left + dir * (6f + i * 5f + t * 18f).dp.toPx()
@@ -169,7 +185,7 @@ private fun CursorSparkles(
             drawSparkle(
                 Offset(x.coerceIn(5.dp.toPx(), size.width - 5.dp.toPx()), y.coerceAtLeast(5.dp.toPx())),
                 radius,
-                colors[i].copy(alpha = (1f - t) * 0.90f),
+                colors[i].copy(alpha = (1f - t) * 0.92f),
             )
         }
     }

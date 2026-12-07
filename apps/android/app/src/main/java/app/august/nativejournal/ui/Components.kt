@@ -58,18 +58,20 @@ fun momentDay(value: String): String = runCatching {
 @Composable
 fun PageHeading(eyebrow: String, title: String, description: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(eyebrow.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
-        Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Light, color = Color.White)
-        description?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.82f)) }
+        Text(eyebrow.uppercase(), style = MaterialTheme.typography.labelMedium, color = surfaceAccentInk())
+        Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Light, color = surfacePrimaryInk())
+        description?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = surfaceSecondaryInk()) }
     }
 }
 
 @Composable
 fun EmptyState(title: String, description: String, action: String? = null, onAction: () -> Unit = {}) {
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White)
-            Text(description, color = Color.White.copy(alpha = 0.82f))
+            Text(title, style = MaterialTheme.typography.titleLarge, color = primary)
+            Text(description, color = secondary)
             if (action != null) {
                 FilledTonalButton(
                     onClick = onAction,
@@ -83,16 +85,20 @@ fun EmptyState(title: String, description: String, action: String? = null, onAct
 
 @Composable
 fun RequestError(title: String, message: String, retry: () -> Unit) {
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
+    val tint = if (LocalAugustBlueSurface.current) Color(0xFF7B2B45) else MaterialTheme.colorScheme.errorContainer
+    val titleColor = if (LocalAugustBlueSurface.current) Color.White else MaterialTheme.colorScheme.error
     GlassCard(
         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        tintColor = Color(0xFF7B2B45),
+        tintColor = tint,
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Info, null, tint = Color.White)
-                Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Icon(Icons.Default.Info, null, tint = titleColor)
+                Text(title, style = MaterialTheme.typography.titleMedium, color = titleColor)
             }
-            Text(message, color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyMedium)
+            Text(message, color = if (LocalAugustBlueSurface.current) primary.copy(alpha = 0.90f) else secondary, style = MaterialTheme.typography.bodyMedium)
             FilledTonalButton(
                 onClick = retry,
                 shape = RoundedCornerShape(999.dp),
@@ -106,14 +112,16 @@ fun RequestError(title: String, message: String, retry: () -> Unit) {
 
 @Composable
 fun LoadingCard(title: String, description: String) {
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-            Text(description, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.80f))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = primary)
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = secondary)
             LinearProgressIndicator(
                 Modifier.fillMaxWidth(),
-                color = Color.White,
-                trackColor = Color.White.copy(alpha = 0.22f),
+                color = surfaceAccentInk(),
+                trackColor = surfaceTrackColor(),
             )
         }
     }
@@ -121,12 +129,18 @@ fun LoadingCard(title: String, description: String) {
 
 @Composable
 fun MomentCard(moment: Moment, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val blue = LocalAugustBlueSurface.current
+    val dark = LocalAugustDark.current
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
     val accent = when (moment.category) {
-        "Quiet_Moment", "Milestone_HardWork" -> MaterialTheme.colorScheme.secondary
-        "Wishlist", "Media_Log" -> MaterialTheme.colorScheme.tertiary
-        "Hard_Truth" -> MaterialTheme.colorScheme.error
-        else -> Color.White
+        "Quiet_Moment", "Milestone_HardWork" -> if (blue) Color(0xFF9CD5FF) else Color(0xFF1E7E68)
+        "Wishlist", "Media_Log" -> if (blue) Color(0xFFD6E8FF) else StudioBlueAccent
+        "Hard_Truth" -> if (blue) Color(0xFFFFB4C4) else StudioErrorInk
+        else -> if (blue) Color.White else MaterialTheme.colorScheme.primary
     }
+    val pillBg = if (blue) accent.copy(alpha = 0.20f) else if (dark) accent.copy(alpha = 0.16f) else Color(0xFFF1F3F8)
+    val pillBorder = if (blue) accent.copy(alpha = 0.42f) else surfaceDividerColor()
     GlassCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -137,33 +151,33 @@ fun MomentCard(moment: Moment, modifier: Modifier = Modifier, onClick: () -> Uni
                 Surface(
                     modifier = Modifier.weight(1f, fill = false),
                     shape = RoundedCornerShape(999.dp),
-                    color = accent.copy(alpha = 0.20f),
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
+                    color = pillBg,
+                    border = BorderStroke(1.dp, pillBorder),
                 ) {
                     Text(
                         categoryLabel(moment.category),
                         Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
+                        color = if (blue) Color.White else accent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(momentDate(moment.eventTimestamp, "h:mm a"), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.74f))
+                Text(momentDate(moment.eventTimestamp, "h:mm a"), style = MaterialTheme.typography.labelSmall, color = secondary)
             }
-            moment.memory?.title?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = Color.White) }
+            moment.memory?.title?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = primary) }
             Text(
                 moment.content,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                color = Color.White.copy(alpha = 0.86f),
+                color = secondary,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(moment.tags.take(3)) { tag -> Text("#$tag", style = MaterialTheme.typography.labelSmall, color = accent.copy(alpha = 0.92f)) }
                 }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color.White.copy(alpha = 0.75f))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = secondary)
             }
         }
     }
@@ -171,20 +185,22 @@ fun MomentCard(moment: Moment, modifier: Modifier = Modifier, onClick: () -> Uni
 
 @Composable
 fun MomentDetail(moment: Moment, share: () -> Unit) {
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Text(categoryLabel(moment.category), color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
-        Text(moment.memory?.title?.ifBlank { null } ?: "A moment worth keeping", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-        Text(momentDate(moment.eventTimestamp), color = Color.White.copy(alpha = 0.76f), style = MaterialTheme.typography.labelMedium)
-        SelectionContainer { Text(moment.content, style = MaterialTheme.typography.bodyLarge, color = Color.White) }
-        if (moment.tags.isNotEmpty()) Text(moment.tags.joinToString("  ") { "#$it" }, color = Color.White.copy(alpha = 0.78f))
+        Text(categoryLabel(moment.category), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        Text(moment.memory?.title?.ifBlank { null } ?: "A moment worth keeping", style = MaterialTheme.typography.headlineSmall, color = primary)
+        Text(momentDate(moment.eventTimestamp), color = secondary, style = MaterialTheme.typography.labelMedium)
+        SelectionContainer { Text(moment.content, style = MaterialTheme.typography.bodyLarge, color = primary) }
+        if (moment.tags.isNotEmpty()) Text(moment.tags.joinToString("  ") { "#$it" }, color = secondary)
         OutlinedButton(
             onClick = share,
             shape = RoundedCornerShape(999.dp),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.42f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+            border = BorderStroke(1.dp, surfaceDividerColor()),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = primary),
         ) {
             Icon(Icons.Default.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Share this moment")
         }

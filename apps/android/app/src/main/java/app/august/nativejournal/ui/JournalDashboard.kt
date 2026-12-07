@@ -79,7 +79,7 @@ internal fun EditorialWritingHero(
     }
 
     val strongInk = Color.White
-    val mutedInk = Color.White.copy(alpha = 0.62f)
+    val mutedInk = BlueIceMutedInk
 
     val dateLine = remember(today) {
         buildAnnotatedString {
@@ -202,9 +202,9 @@ internal fun EditorialWritingHero(
             text = editorialParagraph,
             inlineContent = inlineIcons,
             style = MaterialTheme.typography.headlineMedium.copy(
-                fontSize = 27.sp,
-                lineHeight = 35.sp,
-                letterSpacing = (-0.6).sp,
+                fontSize = 28.sp,
+                lineHeight = 36.sp,
+                letterSpacing = (-0.7).sp,
             ),
             modifier = if (open > 0) Modifier.clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -226,15 +226,15 @@ internal fun EditorialWritingHero(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("• Plans", style = MaterialTheme.typography.labelSmall, color = palette.secondary)
-                Text("• Events", style = MaterialTheme.typography.labelSmall, color = palette.tertiary)
+                Text("• Plans", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CD5FF))
+                Text("• Events", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD6E8FF))
                 Text("• Reflections", style = MaterialTheme.typography.labelSmall, color = Color.White)
             }
             if (!state.preview) {
                 Text(
                     if (!state.draftStored) "Saving draft…" else "Auto-files when you leave",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.72f),
+                    color = BlueIceMutedInk,
                 )
             }
         }

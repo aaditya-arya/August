@@ -488,6 +488,23 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
             } finally { if (key == repository.state.value.accountKey()) mutable.update { it.copy(updatingTasks = it.updatingTasks - task.id) } }
         }
     }
+    fun toggleSubtask(task: JournalTask, subtaskId: String) {
+        if (task.id in state.value.updatingTasks) return
+        val updated = task.subtasks.map { if (it.id == subtaskId) it.copy(completed = !it.completed) else it }
+        if (state.value.preview) {
+            mutable.update { it.copy(tasks = it.tasks.map { saved -> if (saved.id == task.id) saved.copy(subtasks = updated) else saved }) }
+            return
+        }
+        val key = state.value.device.accountKey() ?: return
+        mutable.update { it.copy(updatingTasks = it.updatingTasks + task.id, tasksError = null) }
+        viewModelScope.launch {
+            try { repository.updateSubtasks(task.id, updated) }
+            catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (key == repository.state.value.accountKey()) mutable.update { it.copy(tasksError = requestMessage(error)) }
+            } finally { if (key == repository.state.value.accountKey()) mutable.update { it.copy(updatingTasks = it.updatingTasks - task.id) } }
+        }
+    }
     fun clearTaskNotice() { mutable.update { it.copy(completedTask = null) } }
     fun taskReminders(enabled: Boolean) { viewModelScope.launch { try { repository.taskReminders(enabled) } catch (error: Exception) { report(error) } } }
 

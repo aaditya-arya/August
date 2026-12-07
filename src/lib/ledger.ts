@@ -223,8 +223,8 @@ export function parseExtraction(value: unknown, referenceTime: string, catalogue
       const reminder = category === "Reminder" || calendar_action.kind === "reminder" || raw.task_action.kind === "reminder";
       const kind = reminder ? "reminder" : raw.task_action.kind;
       const due = raw.task_action.due_at ?? (reminder ? calendar_action.start_time : null) ?? null;
-      const task = taskMetadata({ version: 1, title: raw.task_action.title, due_at: due, kind });
-      if (!task) throw new Error('Invalid task title or deadline.');
+      const task = taskMetadata({ version: 1, title: raw.task_action.title, due_at: due, kind, subtasks: raw.task_action.subtasks });
+      if (!task) throw new Error('Invalid task title, deadline, or subtasks.');
       calendar_action.task = task;
     }
     return {

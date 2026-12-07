@@ -60,10 +60,13 @@ fun ConnectionsScreen(state: JournalUiState, refresh: () -> Unit, selectedMoment
         zoomAnim.snapTo(1f); panAnim.snapTo(Offset.Zero)
     }
     val selected = placed.find { it.node.id == selectedId }?.node
-    val edgeColor = Color.White.copy(alpha = 0.28f)
-    val selectedColor = Color.White
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
+    val accent = surfaceAccentInk()
+    val edgeColor = primary.copy(alpha = 0.28f)
+    val selectedColor = accent
     val textMeasurer = rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = Color.White)
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = primary)
     val visibleIds = remember(placed) { placed.map { it.node.id }.toSet() }
     val visibleLinks = remember(graph.links, visibleIds) { graph.links.filter { it.source in visibleIds && it.target in visibleIds } }
     LaunchedEffect(categories) { if (category != null && category !in categories) category = null }
@@ -81,12 +84,12 @@ fun ConnectionsScreen(state: JournalUiState, refresh: () -> Unit, selectedMoment
         }
         if (graph.nodes.isNotEmpty()) item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${graph.nodes.size} moments · ${graph.links.size} connections", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text("${graph.nodes.size} moments · ${graph.links.size} connections", style = MaterialTheme.typography.titleMedium, color = primary)
                 Text(
                     if (graph.links.isEmpty()) "Your moments are here. Links appear when saved moments share tags or meaning."
                     else "Tap a dot to explore a moment. Pinch to zoom or drag to move.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.80f),
+                    color = secondary,
                 )
             }
         }
@@ -172,33 +175,33 @@ fun ConnectionsScreen(state: JournalUiState, refresh: () -> Unit, selectedMoment
         }
         if (placed.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("${placed.size} of ${eligible.size} shown", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.78f))
+                Text("${placed.size} of ${eligible.size} shown", style = MaterialTheme.typography.labelMedium, color = secondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(
                         onClick = { scope.launch { zoomAnim.animateTo((zoomAnim.value / 1.35f).coerceIn(.75f, 4f), spring(stiffness = Spring.StiffnessMediumLow)) } },
-                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                        colors = ButtonDefaults.textButtonColors(contentColor = accent),
                     ) { Text("−") }
                     TextButton(
                         onClick = { scope.launch { zoomAnim.animateTo((zoomAnim.value * 1.35f).coerceIn(.75f, 4f), spring(stiffness = Spring.StiffnessMediumLow)) } },
-                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                        colors = ButtonDefaults.textButtonColors(contentColor = accent),
                     ) { Text("+") }
                     TextButton(
                         onClick = {
                             scope.launch { zoomAnim.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow)) }
                             scope.launch { panAnim.animateTo(Offset.Zero, spring(stiffness = Spring.StiffnessMediumLow)) }
                         },
-                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                        colors = ButtonDefaults.textButtonColors(contentColor = accent),
                     ) { Text("Reset view") }
                 }
             }
         }
         selected?.let { node ->
             item {
-                GlassCard(Modifier.fillMaxWidth(), tintColor = MaterialTheme.colorScheme.secondary) {
+                GlassCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(categoryLabel(node.group), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
-                        Text(node.name, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                        if (node.tags.isNotEmpty()) Text(node.tags.joinToString("  ") { "#$it" }, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.84f))
+                        Text(categoryLabel(node.group), style = MaterialTheme.typography.labelMedium, color = accent)
+                        Text(node.name, style = MaterialTheme.typography.titleMedium, color = primary)
+                        if (node.tags.isNotEmpty()) Text(node.tags.joinToString("  ") { "#$it" }, style = MaterialTheme.typography.bodySmall, color = secondary)
                         momentsById[node.id]?.let { moment ->
                             FilledTonalButton(
                                 onClick = { selectedMoment(moment) },
@@ -210,7 +213,7 @@ fun ConnectionsScreen(state: JournalUiState, refresh: () -> Unit, selectedMoment
                 }
             }
         }
-        if (placed.isNotEmpty()) item { Text("Explore the moments", style = MaterialTheme.typography.titleLarge, color = Color.White) }
+        if (placed.isNotEmpty()) item { Text("Explore the moments", style = MaterialTheme.typography.titleLarge, color = primary) }
         items(placed, key = { it.node.id }) { position ->
             GlassCard(
                 modifier = Modifier.animateItem().fillMaxWidth(),
@@ -218,10 +221,10 @@ fun ConnectionsScreen(state: JournalUiState, refresh: () -> Unit, selectedMoment
                 onClick = { selectedId = position.node.id },
             ) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(categoryLabel(position.node.group), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                    Text(categoryLabel(position.node.group), style = MaterialTheme.typography.labelSmall, color = accent)
                     Text(
                         momentsById[position.node.id]?.memory?.title?.takeIf { it.isNotBlank() } ?: position.node.name,
-                        color = Color.White,
+                        color = primary,
                         maxLines = if (selectedId == position.node.id) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -233,7 +236,7 @@ fun ConnectionsScreen(state: JournalUiState, refresh: () -> Unit, selectedMoment
                         momentsById[position.node.id]?.let { moment ->
                             TextButton(
                                 onClick = { selectedMoment(moment) },
-                                colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                                colors = ButtonDefaults.textButtonColors(contentColor = accent),
                             ) { Text("Open full moment") }
                         }
                     }
@@ -243,7 +246,7 @@ fun ConnectionsScreen(state: JournalUiState, refresh: () -> Unit, selectedMoment
         if (placed.isNotEmpty() && !state.preview) item {
             TextButton(
                 onClick = refresh,
-                colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                colors = ButtonDefaults.textButtonColors(contentColor = accent),
             ) { Text("Refresh connections") }
         }
     }

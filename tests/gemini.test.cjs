@@ -37,6 +37,54 @@ test('a merged two-task response is audited into independent checkboxes before s
   assert.deepEqual(items.map(item => item.calendar_action.task.title), ['Finish my report', 'Email Sam']);
 });
 
+test('one main task with structured subtasks passes extraction in a single pass', async t => {
+  configure(t);
+  const note = 'Search for infinix customer care number call and ask about cost of hinge repair and laptop cleaning.';
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return Response.json({
+      candidates: [{
+        content: {
+          role: 'model',
+          parts: [{
+            text: JSON.stringify({
+              items: [{
+                category: 'Reminder',
+                category_description: 'Alerts and pending calls.',
+                category_reason: 'Pending support call.',
+                category_confidence: 1,
+                title: 'Infinix Support Call — Hinge Repair & Cleaning',
+                tags: ['infinix', 'laptop'],
+                task_action: {
+                  is_task: true,
+                  kind: 'reminder',
+                  title: 'Call Infinix Support — Hinge Repair & Cleaning',
+                  subtasks: [
+                    'Find Infinix customer care number',
+                    'Ask hinge repair cost (other hinge repaired ~1 year ago)',
+                    'Ask laptop cleaning cost',
+                  ],
+                  due_at: null,
+                },
+                source_spans: [{ block_id: 'b1', start_quote: null, end_quote: null }],
+                event_timestamp: context.currentTime,
+                calendar_action: { is_actionable: false, kind: 'none' },
+              }],
+            }),
+          }],
+        },
+        finishReason: 'STOP',
+      }],
+    });
+  });
+  const items = await extractItems(note, context);
+  assert.equal(calls, 1);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].calendar_action.task.title, 'Call Infinix Support — Hinge Repair & Cleaning');
+  assert.equal(items[0].calendar_action.task.subtasks.length, 3);
+});
+
 test('extraction prefers distinct Lite models and supports independent review overrides', t => {
   configure(t);
   assert.deepEqual(candidateModels(), ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash']);

@@ -92,3 +92,42 @@ test('a reminder keeps its kind after edits, and an appointment appears only as 
   assert.equal(events[0].calendar_synced, false);
   assert.equal(detectedEvents([{ ...savedEvent, calendar_status: 'synced' }])[0].calendar_synced, true);
 });
+
+test('main tasks carry validated subtasks and preserve them when toggling individual steps', () => {
+  const parsed = parseExtraction({
+    items: [entry({
+      category: 'Reminder',
+      content: 'Search for infinix customer care number call and ask about cost of hinge repair and laptop cleaning.',
+      task_action: {
+        is_task: true,
+        kind: 'reminder',
+        title: 'Call Infinix Support — Hinge Repair & Cleaning',
+        subtasks: [
+          'Find Infinix customer care number',
+          'Ask hinge repair cost (mention other hinge repaired ~1 year ago)',
+          'Ask laptop cleaning cost',
+        ],
+        due_at: null,
+      },
+      calendar_action: { is_actionable: false, kind: 'none' },
+    })],
+  }, now)[0];
+  assert.equal(parsed.calendar_action.task.title, 'Call Infinix Support — Hinge Repair & Cleaning');
+  assert.deepEqual(parsed.calendar_action.task.subtasks.map(s => s.title), [
+    'Find Infinix customer care number',
+    'Ask hinge repair cost (mention other hinge repaired ~1 year ago)',
+    'Ask laptop cleaning cost',
+  ]);
+  const stored = { ...parsed, id: 'infinix-1', created_at: now };
+  const view = toTask(stored, 'Asia/Kolkata');
+  assert.equal(view.subtasks.length, 3);
+  assert.equal(view.subtasks[0].completed, false);
+
+  const nextSubtasks = view.subtasks.map((s, idx) => idx === 0 ? { ...s, completed: true } : s);
+  const patched = taskUpdate(stored, { subtasks: nextSubtasks }, 'Asia/Kolkata', new Date('2026-11-27T10:00:00Z'));
+  const after = toTask({ ...stored, calendar_action: patched }, 'Asia/Kolkata');
+  assert.equal(after.title, 'Call Infinix Support — Hinge Repair & Cleaning');
+  assert.equal(after.subtasks[0].completed, true);
+  assert.equal(after.subtasks[1].completed, false);
+  assert.equal(after.updated_at, '2026-11-27T10:00:00.000Z');
+});

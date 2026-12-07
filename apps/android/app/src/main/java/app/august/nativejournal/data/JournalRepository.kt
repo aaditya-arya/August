@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.SerializationException
@@ -261,6 +263,18 @@ class JournalRepository(private val storage: DeviceStorage, private val http: Au
         put("item_id", id)
         put("title", title.trim()); put("due_at", dueAt?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
         expectedUpdatedAt?.let { put("expected_updated_at", it) }
+    })
+    suspend fun updateSubtasks(id: String, subtasks: List<TaskSubtask>): JournalTask = writeTask("PATCH", buildJsonObject {
+        put("item_id", id)
+        put("subtasks", buildJsonArray {
+            subtasks.forEach { step ->
+                addJsonObject {
+                    put("id", step.id)
+                    put("title", step.title)
+                    put("completed", step.completed)
+                }
+            }
+        })
     })
     private suspend fun writeTask(method: String, fields: kotlinx.serialization.json.JsonObject, retryKey: String? = null): JournalTask {
         val key = state.value.accountKey() ?: error("Sign in to update a task.")

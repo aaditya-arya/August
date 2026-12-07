@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useSyncExternalStore } from 'react';
+import type { TaskSubtask } from './task-state';
 import type { JournalTask } from './tasks';
 import { refreshIntentions } from './use-intentions';
 
@@ -38,7 +39,7 @@ export async function refreshTasks() {
   }
 }
 
-export async function updateTask(id: string, patch: { completed?: boolean; title?: string; due_at?: string | null; expected_updated_at?: string }) {
+export async function updateTask(id: string, patch: { completed?: boolean; title?: string; due_at?: string | null; subtasks?: TaskSubtask[]; expected_updated_at?: string }) {
   if (snapshot.updating.includes(id)) return;
   const request = generation;
   requestVersion++;

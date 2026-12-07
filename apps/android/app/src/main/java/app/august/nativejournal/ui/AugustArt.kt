@@ -36,50 +36,51 @@ internal fun DrawScope.drawSparkle(center: Offset, radius: Float, color: Color) 
 
 @Composable
 internal fun ReviewCover(period: String, count: Int?) {
+    val blue = LocalAugustBlueSurface.current
     val dark = LocalAugustDark.current
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
+    val accent = surfaceAccentInk()
     GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp)) {
         Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 "A LITTLE PERSPECTIVE",
                 style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
-                color = MaterialTheme.colorScheme.secondary,
+                color = accent,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Look how far\nyou've come.",
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Light),
-                    color = Color.White,
+                    color = primary,
                 )
                 Box(
                     Modifier
                         .size(64.dp)
                         .clip(CircleShape)
                         .background(
-                            Brush.radialGradient(
-                                listOf(
-                                    Color.White.copy(alpha = if (dark) 0.18f else 0.30f),
-                                    Color.White.copy(alpha = if (dark) 0.06f else 0.12f),
-                                )
-                            ),
+                            if (blue) Brush.radialGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.12f)))
+                            else if (dark) Brush.radialGradient(listOf(Color(0xFF28365C), Color(0xFF1A223B)))
+                            else Brush.radialGradient(listOf(StudioBlueSoft, Color(0xFFDCEAFF))),
                             CircleShape,
                         )
-                        .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.50f)), CircleShape),
+                        .border(BorderStroke(1.dp, if (blue) Color.White.copy(alpha = 0.50f) else surfaceDividerColor()), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AugustCrestMark(Modifier.size(26.dp))
+                    AugustCrestMark(Modifier.size(26.dp), tint = if (blue) Color.White else accent)
                 }
             }
             Text(
                 when (period) { "7" -> "The last seven days"; "30" -> "The last thirty days"; else -> "Your story, so far" },
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.82f),
+                color = secondary,
             )
             count?.let {
                 Text(
                     "$it saved ${if (it == 1) "moment" else "moments"}",
                     style = MaterialTheme.typography.labelLarge,
-                    color = Color.White,
+                    color = primary,
                 )
             }
         }
@@ -88,10 +89,15 @@ internal fun ReviewCover(period: String, count: Int?) {
 
 @Composable
 internal fun CompletionCard(title: String) {
+    val blue = LocalAugustBlueSurface.current
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
+    val badgeBg = if (blue) Color.White.copy(alpha = 0.22f) else StudioBlueSoft
+    val checkTint = if (blue) Color.White else StudioBlueAccent
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        tintColor = MaterialTheme.colorScheme.tertiary,
+        tintColor = if (blue) MaterialTheme.colorScheme.tertiary else null,
     ) {
         Row(
             Modifier.fillMaxWidth().padding(20.dp),
@@ -99,21 +105,21 @@ internal fun CompletionCard(title: String) {
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Canvas(Modifier.size(48.dp)) {
-                drawCircle(Color.White.copy(alpha = 0.22f))
+                drawCircle(badgeBg)
                 drawPath(
                     Path().apply {
                         moveTo(size.width * .25f, size.height * .5f)
                         lineTo(size.width * .44f, size.height * .67f)
                         lineTo(size.width * .76f, size.height * .32f)
                     },
-                    Color.White,
+                    checkTint,
                     style = Stroke(3.dp.toPx()),
                 )
-                drawSparkle(Offset(size.width * .9f, size.height * .1f), 6.dp.toPx(), Color.White)
+                drawSparkle(Offset(size.width * .9f, size.height * .1f), 6.dp.toPx(), checkTint)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("A little more done.", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                Text(title, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.86f), maxLines = 2)
+                Text("A little more done.", style = MaterialTheme.typography.titleLarge, color = primary)
+                Text(title, style = MaterialTheme.typography.bodyMedium, color = secondary, maxLines = 2)
             }
         }
     }

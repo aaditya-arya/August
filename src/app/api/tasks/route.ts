@@ -10,7 +10,7 @@ import { saveManualTask } from '@/lib/ingestion';
 
 export const POST = withAccount(async request => {
   const body = await request.json().catch(() => null);
-  const task = taskMetadata({ version: 1, title: body?.title, due_at: body?.due_at ?? null });
+  const task = taskMetadata({ version: 1, title: body?.title, due_at: body?.due_at ?? null, subtasks: body?.subtasks });
   const key = request.headers.get('Idempotency-Key');
   if (!task || !key || key.length > 100) {
     return Response.json({ error: 'Enter a task title and a valid deadline, if needed.' }, { status: 400 });

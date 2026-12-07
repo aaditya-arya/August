@@ -71,9 +71,18 @@ class TasksIntegrationTest {
                         val update = JSONObject(request.body.readUtf8())
                         val taskId = update.getString("item_id")
                         val previous = saved[taskId] ?: return MockResponse().setResponseCode(404).setBody("""{"error":"Missing task"}""")
-                        val next = previous.copy(completed = if (update.has("completed")) update.getBoolean("completed") else previous.completed,
+                        val next = previous.copy(
+                            completed = if (update.has("completed")) update.getBoolean("completed") else previous.completed,
                             title = if (update.has("title")) update.getString("title") else previous.title,
-                            dueAt = if (update.has("due_at")) if (update.isNull("due_at")) null else update.getString("due_at") else previous.dueAt)
+                            dueAt = if (update.has("due_at")) if (update.isNull("due_at")) null else update.getString("due_at") else previous.dueAt,
+                            subtasks = if (update.has("subtasks")) {
+                                val arr = update.getJSONArray("subtasks")
+                                (0 until arr.length()).map { idx ->
+                                    val obj = arr.getJSONObject(idx)
+                                    TaskSubtask(obj.getString("id"), obj.getString("title"), obj.optBoolean("completed", false))
+                                }
+                            } else previous.subtasks,
+                        )
                         saved[taskId] = next
                         AugustJson.encodeToString(TaskMutation(next))
                     } else if (request.method == "POST") {
@@ -149,6 +158,37 @@ class TasksIntegrationTest {
         compose.onNodeWithText("Undo").performClick()
         compose.waitUntil(10_000) { repository.state.value.cachedTasks.values.flatten().any { it.id == id && !it.completed } }
         assertTrue(repository.state.value.cachedTasks.values.flatten().any { it.dueAt == null })
+    }
+
+    @Test fun subtasksRenderAndToggleInsideTheStackedTaskCard() {
+        val infinixId = "33333333-3333-4333-8333-333333333333"
+        val now = Instant.now().minusSeconds(86400).toString()
+        saved[infinixId] = JournalTask(
+            infinixId,
+            "Call Infinix Support — Hinge Repair & Cleaning",
+            "Search for infinix customer care number call and ask about hinge repair and cleaning.",
+            dueAt = Instant.now().plusSeconds(3600).toString(),
+            updatedAt = now,
+            createdAt = now,
+            kind = "reminder",
+            subtasks = listOf(
+                TaskSubtask("st-1", "Find Infinix customer care number"),
+                TaskSubtask("st-2", "Ask hinge repair cost (other hinge repaired ~1 yr ago)"),
+                TaskSubtask("st-3", "Ask laptop cleaning cost"),
+            ),
+        )
+        runBlocking { repository.tasks() }
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Tasks", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Tasks", useUnmergedTree = true).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Call Infinix Support — Hinge Repair & Cleaning").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Steps · 0/3").assertIsDisplayed()
+        screenshot("tasks-subtasks.png")
+        compose.onNodeWithContentDescription("Complete step Find Infinix customer care number").performClick()
+        compose.waitUntil(10_000) {
+            repository.state.value.cachedTasks.values.flatten()
+                .find { it.id == infinixId }?.subtasks?.firstOrNull { it.id == "st-1" }?.completed == true
+        }
+        compose.onNodeWithText("Steps · 1/3").assertIsDisplayed()
     }
 
     @Test fun notificationsDeliverOnceAndCompletionCancelsThem() = runBlocking {

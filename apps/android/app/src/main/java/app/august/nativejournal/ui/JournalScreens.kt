@@ -73,130 +73,131 @@ fun MomentsScreen(
     LaunchedEffect(state.savedNote?.noteId) {
         if (state.savedNote != null) list.scrollToItem(1)
     }
-    val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-        WindowInsets.ime.asPaddingValues().calculateBottomPadding() + 28.dp
-    PullToRefreshBox(
-        isRefreshing = state.loadingMoments && state.moments.isNotEmpty() && !state.preview,
-        onRefresh = { if (!state.preview) retry() },
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        LazyColumn(
-            state = list,
+    val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 28.dp
+    CompositionLocalProvider(LocalAugustBlueSurface provides true) {
+        PullToRefreshBox(
+            isRefreshing = state.loadingMoments && state.moments.isNotEmpty() && !state.preview,
+            onRefresh = { if (!state.preview) retry() },
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item { EditorialWritingHero(state, edit, save, openTasks) }
-            val waiting = state.device.queuedNotes[state.device.accountKey()].orEmpty()
-            if (waiting.isNotEmpty()) item {
-                var expanded by remember { mutableStateOf(false) }
-                GlassCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            "${waiting.size} ${if (waiting.size == 1) "entry" else "entries"} saved on this device",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                        )
-                        Text(
-                            state.autosaveError ?: "Syncs to Tasks and Review automatically when connected.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.84f),
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(
-                                onClick = { expanded = !expanded },
-                                colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
-                            ) { Text(if (expanded) "Hide writing" else "View saved writing") }
-                            FilledTonalButton(
-                                onClick = retryWriting,
-                                shape = RoundedCornerShape(999.dp),
-                                colors = glassTonalButtonColors(),
-                            ) { Text("Retry sync") }
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxSize().imePadding(),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = bottomPadding),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                item { EditorialWritingHero(state, edit, save, openTasks) }
+                val waiting = state.device.queuedNotes[state.device.accountKey()].orEmpty()
+                if (waiting.isNotEmpty()) item {
+                    var expanded by remember { mutableStateOf(false) }
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                "${waiting.size} ${if (waiting.size == 1) "entry" else "entries"} saved on this device",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                            )
+                            Text(
+                                state.autosaveError ?: "Syncs to Tasks and Review automatically when connected.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.84f),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    onClick = { expanded = !expanded },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                                ) { Text(if (expanded) "Hide writing" else "View saved writing") }
+                                FilledTonalButton(
+                                    onClick = retryWriting,
+                                    shape = RoundedCornerShape(999.dp),
+                                    colors = glassTonalButtonColors(),
+                                ) { Text("Retry sync") }
+                            }
+                            if (expanded) waiting.forEach { note -> Text(note.content, color = Color.White.copy(alpha = 0.90f)) }
                         }
-                        if (expanded) waiting.forEach { note -> Text(note.content, color = Color.White.copy(alpha = 0.90f)) }
                     }
                 }
-            }
-            state.savedNote?.let { receipt ->
-                item(key = "receipt:${receipt.noteId}") { NoteReceipt(receipt, state, dismissReceipt, openTasks) }
-            }
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Recent moments", Modifier.weight(1f), style = plannerTitle(), color = Color.White)
-                    IconButton(onClick = { searching = !searching; if (!searching) { query = ""; category = null } }) {
-                        Icon(
-                            if (searching) Icons.Default.Close else Icons.Default.Search,
-                            if (searching) "Hide search" else "Search moments",
-                            tint = Color.White,
-                        )
-                    }
+                state.savedNote?.let { receipt ->
+                    item(key = "receipt:${receipt.noteId}") { NoteReceipt(receipt, state, dismissReceipt, openTasks) }
                 }
-            }
-            if (searching) item {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth().focusProperties { canFocus = active },
-                    placeholder = { Text("Find a moment, person, or idea") },
-                    leadingIcon = { Icon(Icons.Default.Search, null) },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Default.Close, "Clear search")
+                item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Recent moments", Modifier.weight(1f), style = plannerTitle(), color = Color.White)
+                        IconButton(onClick = { searching = !searching; if (!searching) { query = ""; category = null } }) {
+                            Icon(
+                                if (searching) Icons.Default.Close else Icons.Default.Search,
+                                if (searching) "Hide search" else "Search moments",
+                                tint = Color.White,
+                            )
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = GlassFieldColors(),
-                )
-            }
-            if (searching && categories.isNotEmpty()) item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        FilterChip(
-                            selected = category == null,
-                            onClick = { category = null },
-                            label = { Text("All moments") },
-                            colors = GlassChipColors(),
-                            border = glassChipBorder(category == null),
-                        )
-                    }
-                    items(categories) { value ->
-                        val selectedChip = category == value
-                        FilterChip(
-                            selected = selectedChip,
-                            onClick = { category = if (selectedChip) null else value },
-                            label = { Text(categoryLabel(value)) },
-                            colors = GlassChipColors(),
-                            border = glassChipBorder(selectedChip),
-                        )
                     }
                 }
-            }
-            if (state.loadingMoments && state.moments.isEmpty()) item {
-                LoadingCard("Opening your journal", "Your saved moments will appear here.")
-            }
-            state.momentsError?.let { message ->
-                item { RequestError("Couldn't load your journal", message, retry) }
-            }
-            if (filtered.isEmpty() && !state.loadingMoments && state.momentsError == null) item {
-                EmptyState(
-                    if (state.moments.isEmpty()) "Start with something small." else "No matching moments",
-                    if (state.moments.isEmpty()) "Write right above. Your journal grows one moment at a time."
-                    else "Try a different word or category.",
-                    if (state.moments.isEmpty()) "Jump to editor" else null,
-                ) { scope.launch { list.animateScrollToItem(0) } }
-            }
-            filtered.groupBy { momentDay(it.eventTimestamp) }.forEach { (day, moments) ->
-                item(key = "day:$day") {
-                    Text(
-                        day,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.78f),
-                        modifier = Modifier.animateItem().padding(top = 8.dp),
+                if (searching) item {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth().focusProperties { canFocus = active },
+                        placeholder = { Text("Find a moment, person, or idea") },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Default.Close, "Clear search")
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = GlassFieldColors(),
                     )
                 }
-                items(moments, key = { it.id }) { moment ->
-                    MomentCard(moment, modifier = Modifier.animateItem()) { selected(moment) }
+                if (searching && categories.isNotEmpty()) item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(
+                                selected = category == null,
+                                onClick = { category = null },
+                                label = { Text("All moments") },
+                                colors = GlassChipColors(),
+                                border = glassChipBorder(category == null),
+                            )
+                        }
+                        items(categories) { value ->
+                            val selectedChip = category == value
+                            FilterChip(
+                                selected = selectedChip,
+                                onClick = { category = if (selectedChip) null else value },
+                                label = { Text(categoryLabel(value)) },
+                                colors = GlassChipColors(),
+                                border = glassChipBorder(selectedChip),
+                            )
+                        }
+                    }
+                }
+                if (state.loadingMoments && state.moments.isEmpty()) item {
+                    LoadingCard("Opening your journal", "Your saved moments will appear here.")
+                }
+                state.momentsError?.let { message ->
+                    item { RequestError("Couldn't load your journal", message, retry) }
+                }
+                if (filtered.isEmpty() && !state.loadingMoments && state.momentsError == null) item {
+                    EmptyState(
+                        if (state.moments.isEmpty()) "Start with something small." else "No matching moments",
+                        if (state.moments.isEmpty()) "Write right above. Your journal grows one moment at a time."
+                        else "Try a different word or category.",
+                        if (state.moments.isEmpty()) "Jump to editor" else null,
+                    ) { scope.launch { list.animateScrollToItem(0) } }
+                }
+                filtered.groupBy { momentDay(it.eventTimestamp) }.forEach { (day, moments) ->
+                    item(key = "day:$day") {
+                        Text(
+                            day,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = BlueIceMutedInk,
+                            modifier = Modifier.animateItem().padding(top = 8.dp),
+                        )
+                    }
+                    items(moments, key = { it.id }) { moment ->
+                        MomentCard(moment, modifier = Modifier.animateItem()) { selected(moment) }
+                    }
                 }
             }
         }
@@ -210,6 +211,9 @@ fun ReviewScreen(state: JournalUiState, load: (String, Boolean) -> Unit, selecte
     val list = rememberLazyListState()
     LaunchedEffect(state.reviewPeriod) { list.scrollToItem(0) }
     val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
+    val accent = surfaceAccentInk()
     Column(Modifier.fillMaxSize()) {
         LazyRow(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
@@ -236,8 +240,8 @@ fun ReviewScreen(state: JournalUiState, load: (String, Boolean) -> Unit, selecte
             if (state.loadingReview) item {
                 LinearProgressIndicator(
                     Modifier.fillMaxWidth(),
-                    color = Color.White,
-                    trackColor = Color.White.copy(alpha = 0.20f),
+                    color = accent,
+                    trackColor = surfaceTrackColor(),
                 )
             }
             state.reviewError?.let { message ->
@@ -248,13 +252,13 @@ fun ReviewScreen(state: JournalUiState, load: (String, Boolean) -> Unit, selecte
                     if (state.loadingReview) "Saved on this device. Checking for your latest moments…"
                     else "Showing moments saved on this device.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.82f),
+                    color = secondary,
                 )
             }
             if (state.loadingReflection) item {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                    Text("Preparing your reflection", style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = accent)
+                    Text("Preparing your reflection", style = MaterialTheme.typography.bodyMedium, color = primary)
                 }
             }
             val reflectionError = state.reflectionError ?: response?.message?.takeIf { reflection == null && response.selectedCount > 0 }
@@ -273,20 +277,20 @@ fun ReviewScreen(state: JournalUiState, load: (String, Boolean) -> Unit, selecte
                 item {
                     GlassCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(review.opening, style = MaterialTheme.typography.bodyLarge, color = Color.White)
-                            response.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.80f)) }
+                            Text(review.opening, style = MaterialTheme.typography.bodyLarge, color = primary)
+                            response.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = secondary) }
                         }
                     }
                 }
                 review.focus?.let { insight -> item { InsightCard(insight, response.entries, selected, featured = true) } }
                 listOf("Progress" to review.progress, "Experiences" to review.experiences, "Lessons" to review.lessons, "Patterns" to review.patterns).forEach { (title, insights) ->
                     if (insights.isNotEmpty()) item {
-                        Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        Text(title, style = MaterialTheme.typography.titleLarge, color = primary)
                     }
                     items(insights) { insight -> InsightCard(insight, response.entries, selected) }
                 }
                 review.nextStep?.let { insight ->
-                    item { Text("A next step", style = MaterialTheme.typography.titleLarge, color = Color.White) }
+                    item { Text("A next step", style = MaterialTheme.typography.titleLarge, color = primary) }
                     item { InsightCard(insight, response.entries, selected) }
                 }
                 if (review.question.isNotBlank()) item {
@@ -295,16 +299,16 @@ fun ReviewScreen(state: JournalUiState, load: (String, Boolean) -> Unit, selecte
                             Text(
                                 "SOMETHING TO SIT WITH",
                                 style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
-                                color = MaterialTheme.colorScheme.secondary,
+                                color = accent,
                             )
-                            Text(review.question, style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text(review.question, style = MaterialTheme.typography.titleLarge, color = primary)
                         }
                     }
                 }
                 if (!state.preview) item {
                     TextButton(
                         onClick = { load(state.reviewPeriod, true) },
-                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                        colors = ButtonDefaults.textButtonColors(contentColor = accent),
                     ) {
                         Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -313,20 +317,20 @@ fun ReviewScreen(state: JournalUiState, load: (String, Boolean) -> Unit, selecte
                 }
             }
             if (response?.intentions?.isNotEmpty() == true) {
-                item { Text("Things you're carrying forward", style = MaterialTheme.typography.titleLarge, color = Color.White) }
+                item { Text("Things you're carrying forward", style = MaterialTheme.typography.titleLarge, color = primary) }
                 items(response.intentions) { intention ->
                     GlassCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
                                 "${intention.kind.replaceFirstChar { it.uppercase() }} · ${intention.status.replaceFirstChar { it.uppercase() }}",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.secondary,
+                                color = accent,
                             )
-                            Text(intention.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                            if (intention.reflection.isNotBlank()) Text(intention.reflection, color = Color.White.copy(alpha = 0.88f))
-                            if (intention.gap.isNotBlank()) Text(intention.gap, color = Color.White.copy(alpha = 0.78f))
-                            if (intention.nextStep.isNotBlank()) Text(intention.nextStep, style = MaterialTheme.typography.bodyLarge, color = Color.White)
-                            intention.deadline?.let { Text("Target: $it", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.82f)) }
+                            Text(intention.title, style = MaterialTheme.typography.titleMedium, color = primary)
+                            if (intention.reflection.isNotBlank()) Text(intention.reflection, color = primary.copy(alpha = 0.88f))
+                            if (intention.gap.isNotBlank()) Text(intention.gap, color = secondary)
+                            if (intention.nextStep.isNotBlank()) Text(intention.nextStep, style = MaterialTheme.typography.bodyLarge, color = primary)
+                            intention.deadline?.let { Text("Target: $it", style = MaterialTheme.typography.labelMedium, color = secondary) }
                             SourceMoments(intention.sourceIds, response.entries, selected)
                         }
                     }
@@ -335,7 +339,7 @@ fun ReviewScreen(state: JournalUiState, load: (String, Boolean) -> Unit, selecte
             val savedMoments = response?.let { selectedReviewMoments(it.entries, state.reviewPeriod) }.orEmpty()
             if (savedMoments.isNotEmpty()) {
                 item {
-                    Text("Your saved moments", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    Text("Your saved moments", style = MaterialTheme.typography.titleLarge, color = primary)
                 }
                 items(savedMoments, key = { "source:${it.id}" }) { moment ->
                     MomentCard(moment) { selected(moment) }
@@ -348,16 +352,19 @@ fun ReviewScreen(state: JournalUiState, load: (String, Boolean) -> Unit, selecte
 @Composable
 private fun InsightCard(insight: app.august.nativejournal.data.Insight, entries: List<Moment>, selected: (Moment) -> Unit, featured: Boolean = false) {
     var expanded by rememberSaveable(insight.title) { mutableStateOf(false) }
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
+    val accent = surfaceAccentInk()
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        tintColor = if (featured) MaterialTheme.colorScheme.secondary else null,
+        tintColor = if (featured && LocalAugustBlueSurface.current) MaterialTheme.colorScheme.secondary else null,
     ) {
         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(insight.title, style = MaterialTheme.typography.titleLarge, color = Color.White)
-            Text(insight.takeaway, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.90f))
+            Text(insight.title, style = MaterialTheme.typography.titleLarge, color = primary)
+            Text(insight.takeaway, style = MaterialTheme.typography.bodyLarge, color = primary.copy(alpha = 0.90f))
             TextButton(
                 onClick = { expanded = !expanded },
-                colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                colors = ButtonDefaults.textButtonColors(contentColor = accent),
             ) { Text(if (expanded) "Hide details" else "Why this reflection?") }
             AnimatedVisibility(
                 visible = expanded,
@@ -365,7 +372,7 @@ private fun InsightCard(insight: app.august.nativejournal.data.Insight, entries:
                 exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text(insight.meaning, color = Color.White.copy(alpha = 0.84f))
+                    Text(insight.meaning, color = secondary)
                     SourceMoments(insight.sourceIds, entries, selected)
                 }
             }
@@ -375,6 +382,8 @@ private fun InsightCard(insight: app.august.nativejournal.data.Insight, entries:
 
 @Composable
 private fun SourceMoments(ids: List<String>, entries: List<Moment>, selected: (Moment) -> Unit) {
+    val primary = surfacePrimaryInk()
+    val accent = surfaceAccentInk()
     ids.mapNotNull { id -> entries.find { it.id == id } }.forEach { moment ->
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
@@ -382,8 +391,8 @@ private fun SourceMoments(ids: List<String>, entries: List<Moment>, selected: (M
             onClick = { selected(moment) },
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Open source moment", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                Text(moment.memory?.title?.ifBlank { null } ?: moment.content.take(100), style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                Text("Open source moment", style = MaterialTheme.typography.labelSmall, color = accent)
+                Text(moment.memory?.title?.ifBlank { null } ?: moment.content.take(100), style = MaterialTheme.typography.bodyMedium, color = primary)
             }
         }
     }
@@ -400,6 +409,9 @@ fun SettingsScreen(
     var confirmSignOut by remember { mutableStateOf(false) }
     val server = state.device.connection?.server.orEmpty()
     val syncing = state.loadingMoments || state.loadingTasks
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
+    val accent = surfaceAccentInk()
     Column(
         Modifier
             .fillMaxSize()
@@ -411,21 +423,21 @@ fun SettingsScreen(
         AppUpdateCard()
         GlassCard(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Default.Person, null, tint = Color.White)
+                Icon(Icons.Default.Person, null, tint = accent)
                 Text(
                     if (state.preview) "Exploring August" else state.device.session?.user?.email.orEmpty(),
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = primary,
                 )
                 Text(
                     if (state.preview) "You're viewing a sample journal. Connect your August server to start your own."
                     else "Your saved moments follow this account.",
-                    color = Color.White.copy(alpha = 0.82f),
+                    color = secondary,
                 )
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Appearance", style = MaterialTheme.typography.titleMedium, color = Color.White)
+            Text("Appearance", style = MaterialTheme.typography.titleMedium, color = primary)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (value, title) ->
                     val selectedChip = state.device.appearance == value
@@ -439,18 +451,18 @@ fun SettingsScreen(
                 }
             }
         }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+        HorizontalDivider(color = surfaceDividerColor())
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Connected journal", style = MaterialTheme.typography.titleMedium, color = Color.White)
+            Text("Connected journal", style = MaterialTheme.typography.titleMedium, color = primary)
             Text(
                 if (state.preview) "Sample data · no server requests" else server,
-                color = Color.White.copy(alpha = 0.82f),
+                color = secondary,
             )
             if (!state.preview && server.isNotBlank() && server != PUBLIC_JOURNAL) {
                 Text(
                     "Connected to a custom server instead of $PUBLIC_JOURNAL. Sign in to the same server on desktop to sync.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = secondary,
                 )
             }
             if (!state.preview) {
@@ -458,8 +470,8 @@ fun SettingsScreen(
                     onClick = sync,
                     enabled = !syncing,
                     shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.42f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    border = BorderStroke(1.dp, surfaceDividerColor()),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = primary),
                 ) {
                     Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -470,16 +482,16 @@ fun SettingsScreen(
         if (!state.preview) {
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("Server status", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    Text("Server status", style = MaterialTheme.typography.titleLarge, color = primary)
                     Text(
                         "Check the services behind your journal, reviews, and connections.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.82f),
+                        color = secondary,
                     )
                     if (state.loadingServices) LinearProgressIndicator(
                         Modifier.fillMaxWidth(),
-                        color = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.22f),
+                        color = accent,
+                        trackColor = surfaceTrackColor(),
                     )
                     state.serverStatus?.let { status ->
                         listOf("Journal" to status.journal, "Connections" to status.graph, "Reviews" to status.review).forEach { (label, check) ->
@@ -487,35 +499,35 @@ fun SettingsScreen(
                                 Text(
                                     "$label · ${if (check.ready) "Configured" else "Needs attention"}",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = if (check.ready) Color.White else MaterialTheme.colorScheme.secondary,
+                                    color = if (check.ready) primary else MaterialTheme.colorScheme.error,
                                 )
-                                Text(check.message, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.82f))
+                                Text(check.message, style = MaterialTheme.typography.bodySmall, color = secondary)
                             }
                         }
                     }
-                    state.servicesError?.let { Text(it, color = MaterialTheme.colorScheme.secondary) }
+                    state.servicesError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     OutlinedButton(
                         onClick = checkServices,
                         enabled = !state.loadingServices,
                         shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.42f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = BorderStroke(1.dp, surfaceDividerColor()),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = primary),
                     ) { Text("Check services") }
                 }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Your writing & privacy", style = MaterialTheme.typography.titleMedium, color = Color.White)
+            Text("Your writing & privacy", style = MaterialTheme.typography.titleMedium, color = primary)
             Text(
                 "Drafts, sessions, and cached moments are encrypted on this device. Saved writing is processed by your August server and its AI provider.",
-                color = Color.White.copy(alpha = 0.82f),
+                color = secondary,
             )
         }
         OutlinedButton(
             onClick = { if (state.preview) signOut() else confirmSignOut = true },
             shape = RoundedCornerShape(999.dp),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+            border = BorderStroke(1.dp, surfaceDividerColor()),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = primary),
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
             Icon(Icons.AutoMirrored.Filled.ExitToApp, null, Modifier.size(20.dp))
@@ -525,7 +537,7 @@ fun SettingsScreen(
         Text(
             "August for Android · ${BuildConfig.VERSION_NAME}\nBuilt with Kotlin & Jetpack Compose",
             style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.72f),
+            color = secondary,
         )
     }
     if (confirmSignOut) AlertDialog(

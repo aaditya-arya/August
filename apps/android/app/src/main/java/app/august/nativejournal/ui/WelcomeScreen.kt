@@ -123,7 +123,7 @@ fun WelcomeScreen(
             Text(if (state.busy) "Opening Google…" else "Continue with Google", fontWeight = FontWeight.SemiBold)
         }
         state.connectionError?.let {
-            Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodyMedium)
+            Text(it, color = Color(0xFFFFC2CD), style = MaterialTheme.typography.bodyMedium)
         }
         FilledTonalButton(
             onClick = preview,

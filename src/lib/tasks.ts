@@ -1,13 +1,13 @@
 import { canonicalCategory, isObligation, type LedgerItem } from './ledger';
 import { intentionState, localDay, type IntentionState } from './intention-state';
-import { taskMetadata, type TaskKind } from './task-state';
+import { taskMetadata, type TaskKind, type TaskSubtask } from './task-state';
 import { zonedDateTimeToUtc } from './time';
 import { memorySource } from './memory-source';
 
 export type JournalTask = {
   id: string; title: string; content: string; due_at: string | null; kind: TaskKind;
   completed: boolean; completed_at: string | null; updated_at: string;
-  created_at: string; tags: string[];
+  created_at: string; tags: string[]; subtasks: TaskSubtask[];
 };
 export class TaskConflictError extends Error {}
 
@@ -28,7 +28,8 @@ export function toTask(item: LedgerItem, timezone = 'UTC'): JournalTask | null {
   return { id: item.id, title, kind,
     content: item.content, due_at: deadline, completed: plan?.status === 'completed',
     completed_at: plan?.status === 'completed' ? plan.updated_at : null,
-    updated_at: plan?.updated_at || item.created_at, created_at: item.created_at, tags: item.tags || [] };
+    updated_at: plan?.updated_at || item.created_at, created_at: item.created_at, tags: item.tags || [],
+    subtasks: metadata?.subtasks ?? [] };
 }
 
 export function taskList(items: LedgerItem[], timezone = 'UTC'): JournalTask[] {
@@ -41,15 +42,17 @@ export function taskUpdate(item: LedgerItem, patch: Record<string, unknown>, tim
   if (!current) throw new Error('This entry is not an active task.');
   if (patch.expected_updated_at !== undefined && patch.expected_updated_at !== current.updated_at) throw new TaskConflictError('This task changed elsewhere. Refresh before saving your edits.');
   if (patch.completed !== undefined && typeof patch.completed !== 'boolean') throw new Error('Choose whether the task is complete.');
+  const subtasksInput = patch.subtasks === undefined ? (current.subtasks.length ? current.subtasks : undefined) : patch.subtasks;
   const metadata = taskMetadata({ version: 1, kind: current.kind, title: patch.title === undefined ? current.title : patch.title,
-    due_at: patch.due_at === undefined ? current.due_at : patch.due_at });
-  if (!metadata) throw new Error('Use a title of up to 140 characters and a valid deadline, or leave the deadline empty.');
+    due_at: patch.due_at === undefined ? current.due_at : patch.due_at, subtasks: subtasksInput });
+  if (!metadata) throw new Error('Use a title of up to 140 characters, valid subtasks, and a valid deadline (or leave the deadline empty).');
   const completed = patch.completed === undefined ? current.completed : patch.completed as boolean;
   const prior = intentionState(item);
+  const subtasksChanged = JSON.stringify(current.subtasks) !== JSON.stringify(metadata.subtasks ?? []);
   const state: IntentionState = { version: 1, status: completed ? 'completed' : 'active', title: metadata.title,
     next_step: prior?.next_step || '', target_date: metadata.due_at ? localDay(new Date(metadata.due_at), timezone) : null,
     target_amount: prior?.target_amount ?? null, saved_amount: prior?.saved_amount ?? null, currency: prior?.currency || (/Kolkata|Calcutta/.test(timezone) ? 'INR' : 'USD'),
-    updated_at: completed === current.completed && metadata.title === current.title && metadata.due_at === current.due_at ? current.updated_at : now.toISOString() };
+    updated_at: !subtasksChanged && completed === current.completed && metadata.title === current.title && metadata.due_at === current.due_at ? current.updated_at : now.toISOString() };
   const calendar = item.calendar_action || { is_actionable: false };
   return { ...calendar, task: metadata, review_state: state };
 }

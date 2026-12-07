@@ -107,6 +107,13 @@ data class GraphLink(val source: String, val target: String, val weight: Double,
 data class GraphResponse(val nodes: List<GraphNode> = emptyList(), val links: List<GraphLink> = emptyList())
 
 @Serializable
+data class TaskSubtask(
+    val id: String,
+    val title: String,
+    val completed: Boolean = false,
+)
+
+@Serializable
 data class JournalTask(
     val id: String, val title: String, val content: String,
     @SerialName("due_at") val dueAt: String? = null,
@@ -116,6 +123,7 @@ data class JournalTask(
     @SerialName("created_at") val createdAt: String,
     val tags: List<String> = emptyList(),
     val kind: String = "task",
+    val subtasks: List<TaskSubtask> = emptyList(),
 )
 @Serializable data class TasksResponse(val tasks: List<JournalTask>)
 @Serializable data class TaskMutation(val task: JournalTask)

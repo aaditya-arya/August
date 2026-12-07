@@ -29,12 +29,14 @@ internal fun AppUpdateCard(updater: AppUpdateViewModel = viewModel()) {
         updater.resumeDownload()
         onDispose { lifecycle.removeObserver(observer) }
     }
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("App updates", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text("App updates", style = MaterialTheme.typography.titleLarge, color = primary)
             Text(
                 state.release?.let { "August ${it.version}" } ?: "Installed · ${BuildConfig.VERSION_NAME}",
-                color = Color.White.copy(alpha = 0.88f),
+                color = primary.copy(alpha = 0.88f),
             )
             Text(
                 state.message ?: when (state.phase) {
@@ -49,20 +51,20 @@ internal fun AppUpdateCard(updater: AppUpdateViewModel = viewModel()) {
                     UpdatePhase.Error -> "Couldn't check for an update. Try again."
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.82f),
+                color = secondary,
             )
             if (state.phase == UpdatePhase.Downloading) {
                 LinearProgressIndicator(
                     progress = { state.progress },
-                    color = Color.White,
-                    trackColor = Color.White.copy(alpha = 0.22f),
+                    color = surfaceAccentInk(),
+                    trackColor = surfaceTrackColor(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             if (state.phase == UpdatePhase.Downloading) {
                 TextButton(
                     onClick = updater::cancelDownload,
-                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                    colors = ButtonDefaults.textButtonColors(contentColor = surfaceAccentInk()),
                 ) { Text("Cancel download") }
             }
             val busy = state.phase in listOf(UpdatePhase.Checking, UpdatePhase.Preparing, UpdatePhase.Downloading, UpdatePhase.Verifying)

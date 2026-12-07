@@ -24,12 +24,12 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -73,6 +73,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.august.nativejournal.JournalUiState
 import app.august.nativejournal.data.JournalTask
+import app.august.nativejournal.data.TaskSubtask
 import app.august.nativejournal.tasks.TaskRuntime
 import app.august.nativejournal.tasks.TaskWidget
 import kotlinx.coroutines.delay
@@ -97,6 +98,7 @@ fun TasksScreen(
     reminders: (Boolean) -> Unit,
     write: () -> Unit,
     active: Boolean = true,
+    toggleSubtask: (JournalTask, String) -> Unit = { _, _ -> },
 ) {
     var layout by rememberSaveable { mutableStateOf("deck") }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -126,10 +128,14 @@ fun TasksScreen(
             matchesStatus && matchesDay && (
                 query.isBlank() ||
                     task.title.contains(query.trim(), ignoreCase = true) ||
-                    task.content.contains(query.trim(), ignoreCase = true)
+                    task.content.contains(query.trim(), ignoreCase = true) ||
+                    task.subtasks.any { it.title.contains(query.trim(), ignoreCase = true) }
                 )
         }.sortedWith(compareBy({ it.completed }, { it.dueAt ?: "9999" }, { it.createdAt }))
     }
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
+    val accent = surfaceAccentInk()
     val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
 
     PullToRefreshBox(
@@ -141,37 +147,37 @@ fun TasksScreen(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("Your tasks", style = plannerTitle(), color = Color.White)
+                    Text("Your tasks", style = plannerTitle(), color = primary)
                     Text(
                         "${state.tasks.size - finished} open · $finished done",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.80f),
+                        color = secondary,
                     )
                 }
                 IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
                     Icon(
                         if (searching) Icons.Default.Close else Icons.Default.Search,
                         if (searching) "Hide task search" else "Search tasks",
-                        tint = Color.White,
+                        tint = primary,
                     )
                 }
                 IconButton(onClick = { layout = if (layout == "deck") "grid" else "deck" }) {
-                    if (layout == "deck") Box(Modifier.semantics { contentDescription = "Switch to grid view" }) { GridIcon() }
-                    else Icon(Icons.Default.PlayArrow, "Switch to card deck", tint = Color.White)
+                    if (layout == "deck") Box(Modifier.semantics { contentDescription = "Switch to grid view" }) { GridIcon(primary) }
+                    else Icon(Icons.Default.PlayArrow, "Switch to card deck", tint = primary)
                 }
                 IconButton(onClick = refresh, enabled = !state.loadingTasks && !state.preview) {
-                    Icon(Icons.Default.Refresh, "Refresh tasks", tint = Color.White)
+                    Icon(Icons.Default.Refresh, "Refresh tasks", tint = primary)
                 }
                 FilledIconButton(
                     onClick = add,
                     colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = Color.White,
-                        contentColor = GlassInkDark,
+                        containerColor = accent,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                     modifier = Modifier.size(44.dp).semantics { contentDescription = "Add task" },
                 ) {
@@ -212,8 +218,8 @@ fun TasksScreen(
 
             LinearProgressIndicator(
                 progress = { progress },
-                color = Color.White,
-                trackColor = Color.White.copy(alpha = 0.20f),
+                color = accent,
+                trackColor = surfaceTrackColor(),
                 modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)),
             )
 
@@ -222,7 +228,7 @@ fun TasksScreen(
             }
 
             if (state.loadingTasks && state.tasks.isEmpty()) {
-                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color.White, trackColor = Color.White.copy(alpha = 0.22f))
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = accent, trackColor = surfaceTrackColor())
             }
             state.tasksError?.let { message ->
                 RequestError("Couldn't sync tasks", message, refresh)
@@ -242,6 +248,7 @@ fun TasksScreen(
                         now = now,
                         complete = complete,
                         edit = { editing = it },
+                        toggleSubtask = toggleSubtask,
                     )
                 }
             } else {
@@ -251,7 +258,7 @@ fun TasksScreen(
                 if (dayFilter != null) {
                     TextButton(
                         onClick = { dayFilter = null },
-                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                        colors = ButtonDefaults.textButtonColors(contentColor = accent),
                     ) { Text("Clear date") }
                 }
                 if (visible.isEmpty() && !state.loadingTasks && state.tasksError == null) {
@@ -284,11 +291,19 @@ fun TasksScreen(
         }
     }
 
-    editing?.let { task ->
-        TaskEditor(task, close = { editing = null }, save = { title, due, _ ->
-            edit(task, title, due)
-            editing = null
-        })
+    // Keep live edits synced so subtask toggles reflect inside an open Details sheet too.
+    val latestEditing = editing?.let { current -> state.tasks.find { it.id == current.id } ?: current }
+    latestEditing?.let { task ->
+        TaskEditor(
+            task = task,
+            busy = task.id in state.updatingTasks,
+            close = { editing = null },
+            save = { title, due, _ ->
+                edit(task, title, due)
+                editing = null
+            },
+            toggleSubtask = { stepId -> toggleSubtask(task, stepId) },
+        )
     }
 }
 
@@ -298,6 +313,8 @@ private fun DeckEmptyStage(
     hasNoTasks: Boolean,
     onWrite: () -> Unit,
 ) {
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
     GlassCard(Modifier.fillMaxWidth().padding(vertical = 8.dp), shape = RoundedCornerShape(30.dp)) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 64.dp),
@@ -307,14 +324,14 @@ private fun DeckEmptyStage(
             Text(
                 if (allCaughtUp) "Boom!\nYou're up to date." else "Nothing here\nright now.",
                 style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Light),
-                color = Color.White,
+                color = primary,
                 textAlign = TextAlign.Center,
             )
             Text(
                 if (hasNoTasks) "Write naturally in your journal. August picks up tasks and reminders automatically."
                 else "Every task in this filter is handled.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.78f),
+                color = secondary,
                 textAlign = TextAlign.Center,
             )
             if (hasNoTasks) {
@@ -335,10 +352,12 @@ private fun SwipeTaskDeck(
     now: Long,
     complete: (JournalTask, Boolean) -> Unit,
     edit: (JournalTask) -> Unit,
+    toggleSubtask: (JournalTask, String) -> Unit,
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val primary = surfacePrimaryInk()
     var skippedIds by remember { mutableStateOf<List<String>>(emptyList()) }
 
     val ordered = remember(tasks, skippedIds) {
@@ -374,9 +393,9 @@ private fun SwipeTaskDeck(
         }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(
-            Modifier.fillMaxWidth().height(276.dp),
+            Modifier.fillMaxWidth().height(312.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
             for (depth in stack.lastIndex downTo 0) {
@@ -385,7 +404,7 @@ private fun SwipeTaskDeck(
                 val cardModifier = if (isTop) {
                     Modifier
                         .fillMaxWidth()
-                        .height(248.dp)
+                        .height(288.dp)
                         .graphicsLayer {
                             translationX = offsetX.value
                             rotationZ = (offsetX.value / 28f).coerceIn(-13f, 13f)
@@ -428,7 +447,7 @@ private fun SwipeTaskDeck(
                 } else {
                     Modifier
                         .fillMaxWidth()
-                        .height(248.dp)
+                        .height(288.dp)
                         .graphicsLayer {
                             val dragLift = (abs(offsetX.value) / thresholdPx).coerceIn(0f, 1f)
                             val effectiveDepth = (depth - dragLift).coerceAtLeast(0f)
@@ -436,22 +455,24 @@ private fun SwipeTaskDeck(
                             scaleX = scale
                             scaleY = scale
                             translationY = effectiveDepth * 13.dp.toPx()
-                            alpha = (1f - effectiveDepth * 0.22f).coerceIn(0.45f, 1f)
+                            alpha = (1f - effectiveDepth * 0.16f).coerceIn(0.6f, 1f)
                         }
                 }
 
                 DeckTaskCard(
                     task = cardTask,
+                    depth = depth,
                     now = now,
                     updating = isTop && isTopUpdating,
                     showContent = isTop,
                     modifier = cardModifier,
                     onEdit = { edit(cardTask) },
+                    onToggleSubtask = { stepId -> toggleSubtask(cardTask, stepId) },
                 )
             }
         }
 
-        // Video-inspired bottom action dock: Edit | Complete | Next
+        // Studio white reference bottom action dock: Edit | Complete | Next
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -462,7 +483,7 @@ private fun SwipeTaskDeck(
                 enabled = !isTopUpdating,
                 onClick = { edit(topTask) },
             ) {
-                Icon(Icons.Default.Edit, "Edit ${topTask.title}", Modifier.size(20.dp), tint = Color.White)
+                Icon(Icons.Default.Edit, "Edit ${topTask.title}", Modifier.size(20.dp), tint = primary)
             }
             DeckDockAction(
                 label = if (topTask.completed) "Reopen" else "Complete",
@@ -470,11 +491,11 @@ private fun SwipeTaskDeck(
                 onClick = ::triggerComplete,
             ) {
                 if (isTopUpdating) {
-                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = StudioBlueAccent)
                 } else if (topTask.completed) {
-                    Icon(Icons.Default.CheckCircle, "Reopen ${topTask.title}", Modifier.size(24.dp), tint = Color.White)
+                    Icon(Icons.Default.CheckCircle, "Reopen ${topTask.title}", Modifier.size(24.dp), tint = StudioBlueAccent)
                 } else {
-                    TaskCircle(topTask.title)
+                    TaskCircle(topTask.title, tint = primary)
                 }
             }
             DeckDockAction(
@@ -486,7 +507,7 @@ private fun SwipeTaskDeck(
                     Icons.AutoMirrored.Filled.ArrowForward,
                     "Next task",
                     Modifier.size(20.dp),
-                    tint = if (ordered.size > 1) Color.White else Color.White.copy(alpha = 0.40f),
+                    tint = if (ordered.size > 1) primary else primary.copy(alpha = 0.32f),
                 )
             }
         }
@@ -501,9 +522,12 @@ private fun DeckDockAction(
     icon: @Composable () -> Unit,
 ) {
     val dark = LocalAugustDark.current
+    val secondary = surfaceSecondaryInk()
+    val pillColor = if (dark) StudioCardDark else Color.White
+    val borderColor = if (dark) StudioBorderDark else StudioBorderLight
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .clip(RoundedCornerShape(18.dp))
             .clickable(
@@ -512,21 +536,23 @@ private fun DeckDockAction(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 2.dp),
     ) {
-        Box(
-            Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (dark) 0.14f else 0.22f)),
-            contentAlignment = Alignment.Center,
+        Surface(
+            modifier = Modifier.size(44.dp),
+            shape = CircleShape,
+            color = pillColor,
+            border = BorderStroke(1.dp, borderColor),
+            shadowElevation = if (dark) 0.dp else 4.dp,
         ) {
-            icon()
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                icon()
+            }
         }
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (enabled) Color.White else Color.White.copy(alpha = 0.45f),
+            color = if (enabled) secondary else secondary.copy(alpha = 0.42f),
         )
     }
 }
@@ -534,115 +560,152 @@ private fun DeckDockAction(
 @Composable
 private fun DeckTaskCard(
     task: JournalTask,
+    depth: Int,
     now: Long,
     updating: Boolean,
     showContent: Boolean,
     modifier: Modifier = Modifier,
     onEdit: () -> Unit,
+    onToggleSubtask: (String) -> Unit,
 ) {
     val dark = LocalAugustDark.current
-    val palette = MaterialTheme.colorScheme
     val reminder = task.kind == "reminder"
     val overdue = !reminder && !task.completed &&
         task.dueAt?.let { runCatching { Instant.parse(it).epochSecond < now }.getOrDefault(false) } == true
     val shape = RoundedCornerShape(28.dp)
-    val surfaceColors = when {
-        task.completed -> if (dark) listOf(Color(0xFF212642), Color(0xFF1A1E36)) else listOf(Color(0xFF7B82B2), Color(0xFF6E75A4))
-        overdue -> if (dark) listOf(Color(0xFF4A2338), Color(0xFF331928)) else listOf(Color(0xFF9F6E8B), Color(0xFF8B5D79))
-        reminder -> if (dark) listOf(Color(0xFF2A315A), Color(0xFF202546)) else listOf(Color(0xFF8F98CE), Color(0xFF7D87BE))
-        task.dueAt != null -> if (dark) listOf(Color(0xFF332948), Color(0xFF251E37)) else listOf(Color(0xFF9B8FB8), Color(0xFF897EA8))
-        else -> if (dark) listOf(Color(0xFF272D4F), Color(0xFF1E233E)) else listOf(Color(0xFF8C94C4), Color(0xFF7B84B6))
+    val cardColor = when {
+        dark -> when (depth) {
+            0 -> StudioCardDark
+            1 -> Color(0xFF171A27)
+            else -> Color(0xFF141722)
+        }
+        else -> when (depth) {
+            0 -> Color.White
+            1 -> Color(0xFFF8F9FC)
+            else -> Color(0xFFF1F3F8)
+        }
     }
-    val fillBrush = remember(surfaceColors) { androidx.compose.ui.graphics.Brush.verticalGradient(surfaceColors) }
-    val borderBrush = remember(dark) {
-        androidx.compose.ui.graphics.Brush.linearGradient(
-            listOf(Color.White.copy(alpha = if (dark) 0.30f else 0.54f), Color.White.copy(alpha = if (dark) 0.08f else 0.16f))
-        )
+    val borderColor = if (dark) StudioBorderDark else Color(0xFFE7E9F0)
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
+    val tagPillBg = if (dark) Color(0xFF262C3F) else Color(0xFFF1F3F7)
+    val tagPillInk = if (dark) StudioInkSecondaryDark else Color(0xFF4E5568)
+    val duePillBg = when {
+        overdue && dark -> Color(0xFF4D1D29)
+        overdue -> StudioErrorSoft
+        dark -> Color(0xFF1B2B4E)
+        else -> StudioBlueSoft
+    }
+    val duePillInk = when {
+        overdue && dark -> Color(0xFFFF98A6)
+        overdue -> StudioErrorInk
+        dark -> Color(0xFF8CBAFF)
+        else -> StudioBlueAccent
     }
     val due = task.dueAt?.let { momentDate(it, "MMM d · h:mm a") } ?: if (reminder) "No time set" else "No deadline"
 
     Surface(
         modifier = modifier,
         shape = shape,
-        color = Color.Transparent,
-        shadowElevation = if (showContent) 10.dp else 2.dp,
-        border = BorderStroke(1.dp, borderBrush),
+        color = cardColor,
+        shadowElevation = if (showContent && !dark) 12.dp else if (!dark) 3.dp else 0.dp,
+        border = BorderStroke(1.dp, borderColor),
     ) {
-        Box(Modifier.fillMaxSize().background(fillBrush, shape)) {
-            if (showContent) {
-                Column(
-                    Modifier.fillMaxSize().padding(20.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = Color.White.copy(alpha = 0.22f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.36f)),
-                        ) {
-                            Text(
-                                if (reminder) "#reminder" else "#task",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (overdue) palette.errorContainer else Color.White.copy(alpha = 0.16f),
-                        ) {
-                            Text(
-                                if (overdue) "Overdue · $due" else due,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                            )
-                        }
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            task.title,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontSize = 24.sp,
-                                lineHeight = 30.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = if (task.completed) Color.White.copy(alpha = 0.65f) else Color.White,
-                            textDecoration = if (task.completed) TextDecoration.LineThrough else TextDecoration.None,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (task.content != task.title) {
-                            Text(
-                                task.content,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.86f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+        if (showContent) {
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 15.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = tagPillBg,
                     ) {
                         Text(
-                            if (updating) "Saving…" else "Swipe right to complete · left for next",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
+                            if (reminder) "#reminder" else "#task",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tagPillInk,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = duePillBg,
+                    ) {
+                        Text(
+                            if (overdue) "Overdue · $due" else due,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = duePillInk,
+                        )
+                    }
+                }
+
+                Column(
+                    Modifier.weight(1f).padding(vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        task.title,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 20.sp,
+                            lineHeight = 25.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = if (task.completed) primary.copy(alpha = 0.45f) else primary,
+                        textDecoration = if (task.completed) TextDecoration.LineThrough else TextDecoration.None,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (task.subtasks.isNotEmpty()) {
+                        val doneSteps = task.subtasks.count { it.completed }
+                        Text(
+                            "Steps · $doneSteps/${task.subtasks.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = duePillInk,
+                        )
+                        Column(
+                            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            task.subtasks.forEach { step ->
+                                SubtaskRow(
+                                    subtask = step,
+                                    enabled = !updating,
+                                    onToggle = { onToggleSubtask(step.id) },
+                                )
+                            }
+                        }
+                    } else if (task.content != task.title) {
+                        Text(
+                            task.content,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = secondary,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        TextButton(
-                            onClick = onEdit,
-                            enabled = !updating,
-                            colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
-                        ) { Text("Details ↗") }
                     }
+                }
+
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 28.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (updating) "Saving…" else "Swipe right to complete · left for next",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = secondary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(
+                        onClick = onEdit,
+                        enabled = !updating,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        colors = ButtonDefaults.textButtonColors(contentColor = StudioBlueAccent),
+                    ) { Text("Details ↗", fontWeight = FontWeight.SemiBold) }
                 }
             }
         }
@@ -650,18 +713,71 @@ private fun DeckTaskCard(
 }
 
 @Composable
+private fun SubtaskRow(
+    subtask: TaskSubtask,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+) {
+    val dark = LocalAugustDark.current
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
+    val accent = MaterialTheme.colorScheme.primary
+    val haptics = LocalHapticFeedback.current
+    val checkBg = if (subtask.completed) accent else Color.Transparent
+    val checkBorder = if (subtask.completed) accent else if (dark) Color(0xFF5C647A) else Color(0xFFC4C9D6)
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggle()
+            }
+            .semantics {
+                contentDescription = "${if (subtask.completed) "Reopen" else "Complete"} step ${subtask.title}"
+            }
+            .padding(vertical = 3.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Box(
+            Modifier
+                .size(19.dp)
+                .clip(CircleShape)
+                .background(checkBg, CircleShape)
+                .border(1.5.dp, checkBorder, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (subtask.completed) {
+                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimary)
+            }
+        }
+        Text(
+            text = subtask.title,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 16.5.sp),
+            color = if (subtask.completed) secondary else primary,
+            textDecoration = if (subtask.completed) TextDecoration.LineThrough else TextDecoration.None,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun PlannerWeek(today: LocalDate, selected: Long?, choose: (Long) -> Unit) {
     val days = remember(today) { (-1L..5L).map(today::plusDays) }
     val dark = LocalAugustDark.current
+    val primary = surfacePrimaryInk()
     LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         items(days, key = { it.toEpochDay() }) { date ->
             val active = date.toEpochDay() == selected
             Surface(
                 onClick = { choose(date.toEpochDay()) },
                 shape = RoundedCornerShape(17.dp),
-                color = if (active) Color.White else Color.White.copy(alpha = if (dark) 0.10f else 0.16f),
-                contentColor = if (active) GlassInkDark else Color.White,
-                border = BorderStroke(1.dp, if (active) Color.White else Color.White.copy(alpha = 0.28f)),
+                color = if (active) MaterialTheme.colorScheme.primary else if (dark) StudioCardDark else Color.White,
+                contentColor = if (active) MaterialTheme.colorScheme.onPrimary else primary,
+                border = BorderStroke(1.dp, if (active) Color.Transparent else surfaceDividerColor()),
                 modifier = Modifier.widthIn(min = 46.dp).semantics {
                     contentDescription = date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
                 },
@@ -692,40 +808,45 @@ private fun PlannerCard(
     complete: (JournalTask, Boolean) -> Unit,
     edit: () -> Unit,
 ) {
-    val palette = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val reminder = task.kind == "reminder"
     val overdue = !reminder && !task.completed &&
         task.dueAt?.let { runCatching { Instant.parse(it).epochSecond < now }.getOrDefault(false) } == true
-    val tint = when {
-        task.completed -> Color(0xFF282E4E)
-        overdue -> Color(0xFF8C3955)
-        reminder -> palette.tertiary
-        task.dueAt != null -> palette.secondary
-        else -> null
-    }
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
+    val accent = MaterialTheme.colorScheme.primary
     GlassCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
-        tintColor = tint,
+        tintColor = if (overdue) MaterialTheme.colorScheme.errorContainer else null,
     ) {
         Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 if (reminder) "Reminder" else "Task",
                 style = MaterialTheme.typography.labelLarge,
-                color = Color.White.copy(alpha = 0.78f),
+                color = accent,
             )
             Text(
                 task.title,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
-                color = if (task.completed) Color.White.copy(alpha = 0.65f) else Color.White,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (task.completed) primary.copy(alpha = 0.55f) else primary,
                 textDecoration = if (task.completed) TextDecoration.LineThrough else TextDecoration.None,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
             )
+            if (task.subtasks.isNotEmpty()) {
+                val doneSteps = task.subtasks.count { it.completed }
+                Text(
+                    "$doneSteps/${task.subtasks.size} steps done",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                )
+            }
             val due = task.dueAt?.let { momentDate(it, "MMM d · h:mm a") } ?: if (reminder) "No time set" else "No deadline"
             Text(
                 if (overdue) "Overdue · $due" else due,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (overdue) palette.secondary else Color.White.copy(alpha = 0.78f),
+                color = if (overdue) MaterialTheme.colorScheme.error else secondary,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalIconButton(
@@ -735,18 +856,18 @@ private fun PlannerCard(
                     },
                     enabled = !updating,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = Color.White.copy(alpha = 0.22f),
-                        contentColor = Color.White,
+                        containerColor = if (task.completed) accent else MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = if (task.completed) MaterialTheme.colorScheme.onPrimary else accent,
                     ),
                 ) {
                     AnimatedContent(targetState = task.completed, label = "Task check") { done ->
-                        if (updating) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
-                        else if (done) Icon(Icons.Default.CheckCircle, "Reopen ${task.title}", tint = Color.White)
-                        else TaskCircle(task.title)
+                        if (updating) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = accent)
+                        else if (done) Icon(Icons.Default.CheckCircle, "Reopen ${task.title}", tint = MaterialTheme.colorScheme.onPrimary)
+                        else TaskCircle(task.title, tint = accent)
                     }
                 }
                 IconButton(onClick = edit, enabled = !updating) {
-                    Icon(Icons.Default.Edit, "Edit ${task.title}", Modifier.size(18.dp), tint = Color.White.copy(alpha = 0.82f))
+                    Icon(Icons.Default.Edit, "Edit ${task.title}", Modifier.size(18.dp), tint = secondary)
                 }
             }
         }
@@ -754,18 +875,18 @@ private fun PlannerCard(
 }
 
 @Composable
-private fun TaskCircle(title: String) {
+private fun TaskCircle(title: String, tint: Color = StudioInkPrimary) {
     Canvas(Modifier.size(26.dp).semantics { contentDescription = "Complete $title" }) {
-        drawCircle(Color.White, radius = size.minDimension / 2 - 2.dp.toPx(), style = Stroke(2.dp.toPx()))
+        drawCircle(tint, radius = size.minDimension / 2 - 2.dp.toPx(), style = Stroke(2.dp.toPx()))
     }
 }
 
 @Composable
-private fun GridIcon() {
+private fun GridIcon(tint: Color = StudioInkPrimary) {
     Canvas(Modifier.size(20.dp)) {
         for (x in 0..1) for (y in 0..1) {
             drawRoundRect(
-                Color.White,
+                tint,
                 Offset(x * size.width * .56f, y * size.height * .56f),
                 Size(size.width * .4f, size.height * .4f),
                 CornerRadius(3.dp.toPx()),
@@ -788,26 +909,29 @@ private fun TaskTools(state: JournalUiState, reminders: (Boolean) -> Unit) {
         allowed = TaskRuntime.canNotify(context)
         if (granted && allowed) { reminders(true); TaskRuntime.update(context, state.device.copy(taskRemindersEnabled = true)) }
     }
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
+    val accent = surfaceAccentInk()
     GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextButton(
                 onClick = { expanded = !expanded },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                colors = ButtonDefaults.textButtonColors(contentColor = primary),
             ) {
-                Icon(Icons.Default.Notifications, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                Icon(Icons.Default.Notifications, null, Modifier.size(18.dp), tint = accent); Spacer(Modifier.width(8.dp))
                 Text("Reminders & widget", Modifier.weight(1f))
-                Text(if (expanded) "Hide" else if (allowed && state.device.taskRemindersEnabled) "On" else "Set up", style = MaterialTheme.typography.labelMedium)
+                Text(if (expanded) "Hide" else if (allowed && state.device.taskRemindersEnabled) "On" else "Set up", style = MaterialTheme.typography.labelMedium, color = accent)
             }
             if (expanded) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text("Deadline reminders", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                        Text("Deadline reminders", style = MaterialTheme.typography.titleSmall, color = primary)
                         Text(
                             if (allowed) "Reminders at their set time. Task alerts one day and one hour before deadlines."
                             else "Enable notifications for tasks and reminders.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.80f),
+                            color = secondary,
                         )
                     }
                     if (allowed) Switch(checked = state.device.taskRemindersEnabled, onCheckedChange = reminders)
@@ -816,7 +940,7 @@ private fun TaskTools(state: JournalUiState, reminders: (Boolean) -> Unit) {
                             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                             else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
                         },
-                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                        colors = ButtonDefaults.textButtonColors(contentColor = accent),
                     ) { Text("Enable") }
                 }
                 TextButton(
@@ -825,7 +949,7 @@ private fun TaskTools(state: JournalUiState, reminders: (Boolean) -> Unit) {
                         if (manager.isRequestPinAppWidgetSupported) manager.requestPinAppWidget(ComponentName(context, TaskWidget::class.java), null, null)
                         else Toast.makeText(context, "Long press your home screen, choose Widgets, then August Tasks.", Toast.LENGTH_LONG).show()
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                    colors = ButtonDefaults.textButtonColors(contentColor = accent),
                 ) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Add home-screen widget") }
             }
         }
@@ -839,15 +963,16 @@ internal fun TaskEditor(
     busy: Boolean = false,
     saveError: String? = null,
     close: () -> Unit,
+    toggleSubtask: ((String) -> Unit)? = null,
     save: (String, String?, String) -> Unit,
 ) {
     ModalBottomSheet(
         onDismissRequest = close,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = Color.White,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        TaskForm(task, busy, saveError, close = close, save = save)
+        TaskForm(task, busy, saveError, close = close, toggleSubtask = toggleSubtask, save = save)
     }
 }
 
@@ -859,6 +984,7 @@ internal fun TaskForm(
     saveError: String? = null,
     autoFocus: Boolean = false,
     close: () -> Unit,
+    toggleSubtask: ((String) -> Unit)? = null,
     save: (String, String?, String) -> Unit,
 ) {
     val retryKey = rememberSaveable(task?.id) { UUID.randomUUID().toString() }
@@ -872,14 +998,16 @@ internal fun TaskForm(
     var showTime by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
+    val primary = surfacePrimaryInk()
+    val secondary = surfaceSecondaryInk()
     LaunchedEffect(autoFocus) { if (autoFocus) focus.requestFocus() }
     Column(
         Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (task == null) "New task" else "Edit task", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall, color = Color.White)
-            IconButton(onClick = close, enabled = !busy) { Icon(Icons.Default.Close, "Close task form", tint = Color.White) }
+            Text(if (task == null) "New task" else "Edit task", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall, color = primary)
+            IconButton(onClick = close, enabled = !busy) { Icon(Icons.Default.Close, "Close task form", tint = primary) }
         }
         OutlinedTextField(
             title,
@@ -892,26 +1020,41 @@ internal fun TaskForm(
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
+        if (task != null && task.content.isNotBlank() && task.content != task.title) {
+            Text(task.content, style = MaterialTheme.typography.bodySmall, color = secondary)
+        }
+        if (task != null && task.subtasks.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Subtasks", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                task.subtasks.forEach { step ->
+                    SubtaskRow(
+                        subtask = step,
+                        enabled = !busy && toggleSubtask != null,
+                        onToggle = { toggleSubtask?.invoke(step.id) },
+                    )
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(
                 onClick = { showDate = true },
                 enabled = !busy,
                 shape = RoundedCornerShape(999.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.42f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                border = BorderStroke(1.dp, surfaceDividerColor()),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = primary),
             ) { Text(day?.toString() ?: "Add deadline") }
             if (day != null) {
                 OutlinedButton(
                     onClick = { showTime = true },
                     enabled = !busy,
                     shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.42f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    border = BorderStroke(1.dp, surfaceDividerColor()),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = primary),
                 ) { Text(time.toString()) }
-                IconButton(onClick = { dateValue = null }, enabled = !busy) { Icon(Icons.Default.Close, "Remove deadline", tint = Color.White) }
+                IconButton(onClick = { dateValue = null }, enabled = !busy) { Icon(Icons.Default.Close, "Remove deadline", tint = primary) }
             }
         }
-        (error ?: saveError)?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodyMedium) }
+        (error ?: saveError)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         Button(
             enabled = !busy && title.isNotBlank(),
             colors = glassPillButtonColors(),
