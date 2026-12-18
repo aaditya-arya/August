@@ -26,7 +26,7 @@ export function WritingComposer() {
   const [scrollTop, setScrollTop] = useState(0);
   const [preferences, setPreferences] = useState(defaults);
   const cloudDraft = useJournalDraft();
-  const { view, dirty, setEditorActive } = cloudDraft;
+  const { view, dirty } = cloudDraft;
   const section = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const focusButton = useRef<HTMLButtonElement>(null);
@@ -38,19 +38,6 @@ export function WritingComposer() {
   const wordCount = view.content.trim() ? view.content.trim().split(/\s+/u).length : 0;
 
   useEffect(() => { queueMicrotask(() => setPreferences(readPreferences())); }, []);
-  useEffect(() => {
-    const blur = () => setEditorActive(false);
-    const restore = () => setEditorActive(Boolean(section.current?.contains(document.activeElement)));
-    window.addEventListener("blur", blur);
-    window.addEventListener("focus", restore);
-    document.addEventListener("focusin", restore);
-    return () => {
-      window.removeEventListener("blur", blur);
-      window.removeEventListener("focus", restore);
-      document.removeEventListener("focusin", restore);
-      setEditorActive(false);
-    };
-  }, [setEditorActive]);
 
   useEffect(() => {
     if (!focus || !section.current) return;
@@ -133,9 +120,6 @@ export function WritingComposer() {
     aria-label={focus ? "Focus editor" : "Journal editor"}
     role={focus ? "dialog" : undefined}
     aria-modal={focus ? true : undefined}
-    onBlurCapture={event => {
-      if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setEditorActive(false);
-    }}
   >
     <div className={styles.paper}>
       <div className={styles.toolbar}>
@@ -208,8 +192,8 @@ export function WritingComposer() {
       <footer className={styles.footer}>
         <p id={`${id}-hint`}>
           {receipt ? <span className={styles.receipt} key={receipt.noteId}>{receipt.moments} {receipt.moments === 1 ? "moment" : "moments"} saved{actions ? ` · ${actions}` : ""}</span>
-            : view.content.length >= MAX_DRAFT_LENGTH ? "This entry reached its character limit. Step away to let August organize it."
-            : "Autosaves to cloud. Organizes when you step away, or click Organize now."}
+            : view.content.length >= MAX_DRAFT_LENGTH ? "This entry reached its character limit. Choose Organize now to file it."
+            : "Autosaves as you write. Switching browser tabs keeps this entry open. Choose Organize now when finished."}
         </p>
         {filed ? <button className={styles.newEntry} type="button" onClick={() => {
           creatingEntry.current = true;

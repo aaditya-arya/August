@@ -17,7 +17,6 @@ type View = {
 const initial: View = { ready: false, content: "", cloud: null, busy: null, problem: null, conflict: false, offline: false, earlier: "" };
 const legacyDraftKey = "august-writing-draft";
 const saveDelay = 450;
-const organizeDelay = 2_500;
 const draftFlushers = new Map<string, () => Promise<boolean>>();
 
 export async function flushCloudDraft(account: string) {
@@ -38,7 +37,7 @@ function legacyValue(key: string) {
   try { return localStorage.getItem(key) || ""; } catch { return ""; }
 }
 
-export function useCloudDraft(account: string, editorActive: boolean, onFiled: () => void, immediateOrganize = false) {
+export function useCloudDraft(account: string, onFiled: () => void) {
   const [view, setView] = useState(initial);
   const live = useRef(initial);
   const mounted = useRef(false);
@@ -170,14 +169,10 @@ export function useCloudDraft(account: string, editorActive: boolean, onFiled: (
   const dirty = view.content !== (view.cloud?.content ?? "");
   useEffect(() => {
     if (view.ready && dirty && !view.busy && !view.conflict && !view.problem && !view.offline) {
-      if (immediateOrganize) {
-        void write();
-        return;
-      }
       const timer = window.setTimeout(() => void write(), saveDelay);
       return () => window.clearTimeout(timer);
     }
-  }, [dirty, immediateOrganize, view, write]);
+  }, [dirty, view, write]);
 
   useEffect(() => {
     if (view.offline || !view.cloud || view.busy || view.conflict || view.problem) return;
@@ -188,15 +183,9 @@ export function useCloudDraft(account: string, editorActive: boolean, onFiled: (
       }, 2_500);
       return () => window.clearTimeout(timer);
     }
-    if (!dirty && !editorActive && view.cloud.status === "editing" && view.cloud.content.trim()) {
-      if (immediateOrganize) {
-        void organize();
-        return;
-      }
-      const timer = window.setTimeout(() => void organize(), organizeDelay);
-      return () => window.clearTimeout(timer);
-    }
-  }, [dirty, editorActive, immediateOrganize, load, organize, view]);
+    // Editing drafts stay editable across browser tabs and app navigation.
+    // Only explicit Organize now starts filing; interrupted filing can resume above.
+  }, [load, organize, view]);
 
   const organizeNow = useCallback(async () => {
     if (live.current.offline || live.current.conflict || !live.current.ready) return;

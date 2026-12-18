@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Check, CheckCircle2, Circle, Clock3, LayoutGrid, List, Loader2, Pencil, Plus, RotateCcw, X } from 'lucide-react';
+import { CalendarPlus, Check, CheckCircle2, Circle, Clock3, LayoutGrid, List, Loader2, Pencil, Plus, RotateCcw, X } from 'lucide-react';
+import { generateGoogleCalendarUrl } from '@/lib/calendar';
 import { useJournalDraft } from '@/components/CloudDraftProvider';
 import { flyPassage } from '@/lib/journal-motion';
 import { refreshTasks, updateTask, useTasks } from '@/lib/use-tasks';
@@ -17,8 +18,8 @@ function deadline(task: JournalTask) {
 export default function TasksPage() {
   const { tasks, loading, error, updating } = useTasks();
   const { view: draftView } = useJournalDraft();
-  const organizingDraft = draftView.busy === 'organize' || draftView.cloud?.status === 'organizing' ||
-    (draftView.cloud?.status === 'editing' && Boolean(draftView.content.trim()) && !draftView.problem && !draftView.conflict);
+  const organizingDraft = draftView.busy === 'organize' || draftView.cloud?.status === 'organizing';
+  const unfinishedDraft = !organizingDraft && draftView.cloud?.status === 'editing' && Boolean(draftView.content.trim());
   const now = useReviewClock();
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [filter, setFilter] = useState<'open' | 'completed' | 'all'>('open');
@@ -50,6 +51,7 @@ export default function TasksPage() {
     </div>
     {error && <div role="alert" className="mb-6 rounded-2xl border border-rose-500/30 bg-rose-500/5 p-4 text-sm text-rose-700 dark:text-rose-300">{error}<button onClick={() => void refreshTasks()} className="ml-3 underline">Try again</button></div>}
     {organizingDraft && <p role="status" className="mb-6 flex items-center gap-3 rounded-2xl border border-accent/25 bg-accent/5 px-5 py-4 text-sm text-foreground"><Loader2 size={16} className="shrink-0 animate-spin text-accent" /><span>Organizing your latest journal entry into tasks…</span></p>}
+    {unfinishedDraft && <p className="mb-6 rounded-2xl border border-border px-5 py-4 text-sm text-muted">Your journal draft is still open. <Link href="/" className="text-accent underline">Continue writing or organize it</Link> to add its tasks here.</p>}
     {loading && <p role="status" className="flex items-center gap-3 py-12 text-muted"><Loader2 size={20} className="animate-spin" /> Opening your tasks…</p>}
     {!loading && !organizingDraft && !visible.length && <div className="rounded-3xl border border-dashed border-border px-7 py-16 text-center"><CheckCircle2 className="mx-auto mb-5 text-accent" size={36} /><h2 className="font-serif text-2xl">{filter === 'completed' ? 'Your wins will live here.' : tasks.length ? 'A clear little space.' : 'Start with something you want to make.'}</h2><p className="mx-auto mt-4 max-w-md text-sm leading-7 text-muted">{tasks.length ? 'Try another filter to see the rest of your tasks.' : 'Write “I want to build a portfolio website” in your journal. Add a deadline if you have one; August keeps the task either way.'}</p></div>}
     <div className={view === 'grid' ? 'grid grid-cols-1 gap-4 min-[360px]:grid-cols-2 xl:grid-cols-3' : 'grid grid-cols-1 gap-3'}>{visible.map(task => <article key={task.id} className={`group rounded-3xl border bg-surface p-4 sm:p-5 transition-all ${task.completed ? 'border-border opacity-70' : 'border-border hover:border-accent/40 hover:shadow-sm'}`}>
@@ -71,9 +73,10 @@ export default function TasksPage() {
         </li>)}
       </ul>}
       <div className={`flex items-center gap-2 text-xs ${!task.completed && task.due_at && Date.parse(task.due_at) < now ? 'text-rose-600 dark:text-rose-300' : 'text-muted'}`}><Clock3 size={14} />{deadline(task)}{!task.completed && task.due_at && Date.parse(task.due_at) < now ? ' · Overdue' : ''}</div>
+      {!task.completed && task.due_at && <a href={generateGoogleCalendarUrl({ is_actionable: true, title: task.title, start_time: task.due_at }, task.content)} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-2 text-xs font-medium text-accent"><CalendarPlus size={15} />Add to Google Calendar</a>}
       {task.tags.length > 0 && <p className="mt-4 truncate text-xs text-accent/80">{task.tags.slice(0, 3).map(tag => `#${tag}`).join('  ')}</p>}
     </article>)}</div>
-    <p className="mt-8 text-xs leading-6 text-muted">Tasks come from your saved journal. Android can remind you one day and one hour before a deadline, with notification permission enabled.</p>
+    <p className="mt-8 text-xs leading-6 text-muted">Phone alerts and Google Calendar are separate. For a dated task, choose Add to Google Calendar, select a notification, and save the event. Android deadline alerts also need notification permission.</p>
     {notice && <div role="status" className="fixed bottom-6 left-1/2 z-40 flex w-max max-w-[90vw] -translate-x-1/2 items-center gap-4 rounded-2xl border border-border bg-surface px-5 py-4 shadow-lg"><CheckCircle2 className="shrink-0 text-accent" size={20} /><p className="truncate text-sm">One more thing, done.</p><button onClick={() => { void updateTask(notice.id, { completed: false }).then(() => setNotice(null)).catch(() => {}); }} className="text-sm font-semibold text-accent">Undo</button><button aria-label="Dismiss" onClick={() => setNotice(null)}><X size={16} /></button></div>}
     {editing && <TaskEditor task={editing} close={() => setEditing(null)} />}
   </div>;

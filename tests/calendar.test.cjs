@@ -56,6 +56,9 @@ test('cookie token storage and deterministic Calendar IDs work without filesyste
   const retry = await calendar.autoCreateGoogleCalendarEvent(action, 'note', 'item-123');
   assert.equal(first.success, true); assert.equal(first.eventId, retry.eventId);
   assert.match(payloads[0].id, /^[a-f0-9]{64}$/); assert.equal(payloads[0].id, payloads[1].id);
+  await calendar.autoCreateGoogleCalendarEvent({ ...action, kind: 'reminder' }, 'Call at the requested time', 'reminder-123');
+  assert.deepEqual(payloads.at(-1).reminders, { useDefault: false, overrides: [{ method: 'popup', minutes: 0 }] });
+  assert.deepEqual(payloads[0].reminders.overrides.map(reminder => reminder.minutes), [10, 30]);
   await calendar.clearStoredTokens();
   assert.equal(await calendar.isCalendarConnected(), false);
   });

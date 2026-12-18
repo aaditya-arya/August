@@ -99,7 +99,9 @@ export async function autoCreateGoogleCalendarEvent(action: CalendarAction, note
     const id = itemId ? createHash("sha256").update(`august:${itemId}`).digest("hex") : undefined;
     const endpoint = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
     const headers = { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" };
-    const response = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify({ id, summary: action.title, description: noteContent || "Created from August", start: { dateTime: action.start_time }, end: { dateTime: action.end_time || new Date(Date.parse(action.start_time) + 1800000).toISOString() }, reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 10 }, { method: "popup", minutes: 30 }] } }), signal: AbortSignal.timeout(15000) });
+    const overrides = action.kind === "reminder" ? [{ method: "popup", minutes: 0 }]
+      : [{ method: "popup", minutes: 10 }, { method: "popup", minutes: 30 }];
+    const response = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify({ id, summary: action.title, description: noteContent || "Created from August", start: { dateTime: action.start_time }, end: { dateTime: action.end_time || new Date(Date.parse(action.start_time) + 1800000).toISOString() }, reminders: { useDefault: false, overrides } }), signal: AbortSignal.timeout(15000) });
     // Deterministic IDs make a retry safe if creation succeeded but saving its status failed.
     const result = response.status === 409 && id ? await fetch(`${endpoint}/${id}`, { headers, signal: AbortSignal.timeout(10000) }) : response;
     const data: { id?: string; htmlLink?: string; error?: { message?: string } } = await result.json();
