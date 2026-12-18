@@ -180,6 +180,7 @@ class TasksIntegrationTest {
         runBlocking { repository.tasks() }
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Tasks", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Tasks", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Focus").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Call Infinix Support — Hinge Repair & Cleaning").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Steps · 0/3").assertIsDisplayed()
         screenshot("tasks-subtasks.png")
@@ -218,7 +219,7 @@ class TasksIntegrationTest {
         compose.onNodeWithText("Tasks", useUnmergedTree = true).performClick()
         compose.onNodeWithContentDescription("Edit Build the test website").performClick()
         compose.onNodeWithContentDescription("Remove deadline").performClick()
-        compose.onNodeWithText("Save task").performClick()
+        compose.onNodeWithText("Save task").performScrollTo().performClick()
         compose.waitUntil(10_000) { saved[id]?.dueAt == null && repository.state.value.cachedTasks.values.flatten().any { it.id == id && it.dueAt == null } }
         assertFalse(saved[id]!!.completed)
     }

@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -26,7 +28,14 @@ class PreviewSmokeTest {
 
     @Test fun previewNavigatesAndLetsSomeoneTryWritingWithoutSendingData() {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Explore a sample journal").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Explore a sample journal").performScrollTo().performClick()
+        // Activate the accessible button after scrolling. A touch at its old
+        // bounds can miss while Android 8 resizes the welcome screen/keyboard.
+        compose.onNodeWithText("Explore a sample journal").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.waitUntil(5_000) {
+            val labels = compose.onAllNodesWithText("Sample journal")
+            labels.fetchSemanticsNodes().indices.any { labels[it].isDisplayed() }
+        }
         compose.onNodeWithText("Sample journal").assertIsDisplayed()
         compose.onNodeWithContentDescription("Write your moment").assertIsDisplayed()
         compose.onRoot().performTouchInput { swipeLeft() }

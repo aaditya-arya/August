@@ -74,7 +74,7 @@ fun MomentsScreen(
         if (state.savedNote != null) list.scrollToItem(1)
     }
     val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 28.dp
-    CompositionLocalProvider(LocalAugustBlueSurface provides true) {
+    CompositionLocalProvider(LocalAugustBlueSurface provides false) {
         PullToRefreshBox(
             isRefreshing = state.loadingMoments && state.moments.isNotEmpty() && !state.preview,
             onRefresh = { if (!state.preview) retry() },
@@ -95,17 +95,17 @@ fun MomentsScreen(
                             Text(
                                 "${waiting.size} ${if (waiting.size == 1) "entry" else "entries"} saved on this device",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
+                                color = surfacePrimaryInk(),
                             )
                             Text(
                                 state.autosaveError ?: "Syncs to Tasks and Review automatically when connected.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.84f),
+                                color = surfaceSecondaryInk(),
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(
                                     onClick = { expanded = !expanded },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                                    colors = ButtonDefaults.textButtonColors(contentColor = surfacePrimaryInk()),
                                 ) { Text(if (expanded) "Hide writing" else "View saved writing") }
                                 FilledTonalButton(
                                     onClick = retryWriting,
@@ -113,7 +113,7 @@ fun MomentsScreen(
                                     colors = glassTonalButtonColors(),
                                 ) { Text("Retry sync") }
                             }
-                            if (expanded) waiting.forEach { note -> Text(note.content, color = Color.White.copy(alpha = 0.90f)) }
+                            if (expanded) waiting.forEach { note -> Text(note.content, color = surfacePrimaryInk()) }
                         }
                     }
                 }
@@ -122,12 +122,12 @@ fun MomentsScreen(
                 }
                 item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Recent moments", Modifier.weight(1f), style = plannerTitle(), color = Color.White)
+                        Text("Recent moments", Modifier.weight(1f), style = plannerTitle(), color = surfacePrimaryInk())
                         IconButton(onClick = { searching = !searching; if (!searching) { query = ""; category = null } }) {
                             Icon(
                                 if (searching) Icons.Default.Close else Icons.Default.Search,
                                 if (searching) "Hide search" else "Search moments",
-                                tint = Color.White,
+                                tint = surfacePrimaryInk(),
                             )
                         }
                     }
@@ -191,7 +191,7 @@ fun MomentsScreen(
                         Text(
                             day,
                             style = MaterialTheme.typography.labelLarge,
-                            color = BlueIceMutedInk,
+                            color = surfaceSecondaryInk(),
                             modifier = Modifier.animateItem().padding(top = 8.dp),
                         )
                     }

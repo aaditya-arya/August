@@ -1,5 +1,7 @@
 package app.august.nativejournal.ui
 
+import app.august.nativejournal.data.parseJournalInstant
+
 import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -100,7 +102,7 @@ fun TasksScreen(
     active: Boolean = true,
     toggleSubtask: (JournalTask, String) -> Unit = { _, _ -> },
 ) {
-    var layout by rememberSaveable { mutableStateOf("deck") }
+    var layout by rememberSaveable { mutableStateOf("grid") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("open") }
@@ -123,7 +125,7 @@ fun TasksScreen(
                 else -> !task.completed
             }
             val matchesDay = dayFilter == null || task.dueAt?.let {
-                runCatching { Instant.parse(it).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay() }.getOrNull()
+                runCatching { parseJournalInstant(it).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay() }.getOrNull()
             } == dayFilter
             matchesStatus && matchesDay && (
                 query.isBlank() ||
@@ -166,10 +168,6 @@ fun TasksScreen(
                         tint = primary,
                     )
                 }
-                IconButton(onClick = { layout = if (layout == "deck") "grid" else "deck" }) {
-                    if (layout == "deck") Box(Modifier.semantics { contentDescription = "Switch to grid view" }) { GridIcon(primary) }
-                    else Icon(Icons.Default.PlayArrow, "Switch to card deck", tint = primary)
-                }
                 IconButton(onClick = refresh, enabled = !state.loadingTasks && !state.preview) {
                     Icon(Icons.Default.Refresh, "Refresh tasks", tint = primary)
                 }
@@ -203,6 +201,12 @@ fun TasksScreen(
                 )
             }
 
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf("grid" to "Board", "calendar" to "Calendar", "deck" to "Focus").forEachIndexed { index, (value, label) ->
+                    SegmentedButton(selected = layout == value, onClick = { layout = value; if (value == "deck") dayFilter = null },
+                        shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(label) }
+                }
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(listOf("open" to "To do", "reminders" to "Reminders", "completed" to "Done", "all" to "All")) { (value, label) ->
                     val selectedChip = filter == value
@@ -234,6 +238,13 @@ fun TasksScreen(
                 RequestError("Couldn't sync tasks", message, refresh)
             }
 
+            if (layout == "calendar") {
+                TaskCalendar(tasks = state.tasks.filter { task ->
+                    (filter == "all" || task.completed == (filter == "completed")) && (filter != "reminders" || task.kind == "reminder")
+                }, selected = dayFilter, choose = { dayFilter = it })
+                Text(dayFilter?.let { LocalDate.ofEpochDay(it).format(DateTimeFormatter.ofPattern("EEEE, MMMM d")) } ?: "All scheduled & undated tasks",
+                    color = primary, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+            }
             if (layout == "deck") {
                 if (visible.isEmpty() && !state.loadingTasks && state.tasksError == null) {
                     DeckEmptyStage(
@@ -252,9 +263,6 @@ fun TasksScreen(
                     )
                 }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PlannerWeek(today, dayFilter) { dayFilter = if (dayFilter == it) null else it }
-                }
                 if (dayFilter != null) {
                     TextButton(
                         onClick = { dayFilter = null },
@@ -270,7 +278,7 @@ fun TasksScreen(
                         write,
                     )
                 } else {
-                    visible.chunked(2).forEach { pair ->
+                    visible.chunked(if (layout == "calendar") 1 else 2).forEach { pair ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             pair.forEach { task ->
                                 PlannerCard(
@@ -281,7 +289,7 @@ fun TasksScreen(
                                     complete = complete,
                                 ) { editing = task }
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            if (pair.size == 1 && layout != "calendar") Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -571,7 +579,7 @@ private fun DeckTaskCard(
     val dark = LocalAugustDark.current
     val reminder = task.kind == "reminder"
     val overdue = !reminder && !task.completed &&
-        task.dueAt?.let { runCatching { Instant.parse(it).epochSecond < now }.getOrDefault(false) } == true
+        task.dueAt?.let { runCatching { parseJournalInstant(it).epochSecond < now }.getOrDefault(false) } == true
     val shape = RoundedCornerShape(28.dp)
     val cardColor = when {
         dark -> when (depth) {
@@ -811,7 +819,7 @@ private fun PlannerCard(
     val haptics = LocalHapticFeedback.current
     val reminder = task.kind == "reminder"
     val overdue = !reminder && !task.completed &&
-        task.dueAt?.let { runCatching { Instant.parse(it).epochSecond < now }.getOrDefault(false) } == true
+        task.dueAt?.let { runCatching { parseJournalInstant(it).epochSecond < now }.getOrDefault(false) } == true
     val primary = surfacePrimaryInk()
     val secondary = surfaceSecondaryInk()
     val accent = MaterialTheme.colorScheme.primary
@@ -924,6 +932,7 @@ private fun TaskTools(state: JournalUiState, reminders: (Boolean) -> Unit) {
                 Text(if (expanded) "Hide" else if (allowed && state.device.taskRemindersEnabled) "On" else "Set up", style = MaterialTheme.typography.labelMedium, color = accent)
             }
             if (expanded) {
+                Text("Phone alerts and Google Calendar are separate. Open a dated task's details and choose Add to calendar to save an event in your Google calendar.", style = MaterialTheme.typography.bodySmall, color = secondary)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text("Deadline reminders", style = MaterialTheme.typography.titleSmall, color = primary)
@@ -989,7 +998,7 @@ internal fun TaskForm(
 ) {
     val retryKey = rememberSaveable(task?.id) { UUID.randomUUID().toString() }
     var title by rememberSaveable(task?.id) { mutableStateOf(task?.title.orEmpty()) }
-    val original = remember(task?.id) { task?.dueAt?.let { runCatching { Instant.parse(it).atZone(ZoneId.systemDefault()) }.getOrNull() } }
+    val original = remember(task?.id) { task?.dueAt?.let { runCatching { parseJournalInstant(it).atZone(ZoneId.systemDefault()) }.getOrNull() } }
     var dateValue by rememberSaveable(task?.id) { mutableStateOf(original?.toLocalDate()?.toEpochDay()) }
     var minutes by rememberSaveable(task?.id) { mutableIntStateOf(original?.toLocalTime()?.let { it.hour * 60 + it.minute } ?: 540) }
     val day = dateValue?.let(LocalDate::ofEpochDay)
@@ -998,6 +1007,7 @@ internal fun TaskForm(
     var showTime by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
+    val context = LocalContext.current
     val primary = surfacePrimaryInk()
     val secondary = surfaceSecondaryInk()
     LaunchedEffect(autoFocus) { if (autoFocus) focus.requestFocus() }
@@ -1053,6 +1063,13 @@ internal fun TaskForm(
                 ) { Text(time.toString()) }
                 IconButton(onClick = { dateValue = null }, enabled = !busy) { Icon(Icons.Default.Close, "Remove deadline", tint = primary) }
             }
+        }
+        if (task != null && !task.completed && task.dueAt != null) {
+            TextButton(enabled = !busy && title == task.title && day == original?.toLocalDate() && time.hour == original?.hour && time.minute == original?.minute,
+                onClick = { app.august.nativejournal.data.taskCalendarEntry(task.title, task.content, task.dueAt)?.let { openCalendarEntry(context, it) } }) {
+                Icon(Icons.Default.DateRange, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Add to calendar")
+            }
+            Text("Save changes first. In Calendar, choose your Google account and notification, then save the event.", style = MaterialTheme.typography.bodySmall, color = secondary)
         }
         (error ?: saveError)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         Button(

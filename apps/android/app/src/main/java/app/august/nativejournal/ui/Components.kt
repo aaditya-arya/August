@@ -1,5 +1,7 @@
 package app.august.nativejournal.ui
 
+import app.august.nativejournal.data.parseJournalInstant
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -43,11 +45,11 @@ fun categoryLabel(category: String) = when (category) {
 }
 
 fun momentDate(value: String, pattern: String = "MMM d · h:mm a"): String = runCatching {
-    DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).withZone(ZoneId.systemDefault()).format(Instant.parse(value))
+    DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).withZone(ZoneId.systemDefault()).format(parseJournalInstant(value))
 }.getOrElse { "Date unavailable" }
 
 fun momentDay(value: String): String = runCatching {
-    val day = Instant.parse(value).atZone(ZoneId.systemDefault()).toLocalDate()
+    val day = parseJournalInstant(value).atZone(ZoneId.systemDefault()).toLocalDate()
     when (day) {
         LocalDate.now() -> "Today"
         LocalDate.now().minusDays(1) -> "Yesterday"

@@ -95,13 +95,12 @@ fun AugustApp(model: JournalViewModel) {
         }
     }
 
-    val isOnBlue = state.booting || (state.device.session == null && !state.preview) || state.destination == Destination.Moments
     val darkTheme = when (state.device.appearance) {
         "dark" -> true
         "light" -> false
         else -> androidx.compose.foundation.isSystemInDarkTheme()
     }
-    AugustTheme(state.device.appearance, lightSystemBars = !darkTheme && !isOnBlue) {
+    AugustTheme(state.device.appearance, lightSystemBars = !darkTheme) {
         val tabs = remember {
             listOf(
                 Destination.Moments,
@@ -125,7 +124,7 @@ fun AugustApp(model: JournalViewModel) {
                     state.booting -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Color.White)
                     }
-                    state.device.session == null && !state.preview -> CompositionLocalProvider(LocalAugustBlueSurface provides true) {
+                    state.device.session == null && !state.preview -> CompositionLocalProvider(LocalAugustBlueSurface provides false) {
                         WelcomeScreen(
                             state = state,
                             addressChanged = model::connectionEdited,
@@ -168,7 +167,7 @@ fun AugustApp(model: JournalViewModel) {
                                 containerColor = Color.Transparent,
                                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                                 topBar = {
-                                    CompositionLocalProvider(LocalAugustBlueSurface provides (state.destination == Destination.Moments)) {
+                                    CompositionLocalProvider(LocalAugustBlueSurface provides false) {
                                         AugustTopBar(
                                             state = state,
                                             pagerOffset = { pager.currentPage + pager.currentPageOffsetFraction },
@@ -222,7 +221,7 @@ fun AugustApp(model: JournalViewModel) {
                                                 .focusGroup()
                                         ) {
                                             stateHolder.SaveableStateProvider(destination.name) {
-                                                CompositionLocalProvider(LocalAugustBlueSurface provides (destination == Destination.Moments)) {
+                                                CompositionLocalProvider(LocalAugustBlueSurface provides false) {
                                                     when (destination) {
                                                         Destination.Moments, Destination.Write -> MomentsScreen(
                                                             state = state,

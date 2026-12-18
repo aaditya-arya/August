@@ -55,6 +55,9 @@ internal fun WritingEditor(text: String, revision: Long, enabled: Boolean, edit:
     var focused by remember { mutableStateOf(false) }
     val dark = LocalAugustDark.current
     val density = LocalDensity.current
+    val ink = surfacePrimaryInk()
+    val secondaryInk = surfaceSecondaryInk()
+    val accent = MaterialTheme.colorScheme.primary
     val bringIntoView = remember { BringIntoViewRequester() }
 
     LaunchedEffect(value.text, value.selection, layout, focused) {
@@ -79,7 +82,7 @@ internal fun WritingEditor(text: String, revision: Long, enabled: Boolean, edit:
                     val color = when (passage.kind) {
                         PassageKind.Task -> Color(0x478DD1FF)
                         PassageKind.Event -> Color(0x42BCE0FF)
-                        PassageKind.Reflection -> Color(0x28FFFFFF)
+                        PassageKind.Reflection -> Color(0x38DDBBEF)
                     }
                     addStyle(SpanStyle(background = color), passage.start, passage.end)
                 }
@@ -93,8 +96,8 @@ internal fun WritingEditor(text: String, revision: Long, enabled: Boolean, edit:
 
     val shape = RoundedCornerShape(26.dp)
     val fillBrush = remember(dark, focused) {
-        val top = (if (dark) 0.10f else 0.12f) + if (focused) 0.05f else 0f
-        val bottom = (if (dark) 0.05f else 0.06f) + if (focused) 0.03f else 0f
+        val top = (if (dark) 0.10f else 0.76f) + if (focused) 0.05f else 0f
+        val bottom = (if (dark) 0.05f else 0.48f) + if (focused) 0.03f else 0f
         Brush.verticalGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom)))
     }
     val borderBrush = remember(dark, focused) {
@@ -112,8 +115,8 @@ internal fun WritingEditor(text: String, revision: Long, enabled: Boolean, edit:
             .padding(20.dp),
     ) {
         if (value.text.isEmpty()) Text(
-            "Start anywhere.\nWrite cleanly without rushing — let your thoughts flow.",
-            color = BlueIceMutedInk.copy(alpha = 0.84f),
+            "What's on your mind?\nA thought, a feeling, a little plan…",
+            color = secondaryInk,
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontFamily = FontFamily.SansSerif,
                 fontSize = 20.sp,
@@ -131,17 +134,17 @@ internal fun WritingEditor(text: String, revision: Long, enabled: Boolean, edit:
             enabled = enabled,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 210.dp)
+                .heightIn(min = 160.dp)
                 .bringIntoViewRequester(bringIntoView)
                 .onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = "Write your moment" },
             textStyle = MaterialTheme.typography.bodyLarge.copy(
-                color = Color.White,
+                color = ink,
                 fontFamily = FontFamily.SansSerif,
                 fontSize = 20.sp,
                 lineHeight = 31.sp,
             ),
-            cursorBrush = SolidColor(Color.White),
+            cursorBrush = SolidColor(accent),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             visualTransformation = highlight,
             onTextLayout = { layout = it },

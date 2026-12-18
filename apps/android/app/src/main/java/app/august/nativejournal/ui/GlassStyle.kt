@@ -93,30 +93,16 @@ fun AugustBackdrop(
             .fillMaxSize()
             .drawWithCache {
                 val studioBg = if (dark) StudioCanvasDark else StudioCanvasLight
-                val blueGradient = Brush.linearGradient(
-                    colors = if (dark) {
-                        listOf(Color(0xFF020B26), Color(0xFF051B52), Color(0xFF0A368C), Color(0xFF1458C4))
-                    } else {
-                        listOf(Color(0xFF021447), Color(0xFF05297A), Color(0xFF0C4EC7), Color(0xFF1B82F2), Color(0xFF3DA7FF))
-                    },
-                    start = Offset(size.width * 0.15f, 0f),
-                    end = Offset(size.width * 0.85f, size.height),
-                )
-                val azureGlow = Brush.radialGradient(
-                    colors = listOf(
-                        if (dark) Color(0x3D3E8EFF) else Color(0x5252C4FF),
-                        Color.Transparent,
-                    ),
-                    center = Offset(size.width * 0.82f, size.height * 0.82f),
-                    radius = size.maxDimension * 0.65f,
-                )
+                val blush = Brush.radialGradient(
+                    listOf(if (dark) Color(0x503C2745) else Color(0xB8F7DDE8), Color.Transparent),
+                    center = Offset(size.width * .1f, size.height * .2f), radius = size.maxDimension * .72f)
+                val lilac = Brush.radialGradient(
+                    listOf(if (dark) Color(0x50483964) else Color(0xA8DCDDF8), Color.Transparent),
+                    center = Offset(size.width * .9f, size.height * .8f), radius = size.maxDimension * .7f)
                 onDrawBehind {
                     drawRect(studioBg)
-                    val a = blueAlpha().coerceIn(0f, 1f)
-                    if (a > 0.002f) {
-                        drawRect(blueGradient, alpha = a)
-                        drawRect(azureGlow, alpha = a)
-                    }
+                    drawRect(blush)
+                    drawRect(lilac)
                 }
             },
         content = content,
@@ -143,19 +129,19 @@ fun GlassCard(
                 Brush.verticalGradient(listOf(Color.White.copy(alpha = topAlpha), Color.White.copy(alpha = bottomAlpha)))
             }
         } else if (dark) {
-            val base = tintColor?.copy(alpha = 0.22f) ?: StudioCardDark
+            val base = tintColor?.copy(alpha = 0.22f) ?: StudioCardDark.copy(alpha = .82f)
             Brush.verticalGradient(listOf(base, base))
         } else {
-            val top = tintColor?.copy(alpha = 0.10f) ?: StudioCardLight
-            val bottom = tintColor?.copy(alpha = 0.06f) ?: StudioCardLight
+            val top = tintColor?.copy(alpha = 0.10f) ?: StudioCardLight.copy(alpha = .72f)
+            val bottom = tintColor?.copy(alpha = 0.06f) ?: StudioCardLight.copy(alpha = .42f)
             Brush.verticalGradient(listOf(top, bottom))
         }
     }
     val borderBrush = remember(dark, blue, tintColor) {
         when {
             blue -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.14f)))
-            dark -> Brush.linearGradient(listOf(StudioBorderDark, StudioBorderDark))
-            else -> Brush.linearGradient(listOf(StudioBorderLight, StudioBorderLight))
+            dark -> Brush.linearGradient(listOf(Color.White.copy(alpha = .22f), StudioBorderDark))
+            else -> Brush.linearGradient(listOf(Color.White.copy(alpha = .98f), Color(0x90CDC8DD)))
         }
     }
     if (onClick != null) {

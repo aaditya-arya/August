@@ -1,5 +1,7 @@
 package app.august.nativejournal.tasks
 
+import app.august.nativejournal.data.parseJournalInstant
+
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -57,7 +59,7 @@ class TaskWidget : AppWidgetProvider() {
             // that spot briefly so the add action has visible feedback.
             val recentCutoff = Instant.now().minusSeconds(300)
             val newest = open.mapNotNull { task ->
-                runCatching { Instant.parse(task.createdAt) }.getOrNull()?.let { task to it }
+                runCatching { parseJournalInstant(task.createdAt) }.getOrNull()?.let { task to it }
             }.filter { it.second.isAfter(recentCutoff) }.maxByOrNull { it.second }?.first
             val tasks = if (newest == null) open else listOf(newest) + open.filterNot { it.id == newest.id }
             ids.forEach { widget ->
@@ -72,7 +74,7 @@ class TaskWidget : AppWidgetProvider() {
                 tasks.take(maxRows).forEach { task ->
                     val row = RemoteViews(context.packageName, R.layout.task_widget_row)
                     row.setTextViewText(R.id.widget_task_title, task.title)
-                    val date = task.dueAt?.let { runCatching { DateTimeFormatter.ofPattern("MMM d · h:mm a").withZone(ZoneId.systemDefault()).format(Instant.parse(it)) }.getOrNull() }
+                    val date = task.dueAt?.let { runCatching { DateTimeFormatter.ofPattern("MMM d · h:mm a").withZone(ZoneId.systemDefault()).format(parseJournalInstant(it)) }.getOrNull() }
                     val due = if (task.kind == "reminder") date?.let { "Reminder · $it" } ?: "Reminder · no time" else date ?: "No deadline"
                     row.setTextViewText(R.id.widget_task_due, due)
                     row.setOnClickPendingIntent(R.id.widget_task_text, TaskRuntime.openTasks(context, task.id.hashCode()))

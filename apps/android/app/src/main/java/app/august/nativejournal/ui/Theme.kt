@@ -20,13 +20,13 @@ import androidx.core.view.WindowCompat
 val LocalAugustDark = compositionLocalOf { false }
 val LocalAugustBlueSurface = compositionLocalOf { false }
 
-val StudioCanvasLight = Color(0xFFF5F6F8)
+val StudioCanvasLight = Color(0xFFF5F2F7)
 val StudioCardLight = Color(0xFFFFFFFF)
 val StudioBorderLight = Color(0xFFE6E8F0)
 val StudioInkPrimary = Color(0xFF141720)
 val StudioInkSecondary = Color(0xFF5A6173)
 val StudioInkMuted = Color(0xFF838A9C)
-val StudioBlueAccent = Color(0xFF1D5CE5)
+val StudioBlueAccent = Color(0xFF8060AA)
 val StudioBlueSoft = Color(0xFFEBF3FF)
 val StudioErrorSoft = Color(0xFFFEECEE)
 val StudioErrorInk = Color(0xFFC62840)
@@ -67,7 +67,7 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF5A9BFF),
+    primary = Color(0xFFD2B8F4),
     onPrimary = Color(0xFF071A40),
     primaryContainer = Color(0xFF1E2D52),
     onPrimaryContainer = Color(0xFFDCE8FF),

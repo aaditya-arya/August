@@ -47,8 +47,8 @@ fun WelcomeScreen(
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AugustCrestMark(Modifier.size(28.dp))
-            Text("August", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            AugustCrestMark(Modifier.size(28.dp), tint = surfacePrimaryInk())
+            Text("August", style = MaterialTheme.typography.titleLarge, color = surfacePrimaryInk())
         }
         GlassCard(Modifier.fillMaxWidth()) {
             Column(
@@ -72,18 +72,18 @@ fun WelcomeScreen(
                         .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AugustCrestMark(Modifier.size(40.dp))
+                    AugustCrestMark(Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
                 }
                 Text(
                     "Your words.\nYour little world.",
                     style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light),
-                    color = Color.White,
+                    color = surfacePrimaryInk(),
                     textAlign = TextAlign.Center,
                 )
                 Text(
                     "A quiet place for your thoughts, and a little clarity for what comes next.",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White.copy(alpha = 0.84f),
+                    color = surfaceSecondaryInk(),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -103,11 +103,11 @@ fun WelcomeScreen(
             TextButton(
                 onClick = { checkConnection(address) },
                 enabled = address.isNotBlank() && !blocked,
-                colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                colors = ButtonDefaults.textButtonColors(contentColor = surfacePrimaryInk()),
             ) {
                 Text(if (state.checkingConnection) "Checking…" else "Check connection")
             }
-            state.connectionMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.White) }
+            state.connectionMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = surfacePrimaryInk()) }
         }
         Button(
             onClick = { signIn(if (custom) address else PUBLIC_JOURNAL) },
@@ -134,7 +134,7 @@ fun WelcomeScreen(
         TextButton(
             onClick = { custom = !custom; addressChanged() },
             enabled = !blocked,
-            colors = ButtonDefaults.textButtonColors(contentColor = Color.White.copy(alpha = 0.88f)),
+            colors = ButtonDefaults.textButtonColors(contentColor = surfacePrimaryInk().copy(alpha = 0.88f)),
             modifier = Modifier.align(Alignment.CenterHorizontally),
         ) {
             Text(if (custom) "Use the public journal" else "Use a different server")

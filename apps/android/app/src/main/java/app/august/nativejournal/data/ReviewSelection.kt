@@ -8,7 +8,7 @@ fun selectedReviewMoments(moments: List<Moment>, days: String, now: Instant = In
     require(days in listOf("7", "30", "all"))
     val start = if (days == "all") null else now.minus(Duration.ofDays(days.toLong()))
     fun inWindow(value: String?): Boolean {
-        val time = value?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return false
+        val time = value?.let { runCatching { parseJournalInstant(it) }.getOrNull() } ?: return false
         return !time.isAfter(now) && (start == null || !time.isBefore(start))
     }
     return moments.filter { moment ->

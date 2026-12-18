@@ -1,5 +1,7 @@
 package app.august.nativejournal.tasks
 
+import app.august.nativejournal.data.parseJournalInstant
+
 import app.august.nativejournal.data.JournalTask
 import java.time.Instant
 
@@ -8,7 +10,7 @@ data class TaskReminder(val taskId: String, val dueAt: String, val at: Long, val
 }
 
 fun reminderPlan(tasks: List<JournalTask>, now: Long = Instant.now().epochSecond): List<TaskReminder> = tasks.filterNot { it.completed }.flatMap { task ->
-    val due = task.dueAt?.let { runCatching { Instant.parse(it).epochSecond }.getOrNull() }
+    val due = task.dueAt?.let { runCatching { parseJournalInstant(it).epochSecond }.getOrNull() }
     if (due == null || due <= now) emptyList()
     else if (task.kind == "reminder") listOf(TaskReminder(task.id, task.dueAt, due, "Reminder", task.kind))
     else {

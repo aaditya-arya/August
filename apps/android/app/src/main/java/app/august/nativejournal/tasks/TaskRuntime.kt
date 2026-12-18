@@ -145,7 +145,7 @@ class TaskReminderWorker(context: Context, parameters: WorkerParameters) : Corou
             val record = inputData.getString("record") ?: return Result.success()
             if (!repository.claimReminder(account, record)) return Result.success()
             val public = NotificationCompat.Builder(applicationContext, TaskRuntime.CHANNEL).setSmallIcon(R.drawable.ic_task_check).setContentTitle("August task reminder").setContentText("Open August to see your task.").build()
-            val due = Instant.parse(task.dueAt)
+            val due = parseJournalInstant(task.dueAt ?: return Result.success())
             val deadline = DateTimeFormatter.ofPattern("MMM d · h:mm a").withZone(ZoneId.systemDefault()).format(due)
             val notification = NotificationCompat.Builder(applicationContext, TaskRuntime.CHANNEL).setSmallIcon(R.drawable.ic_task_check)
                 .setContentTitle(task.title)
