@@ -35,6 +35,14 @@ export function WritingComposer() {
   const filed = view.cloud?.status === "filed";
   const organizing = view.busy === "organize" || view.cloud?.status === "organizing";
   const receipt = view.cloud?.receipt;
+  // Filed writing already exists in the journal. Open the next editable draft
+  // automatically instead of requiring a button on every return.
+  useEffect(() => {
+    if (filed && view.ready && !view.busy && !view.conflict && !view.problem) {
+      cloudDraft.newEntry();
+    }
+  }, [filed, view.ready, view.busy, view.conflict, view.problem, cloudDraft]);
+
   const wordCount = view.content.trim() ? view.content.trim().split(/\s+/u).length : 0;
 
   useEffect(() => { queueMicrotask(() => setPreferences(readPreferences())); }, []);
