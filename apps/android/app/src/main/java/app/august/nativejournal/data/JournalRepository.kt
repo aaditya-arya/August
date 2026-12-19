@@ -104,10 +104,16 @@ class JournalRepository(private val storage: DeviceStorage, private val http: Au
         val expectedGeneration = generation
         if (!force && old.expiresAt > Instant.now().epochSecond + 60) return@withLock old
         val fresh = try {
-            AugustJson.decodeFromString<Session>(http.request(
-                http.url(connection.config.supabaseUrl, "/auth/v1/token", mapOf("grant_type" to "refresh_token")),
-                "POST", buildJsonObject { put("refresh_token", old.refreshToken) }.toString(), apiKey = connection.config.supabaseAnonKey, timeoutSeconds = 30,
-            )).withExpiry()
+            val body = buildJsonObject { put("refresh_token", old.refreshToken) }.toString()
+            val response = try {
+                http.request(http.url(connection.config.supabaseUrl, "/auth/v1/token", mapOf("grant_type" to "refresh_token")),
+                    "POST", body, apiKey = connection.config.supabaseAnonKey, timeoutSeconds = 30)
+            } catch (failure: IOException) {
+                if (failure is ApiFailure) throw failure
+                // Some mobile DNS providers cannot resolve the auth host.
+                http.request(http.url(connection.server, "/api/auth/refresh"), "POST", body, timeoutSeconds = 30)
+            }
+            AugustJson.decodeFromString<Session>(response).withExpiry()
         } catch (error: ApiFailure) {
             if (error.status == 400 || error.status == 401 || error.status == 403) {
                 checkAccount(key, expectedGeneration)

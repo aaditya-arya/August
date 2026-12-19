@@ -35,6 +35,33 @@ class JournalRepositoryTest {
             Session("old-access", "refresh-token", if (expired) 1 else Instant.now().epochSecond + 3600, user = Account("account-a", "a@example.test")))
     }
 
+    @Test fun authDnsFailureRenewsViaAugustAndKeepsTheAccount() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val initial = device(server, expired = true)
+            val connection = initial.connection!!
+            val storage = MemoryStorage(initial.copy(connection = connection.copy(
+                config = connection.config.copy(supabaseUrl = "https://unreachable.invalid"))))
+            val client = okhttp3.OkHttpClient.Builder().dns(object : okhttp3.Dns {
+                override fun lookup(hostname: String): List<java.net.InetAddress> {
+                    if (hostname == "unreachable.invalid") throw java.net.UnknownHostException(hostname)
+                    return okhttp3.Dns.SYSTEM.lookup(hostname)
+                }
+            }).build()
+            val repository = JournalRepository(storage, AugustHttp(client), true)
+            repository.initialize()
+            server.enqueue(MockResponse().setBody(AugustJson.encodeToString(initial.session!!.copy(
+                accessToken = "renewed", expiresAt = Instant.now().epochSecond + 3600))))
+            server.enqueue(MockResponse().setBody("""{"items":[]}"""))
+            assertTrue(repository.moments().isEmpty())
+            val refresh = server.takeRequest()
+            assertEquals("/api/auth/refresh", refresh.path)
+            assertTrue(refresh.body.readUtf8().contains("refresh-token"))
+            assertEquals("Bearer renewed", server.takeRequest().getHeader("Authorization"))
+            assertEquals("account-a", storage.value.session!!.user.id)
+        }
+    }
+
     @Test fun monthAndAllTimeSummaryReadSavedItemsWithoutCallingAi() = runBlocking {
         MockWebServer().use { server ->
             server.start()

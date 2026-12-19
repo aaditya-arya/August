@@ -22,11 +22,13 @@ function readPreferences(): Preferences {
 }
 
 export function WritingComposer() {
-  const [focus, setFocus] = useState(false);
+
   const [scrollTop, setScrollTop] = useState(0);
   const [preferences, setPreferences] = useState(defaults);
   const cloudDraft = useJournalDraft();
   const { view, dirty } = cloudDraft;
+  const focus = view.focused;
+  const setFocus = cloudDraft.setFocused;
   const section = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const focusButton = useRef<HTMLButtonElement>(null);
@@ -84,7 +86,7 @@ export function WritingComposer() {
       document.body.style.overflow = overflow;
       document.removeEventListener("keydown", keyboard);
     };
-  }, [focus]);
+  }, [focus, setFocus]);
 
   useEffect(() => {
     if (creatingEntry.current && !filed && !view.busy && !view.content) {
@@ -155,7 +157,7 @@ export function WritingComposer() {
               <label className={styles.checkPreference}><input type="checkbox" checked={preferences.still} onChange={event => adjust({ still: event.target.checked })} /> Reduce animations</label>
             </div>
           </details>
-          <button type="button" ref={focusButton} onClick={() => setFocus((value) => !value)} aria-pressed={focus} aria-label={focus ? "Exit focus mode" : "Focus mode"}>
+          <button type="button" ref={focusButton} onClick={() => setFocus(!focus)} aria-pressed={focus} aria-label={focus ? "Exit focus mode" : "Focus mode"}>
             {focus ? <Minimize2 size={17} aria-hidden="true" /> : <Maximize2 size={17} aria-hidden="true" />}
             <span>{focus ? "Exit focus" : "Focus"}</span>
           </button>

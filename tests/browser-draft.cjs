@@ -48,6 +48,7 @@ const root = path.resolve(__dirname, '..');
     const page = await context.newPage();
     await page.goto('https://august.test/');
     const entry = page.getByRole('textbox', {name:'Journal entry'});
+    await page.getByRole('button',{name:'Focus mode',exact:true}).click();
     await entry.fill('A thought I am still writing.');
     await page.waitForFunction(() => document.body.textContent.includes('Saved to cloud'));
     // A real second tab plus the window blur event that used to file the entry.
@@ -60,20 +61,21 @@ const root = path.resolve(__dirname, '..');
     await entry.fill('A thought I am still writing. And another sentence.');
     await page.waitForFunction(() => document.body.textContent.includes('Saved to cloud'));
     await page.getByRole('button',{name:'Organize now',exact:true}).click();
-    await page.getByRole('button',{name:'New entry',exact:true}).waitFor();
+    await page.waitForFunction(() => {const t=document.querySelector('textarea');return t && !t.readOnly && t.value===''});
     assert.equal(posts,1);
-    await page.getByRole('button',{name:'New entry',exact:true}).click();
+
     await entry.fill('A separate entry for the next screen.');
     await page.waitForFunction(() => document.body.textContent.includes('Saved to cloud'));
-    await page.getByRole('button',{name:'Leave journal route',exact:true}).click();
+    await page.getByRole('button',{name:'Leave journal route',exact:true}).evaluate(node=>node.click());
     await page.waitForTimeout(3200);
     assert.equal(posts,1,'Navigating away must not file an unfinished journal entry.');
     await page.getByRole('button',{name:'Back to journal',exact:true}).click();
+    await page.getByRole('button',{name:'Exit focus mode',exact:true}).waitFor();
     assert.equal(await entry.inputValue(),'A separate entry for the next screen.');
     assert.equal(await entry.evaluate(node => node.readOnly),false);
     await entry.fill('A separate entry for the next screen. Still editing.');
     await page.getByRole('button',{name:'Organize now',exact:true}).click();
-    await page.getByRole('button',{name:'New entry',exact:true}).waitFor();
+    await page.waitForFunction(() => {const t=document.querySelector('textarea');return t && !t.readOnly && t.value===''});
     assert.equal(posts,2);
     console.log('Passed: browser tab switching keeps writing editable; autosave, explicit organize, new entry and app navigation work.');
   } finally { await browser.close(); }

@@ -103,8 +103,14 @@ async function handle(request: Request) {
           return invalid();
         return json({ evidence: await research(db, user, value) });
       }
-      if (action === "history")
-        await db.rpc("universe_history_batch").throwOnError();
+      if (action === "history") {
+        // Queue every eligible historical note using the installed idempotent RPC.
+        // Bound one request; another click resumes a very large backlog.
+        for (let batch = 0; batch < (value === "all" ? 100 : 1); batch++) {
+          const {data} = await db.rpc("universe_history_batch").throwOnError();
+          if (Number(data) < 10) break;
+        }
+      }
       else if (action === "retry")
         await db
           .from("universe_jobs")

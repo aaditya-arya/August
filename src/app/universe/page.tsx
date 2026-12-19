@@ -412,8 +412,8 @@ export default function Universe() {
           ))}
           {!world.sample && (
             <footer className="mt-10 flex flex-wrap items-center gap-4 text-xs text-muted">
-              <button className={pill} onClick={() => send("history")}>
-                Organize up to 10 older entries with AI
+              <button className={pill} onClick={() => send("history", "", "all")}>
+                Organize all previous entries with AI
               </button>
               <label>
                 <input

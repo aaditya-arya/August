@@ -12,9 +12,10 @@ type View = {
   conflict: boolean;
   offline: boolean;
   earlier: string;
+  focused: boolean;
 };
 
-const initial: View = { ready: false, content: "", cloud: null, busy: null, problem: null, conflict: false, offline: false, earlier: "" };
+const initial: View = { ready: false, content: "", cloud: null, busy: null, problem: null, conflict: false, offline: false, earlier: "", focused: false };
 const legacyDraftKey = "august-writing-draft";
 const saveDelay = 450;
 const draftFlushers = new Map<string, () => Promise<boolean>>();
@@ -49,6 +50,8 @@ export function useCloudDraft(account: string, onFiled: () => void) {
     if (mounted.current) setView(live.current);
   }, []);
 
+  const setFocused = useCallback((focused: boolean) => update({ focused }), [update]);
+
   const applyCloud = useCallback((draft: WebDraft | null, keepLocalText: boolean) => {
     const previous = live.current.cloud;
     update({ cloud: draft, ...(keepLocalText ? {} : { content: draft?.content || "" }) });
@@ -58,9 +61,12 @@ export function useCloudDraft(account: string, onFiled: () => void) {
   const load = useCallback(async (recoverLocal = false) => {
     update({ problem: null });
     try {
+      const before = live.current.content;
       const { draft } = await requestDraft("GET");
       if (!mounted.current) return;
-      applyCloud(draft, false);
+      // A delayed reload must not overwrite text entered while it was in flight.
+      const changed = live.current.ready && live.current.content !== before;
+      applyCloud(draft, changed);
       if (recoverLocal) {
         const previous = legacyValue(accountKey);
         if (previous && !draft?.content && (!draft || draft.status === "editing") && previous.length <= MAX_DRAFT_LENGTH) {
@@ -92,6 +98,9 @@ export function useCloudDraft(account: string, onFiled: () => void) {
         return;
       }
       applyCloud(draft, !reset);
+      if (reset) {
+        try { localStorage.removeItem(accountKey); } catch {}
+      }
       const recovery = imported.current;
       if (recovery && draft?.content === recovery.content) {
         try { if (localStorage.getItem(recovery.key) === recovery.content) localStorage.removeItem(recovery.key); } catch {}
@@ -104,7 +113,7 @@ export function useCloudDraft(account: string, onFiled: () => void) {
     });
     saving.current = work;
     return work;
-  }, [account, applyCloud, update]);
+  }, [account, accountKey, applyCloud, update]);
 
   const organize = useCallback(async () => {
     const now = live.current;
@@ -205,7 +214,11 @@ export function useCloudDraft(account: string, onFiled: () => void) {
 
   return {
     view, dirty,
-    edit: (content: string) => update({ content, problem: null }),
+    setFocused,
+    edit: (content: string) => {
+      try { localStorage.setItem(accountKey, content); } catch {}
+      update({ content, problem: null });
+    },
     recoverEarlier,
     organizeNow,
     retry: () => view.problem === "load" ? void load(!view.ready) : view.problem === "organize"

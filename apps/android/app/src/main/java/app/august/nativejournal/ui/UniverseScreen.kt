@@ -125,7 +125,7 @@ internal fun UniverseScreen(preview: Boolean, request: suspend (String, String, 
                 TextButton({ send("link", link.id, "reject") }) { Text("Dismiss") }
             }
         }
-        if (!world.sample) item { OutlinedButton({ send("history") }, enabled = !busy) { Text("Organize up to 10 older entries with AI") } }
+        if (!world.sample) item { OutlinedButton({ send("history", "", "all") }, enabled = !busy) { Text("Organize all previous entries with AI") } }
     }
 }
 

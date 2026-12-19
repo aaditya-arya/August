@@ -18,9 +18,9 @@ Until the migration is installed, signed-in users see a labeled read-only sample
 
 - Keep the project's current Supabase auth and Gemini configuration. Set UNIVERSE_ENABLED=true for post-filing processing. The trigger queues future notes regardless of that flag. Visiting Universe can also process due work. This flag alone is not a global AI kill switch.
 - For unattended recovery, configure server-only CRON_SECRET and SUPABASE_SERVICE_ROLE_KEY, and schedule authenticated GET /api/universe/worker with an Authorization bearer header containing CRON_SECRET. Run every few minutes as budget permits. The route checks up to three distinct due accounts per invocation. Never expose either secret in browser or Android settings. No scheduler has been installed. Validate execution time and billing limits on the deployment plan.
-- The historical import button queues up to ten eligible older notes per click, oldest first. Already queued, failed or finished notes are excluded. It never calls the task or event creation pipeline. Retry failed jobs separately.
+- The historical import button queues eligible older notes, oldest first, in batches of ten up to 1,000 notes per request. Click again to continue a larger backlog. Already queued, failed or finished notes are excluded. It never calls the task or event creation pipeline. Retry failed jobs separately.
 - Public research is disabled by default. On the website enable lookup, then explicitly approve the displayed title for a pending question. Only that title goes to English Wikipedia. Results are suggestions, cached per account for 30 days. The reader decides what they meant. No automatic research or blanket consent to send private writing.
-- Android 0.15.0 uses the existing preview package and signing configuration.
+- Android 0.16.0 uses the existing preview package and signing configuration.
 
 ## Verification
 
