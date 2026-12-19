@@ -10,7 +10,13 @@ export type ReviewIntention = {
   reflection: string; gap: string; next_step: string; source_ids: string[];
   deadline: string | null; last_movement_at: string; state: IntentionState | null;
 };
+export type DayStory = { id:string; quote:string; gentle:string; playful:string; factual:string; sensitive:boolean }
+export function groundedStories(raw:unknown, entries:LedgerItem[]): DayStory[] {
+ if(!Array.isArray(raw))return []
+ return raw.filter((s):s is DayStory=>s && typeof s.sensitive==='boolean' && ['gentle','playful','factual','quote'].every(k=>typeof s[k]==='string'&&s[k].trim()&&s[k].length<=400)&&entries.some(item=>item.id===s.id&&item.content.includes(s.quote))).slice(0,8).map(s=>({id:s.id,quote:s.quote,gentle:s.gentle,playful:s.sensitive?s.gentle:s.playful,factual:s.factual,sensitive:s.sensitive}))
+}
 export type SundayReview = {
+  stories?: DayStory[];
   focus: ReviewInsight | null;
   opening: string;
   progress: ReviewInsight[];

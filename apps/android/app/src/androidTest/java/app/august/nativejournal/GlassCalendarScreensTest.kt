@@ -25,6 +25,26 @@ class GlassCalendarScreensTest {
     private fun task(id: String, due: LocalDate?) = JournalTask(id, id, id,
         due?.atTime(9, 0)?.atZone(ZoneId.systemDefault())?.toInstant()?.toString(), updatedAt = now, createdAt = now)
 
+    @Test fun universeShowsSourceHistoryAndClarifiesWithoutChangingTheJournal() {
+        var answered = false
+        val entry = """{"id":"x","name":"Paging","quote":"The library analogy finally made paging click.","intent":"understood","at":"2026-12-15T12:00:00Z","owner":"self","options":[]}"""
+        val question = """{"id":"y","name":"Mercury","quote":"Mercury is fascinating.","intent":"interested","at":"2026-12-16T12:00:00Z","owner":"self","options":["Planet","Element"]}"""
+        compose.setContent { AugustTheme("dark", styleSystemBars = false) {
+            AugustBackdrop {
+                UniverseScreen(false) { action, target, value ->
+                    if (action == "answer" && target == "y" && value == "Planet") answered = true
+                    """{"groups":[{"id":"g","path":["Learning","Operating systems"],"items":["a"]}],"items":[{"id":"a","name":"Paging","status":"Understood","history":[$entry]}],"jobs":[],"pending":[${if (answered) "" else question}]}"""
+                }
+            }
+        } }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Planet").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Planet").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Planet").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Paging", substring = true).performClick()
+        compose.onNodeWithText("The library analogy finally made paging click.").assertIsDisplayed()
+        capture("universe-android.png")
+    }
+
     @Test fun calendarBrowsesBeyondTheCurrentWeekAndFiltersTheAgenda() {
         val future = LocalDate.now().plusMonths(2).withDayOfMonth(15)
         compose.setContent { AugustTheme("light", styleSystemBars = false) {

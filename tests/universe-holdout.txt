@@ -1,0 +1,10 @@
+I keep a field notebook of the moths at our porch light.|moth|record|nature
+Spotted a luna moth there just after midnight.|luna moth|experience|nature
+Maybe we could make street signs easier to read in fog.|sign|tentative|design
+My neighbour wants to order a hurdy-gurdy.|hurdy-gurdy|other|music
+I almost bought a loom but walked away.|loom|negative|craft
+Ada was brilliant.|Ada|ambiguous|personal
+Dadaji se aaj pehli baar patang banana seekha.|kite|explore|craft
+Two hours on double-entry bookkeeping and debits still make zero sense.|debit|confused|learn
+Debits finally make sense now that I drew the T-accounts.|debit|understood|learn
+Repaired the barometer and donated my old slide rule.|barometer,slide rule|completed|hobby

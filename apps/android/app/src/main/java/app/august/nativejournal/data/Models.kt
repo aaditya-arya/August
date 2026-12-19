@@ -30,7 +30,7 @@ data class NoteSubmission(val content: String, val key: String, val currentTime:
 @Serializable
 data class Draft(val content: String = "", val pending: NoteSubmission? = null)
 @Serializable
-data class Memory(val title: String = "")
+data class Memory(val title: String = "", @SerialName("recorded_at") val recordedAt: String? = null)
 @Serializable
 data class Moment(
     val id: String,
@@ -66,8 +66,11 @@ data class Insight(
     @SerialName("source_ids") val sourceIds: List<String> = emptyList(),
 )
 @Serializable
+data class DayStory(val id: String, val quote: String, val gentle: String, val playful: String, val factual: String, val sensitive: Boolean)
+@Serializable
 data class Reflection(
     val opening: String,
+    val stories: List<DayStory> = emptyList(),
     val focus: Insight? = null,
     val progress: List<Insight> = emptyList(),
     val experiences: List<Insight> = emptyList(),

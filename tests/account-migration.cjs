@@ -23,6 +23,7 @@ const assert = require('node:assert/strict');
     await db.exec(sql);
     await db.exec(sql); // Reapplying the migration must be safe.
     assert.equal((await db.query('select count(*)::int as n from notes where user_id is null')).rows[0].n,1);
+    await db.exec(fs.readFileSync('supabase/migrations/202612180001_universe.sql','utf8'))
     async function as(id) { await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub = '${id}';`); }
     const a = '11111111-1111-4111-8111-111111111111', b = '22222222-2222-4222-8222-222222222222';
     await as(a);
@@ -34,7 +35,20 @@ const assert = require('node:assert/strict');
     const itemA2 = (await db.query("insert into extracted_items(note_id, category,content) values ($1,'Idea','Another A') returning id",[noteA.id])).rows[0].id;
     await db.query('update extracted_items set calendar_action=$1::jsonb where id=$2', [JSON.stringify({ is_actionable: false, task: { version: 1, title: 'Build A website', due_at: null } }), itemA]);
     await db.query("insert into graph_edges(source_node_id,target_node_id,link_type) values ($1,$2,'semantic')",[itemA,itemA2]);
+    const claim=async user=>(await db.query('select * from universe_claim($1)',[user])).rows
+    const [job]=await claim(a)
+    assert.equal(job.note,noteA.id)
+    assert.equal((await claim(a)).length,0)
+    const finish=quote=>db.query('select universe_finish($1,$2,$3,$4) ok',[a,noteA.id,job.lease,JSON.stringify([{id:'fact',subject:'test',quote}])])
+    await assert.rejects(finish('invented'),/Unsupported passage/)
+    assert.equal((await finish('Account A')).rows[0].ok,true)
+    assert.equal((await finish('Account A')).rows[0].ok,false)
+    await db.exec("insert into universe_changes(action,target,value) values('status','test','active')")
     await as(b);
+    assert.deepEqual(await claim(a),[])
+    assert.deepEqual((await db.query("select * from universe_context($1,$2,'{}')",[a,noteA.id])).rows,[])
+    for(const table of ['universe_jobs','universe_facts','universe_changes','universe_research'])assert.deepEqual((await db.query('select * from '+table)).rows,[])
+    await assert.rejects(db.query('insert into universe_jobs(note) values($1)',[noteA.id]),e=>e.code==='23503')
     for(const table of ['notes','extracted_items','graph_edges']) assert.equal((await db.query(`select * from ${table}`)).rows.length,0);
     assert.equal((await db.query("update notes set content='intrusion' where id=$1 returning id",[noteA.id])).rows.length,0);
     assert.equal((await db.query("update extracted_items set calendar_action=jsonb_build_object('review_state',jsonb_build_object('status','completed')) where id=$1 returning id", [itemA])).rows.length, 0, 'Account B cannot complete account A task');
@@ -52,6 +66,9 @@ const assert = require('node:assert/strict');
     await as(b);
     const matches = await db.query('select * from match_similar_nodes($1::vector,$2::uuid,0.7,10)',[embedding,itemA2]);
     assert.deepEqual(matches.rows.map(r=>r.id),[itemB]);
+    await as(a)
+    await db.query('delete from notes where id=$1',[noteA.id])
+    assert.deepEqual((await db.query('select * from universe_facts')).rows,[])
     await db.exec('reset role; set role anon;');
     for(const table of ['notes','extracted_items','graph_edges']) await assert.rejects(db.query(`select * from ${table}`),e=>e.code==='42501');
     await assert.rejects(db.query('select account_security_version()'),e=>e.code==='42501');

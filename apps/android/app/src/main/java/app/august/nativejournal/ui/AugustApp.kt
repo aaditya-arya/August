@@ -106,6 +106,7 @@ fun AugustApp(model: JournalViewModel) {
                 Destination.Moments,
                 Destination.Tasks,
                 Destination.Review,
+                Destination.Universe,
                 Destination.Settings,
             )
         }
@@ -250,6 +251,7 @@ fun AugustApp(model: JournalViewModel) {
                                                             write = { model.navigate(Destination.Moments) },
                                                             active = pageActive,
                                                         )
+                                                        Destination.Universe -> if (pageActive) key(state.device) { UniverseScreen(state.preview, model::universe) }
                                                         Destination.Graph -> Unit
                                                         Destination.Settings -> SettingsScreen(
                                                             state = state,
@@ -447,6 +449,7 @@ private fun AugustTopBar(
                 Destination.Moments to "Journal",
                 Destination.Tasks to "Tasks",
                 Destination.Review to "Review",
+                Destination.Universe to "Universe",
                 Destination.Settings to "Settings",
             )
         }
@@ -532,7 +535,7 @@ private fun AugustTopBar(
                     ) {
                         Text(
                             text = label,
-                            fontSize = 12.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             color = when {
                                 selected || arriving -> if (LocalAugustBlueSurface.current) Color.White else MaterialTheme.colorScheme.primary

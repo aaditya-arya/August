@@ -221,6 +221,15 @@ class JournalRepository(private val storage: DeviceStorage, private val http: Au
         return saved
     }
 
+    suspend fun universe(action: String, target: String, value: String): String {
+        if (action.isEmpty()) return authorized("/api/universe")
+        return authorized("/api/universe", method = "POST", body = buildJsonObject {
+            put("action", action)
+            put("target", target)
+            put("value", value)
+        }.toString())
+    }
+
     suspend fun review(days: String, refresh: Boolean, summary: Boolean = false): ReviewResponse {
         require(days in listOf("7", "30", "all"))
         // Saved writing must remain readable independently of AI availability.

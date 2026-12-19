@@ -1,0 +1,100 @@
+Gonna give Hollow Knight a spin once I get a Switch.|Hollow Knight|interest|game
+COD khelna hai.|Call of Duty|interest|game
+I want to try Zelda.|Zelda|ambiguous|game
+My cousin wants to play FIFA.|FIFA|other|game
+I don't want to watch Interstellar anymore.|Interstellar|cancel|movie
+I want to watch Inception and that new Nolan movie.|Inception,Nolan|ambiguous|movie
+That Nolan movie I mentioned last week, finally watched it.|Nolan|watched|movie
+Postgres indexing samajhna hai.|index|interest|learn
+Spent two hours on YouTube learning how B-trees split.|tree|explore|learn
+I should probably stop trying to build everything at once.|build|reflect|personal
+Add both songs to my list, Yellow and Fix You.|Yellow,Fix You|interest|music
+A Framework laptop might be perfect for me.|Framework|tentative|tech
+I bought the laptop I was talking about last month.|Framework|purchase|tech
+Forget that idea for now.|idea|ambiguous|personal
+Mercury is fascinating.|Mercury|ambiguous|personal
+Started learning Rust.|Rust|started|learn
+Apple is getting ridiculously expensive.|Apple|ambiguous|personal
+One day I'll see Kyoto in spring.|Kyoto|interest|travel
+I watched a three-hour networking course but honestly understood nothing.|network|confused|learn
+I finished the game, but I still want to play the sequel.|game,sequel|ambiguous|game
+I wasn't talking about the movie, I meant the book.|book|ambiguous|book
+Started building Finch, a noise monitor for school.|Finch|started|project
+Finch keeps firing duplicate alerts in class.|alert|issue|project
+The problem with those alerts is finally solved.|alert|solved|project
+Finally got a Switch and started playing Hollow Knight.|Hollow Knight|started|game
+Beat Hollow Knight last night!|Hollow Knight|completed|game
+Mujhe Minecraft nahi khelna ab.|Minecraft|cancel|game
+Di wants to get Stardew Valley, I just like watching her play.|Stardew Valley|other|game
+My chess blitz rating hit 900.|chess|achievement|game
+Portal 2 co-op looks fun, maybe someday.|Portal|tentative|game
+Maine aaj Hades uninstall kar diya.|Hades|removed|game
+Rewatched Arrival. Still incredible.|Arrival|watched|movie
+Read the first half of Dune.|Dune|started|book
+Finished Dune, the ending floored me.|Dune|completed|book
+Aaj phir se Yellow suna.|Yellow|listened|music
+Fix You is still on my playlist.|Fix You|saved|music
+Bought a secondhand copy of Beloved.|Beloved|purchase|book
+Mujhe Spirited Away dekhni hai.|Spirited Away|interest|movie
+Tried learning recursion but the base case confuses me.|recursion|confused|learn
+Recursion finally clicked after drawing the stack!|recursion|understood|learn
+Kal calculus ka lecture dekha.|calculus|explore|learn
+SQL joins ab samajh aa gaye.|join|understood|learn
+I watched a video about paging and segmentation.|paging,segmentation|explore|learn
+Paging is still confusing.|paging|confused|learn
+Finally understood paging via the library analogy.|paging|understood|learn
+Implemented offline mode in Finch.|offline|completed|project
+Maybe Finch needs a quiet mode too.|quiet|tentative|project
+Scrapped the quiet mode idea.|quiet|cancel|project
+Building a recipe site called Crumb.|Crumb|started|project
+Crumb's search is painfully slow.|search|issue|project
+Caching fixed Crumb search.|search|solved|project
+Crumb launched today!|Crumb|completed|project
+Missed the ferry in Kochi.|Kochi|experience|travel
+Walked all the way to the lighthouse in Goa.|Goa|experience|travel
+Cancelled my Paris trip.|Paris|cancel|travel
+Maa ko Ladakh jana hai.|Ladakh|other|travel
+Is Asterion worth trying?|Asterion|ambiguous|personal
+Heard about Qobuz, curious.|Qobuz|interest|music
+Want to check out Tunic.|Tunic|ambiguous|personal
+Thinking of trying Obsidian.|Obsidian|ambiguous|personal
+What is Mubi like?|Mubi|interest|movie
+Jordan is amazing.|Jordan|ambiguous|personal
+Phoenix is back!|Phoenix|ambiguous|personal
+Jaguar looks beautiful.|Jaguar|ambiguous|personal
+Bas aaj pottery try ki.|pottery|experience|craft
+Mujhe photograpy seekhni hai.|photography|interest|learn
+Gitar bajana seekh raha hu.|guitar|started|music
+Aaj ghar pe ramen banaya.|ramen|experience|food
+No longer interested in salsa classes.|salsa|cancel|dance
+Won't be buying that drone.|drone|cancel|tech
+Never actually signed up for karate.|karate|negative|sport
+My uncle plans to run a marathon.|marathon|other|sport
+A friend started fencing.|fencing|other|sport
+Dad collects postage stamps.|stamp|other|hobby
+Still want to visit Kyoto in spring.|Kyoto|interest|travel
+I still really like Arrival.|Arrival|opinion|movie
+Crumb has launched, as I said before.|Crumb|completed|project
+Still confused about recursion's time complexity.|recursion|confused|learn
+The Framework laptop arrived.|Framework|received|tech
+Sold my Switch.|Switch|sold|tech
+Started knitting and finished a scarf.|knitting,scarf|completed|craft
+Read Hamlet and listened to Blue Train.|Hamlet,Blue Train|experience|media
+Baked bread, then took a ceramics class.|bread,ceramics|experience|hobby
+Ordered a telescope but cancelled the tripod.|telescope,tripod|cancel|hobby
+Booked a flight to Rome and started Italian.|Rome,Italian|started|travel
+Learned bobbin lace at the guild today.|lace|explore|craft
+My first cyanotype print came out green.|cyanotype|experience|art
+Built a tiny theremin.|theremin|completed|music
+Interested in urban beekeeping.|beekeeping|interest|hobby
+Spotted a kingfisher at the canal.|kingfisher|experience|nature
+Tried mushroom spore printing.|spore|experience|nature
+Made a wax seal using a coin.|seal|experience|craft
+Practised Mongolian throat singing for ten minutes.|singing|explore|music
+My sourdough starter doubled overnight.|sourdough|experience|food
+Took a lesson in nautical knot tying.|knot|explore|learn
+My first attempt at marbling paper failed.|marbling|failed|craft
+Built a wind harp for the balcony.|harp|completed|music
+Stopped collecting sea glass.|sea glass|cancel|hobby
+Aaj finally origami crane bana liya.|crane|completed|craft
+I want to learn how to restore fountain pens.|pen|interest|craft

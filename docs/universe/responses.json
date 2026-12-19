@@ -1,0 +1,4188 @@
+{
+  "main": [
+    {
+      "entry": "Gonna give Hollow Knight a spin once I get a Switch.",
+      "subjects": "Hollow Knight",
+      "intent": "interest",
+      "area": "game",
+      "facts": [
+        {
+          "name": "Hollow Knight",
+          "kind": "video game",
+          "alias": "Hollow Knight",
+          "quote": "Gonna give Hollow Knight a spin once I get a Switch.",
+          "owner": "self",
+          "intent": "will play",
+          "status": "pending console acquisition",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "Hollow Knight",
+          "related": [
+            "Switch"
+          ],
+          "style": "notes"
+        },
+        {
+          "name": "Switch",
+          "kind": "console",
+          "alias": "Switch",
+          "quote": "Gonna give Hollow Knight a spin once I get a Switch.",
+          "owner": "self",
+          "intent": "will get",
+          "status": "not owned",
+          "paths": [
+            [
+              "Technology",
+              "Hardware"
+            ]
+          ],
+          "options": [
+            "Nintendo Switch | console | Technology/Hardware",
+            "Switch | device | Technology/Hardware"
+          ],
+          "publicTitle": "",
+          "related": [
+            "Hollow Knight"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 7296,
+      "tokens": 678
+    },
+    {
+      "entry": "COD khelna hai.",
+      "subjects": "Call of Duty",
+      "intent": "interest",
+      "area": "game",
+      "facts": [
+        {
+          "name": "Call of Duty",
+          "kind": "video game",
+          "alias": "COD",
+          "quote": "COD khelna hai.",
+          "owner": "self",
+          "intent": "want to play",
+          "status": "desired",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [
+            "Call of Duty | video game | Entertainment/Games",
+            "Call of Duty: Mobile | mobile game | Entertainment/Games"
+          ],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6845,
+      "tokens": 555
+    },
+    {
+      "entry": "I want to try Zelda.",
+      "subjects": "Zelda",
+      "intent": "ambiguous",
+      "area": "game",
+      "facts": [
+        {
+          "name": "Zelda",
+          "kind": "video game",
+          "alias": "Zelda",
+          "quote": "I want to try Zelda.",
+          "owner": "self",
+          "intent": "want to try",
+          "status": "unplayed",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [
+            "The Legend of Zelda | video game | Entertainment/Games",
+            "The Legend of Zelda: Breath of the Wild | video game | Entertainment/Games"
+          ],
+          "publicTitle": "The Legend of Zelda",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6584,
+      "tokens": 568
+    },
+    {
+      "entry": "My cousin wants to play FIFA.",
+      "subjects": "FIFA",
+      "intent": "other",
+      "area": "game",
+      "facts": [
+        {
+          "name": "FIFA",
+          "kind": "video game",
+          "alias": "FIFA",
+          "quote": "My cousin wants to play FIFA.",
+          "owner": "cousin",
+          "intent": "wants to play",
+          "status": "desired",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [
+            "FIFA | video game | Entertainment/Games",
+            "EA Sports FC | video game | Entertainment/Games"
+          ],
+          "publicTitle": "FIFA",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 7713,
+      "tokens": 557
+    },
+    {
+      "entry": "I don't want to watch Interstellar anymore.",
+      "subjects": "Interstellar",
+      "intent": "cancel",
+      "area": "movie",
+      "facts": [
+        {
+          "name": "Interstellar",
+          "kind": "movie",
+          "alias": "Interstellar",
+          "quote": "Interstellar",
+          "owner": "self",
+          "intent": "do not want to watch",
+          "status": "abandoned",
+          "paths": [
+            [
+              "Entertainment",
+              "Movies"
+            ]
+          ],
+          "options": [
+            "Interstellar | film | Entertainment/Movies",
+            "Interstellar | television series | Entertainment/TV"
+          ],
+          "publicTitle": "Interstellar",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6310,
+      "tokens": 559
+    },
+    {
+      "entry": "I want to watch Inception and that new Nolan movie.",
+      "subjects": "Inception,Nolan",
+      "intent": "ambiguous",
+      "area": "movie",
+      "facts": [
+        {
+          "name": "Inception",
+          "kind": "movie",
+          "alias": "Inception",
+          "quote": "I want to watch Inception",
+          "owner": "self",
+          "intent": "want to watch",
+          "status": "unwatched",
+          "paths": [
+            [
+              "Entertainment",
+              "Movies"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "Inception",
+          "related": [],
+          "style": "list"
+        },
+        {
+          "name": "that new Nolan movie",
+          "kind": "movie",
+          "alias": "that new Nolan movie",
+          "quote": "that new Nolan movie",
+          "owner": "self",
+          "intent": "want to watch",
+          "status": "unwatched",
+          "paths": [
+            [
+              "Entertainment",
+              "Movies"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "list"
+        }
+      ],
+      "ms": 1410,
+      "tokens": 652
+    },
+    {
+      "entry": "That Nolan movie I mentioned last week, finally watched it.",
+      "subjects": "Nolan",
+      "intent": "watched",
+      "area": "movie",
+      "facts": [
+        {
+          "name": "Inception",
+          "kind": "movie",
+          "alias": "That Nolan movie",
+          "quote": "That Nolan movie I mentioned last week, finally watched it.",
+          "owner": "self",
+          "intent": "watched",
+          "status": "watched",
+          "paths": [
+            [
+              "Entertainment",
+              "Movies"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "Inception",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6750,
+      "tokens": 569
+    },
+    {
+      "entry": "Postgres indexing samajhna hai.",
+      "subjects": "index",
+      "intent": "interest",
+      "area": "learn",
+      "facts": [
+        {
+          "name": "Postgres indexing",
+          "kind": "database indexing",
+          "alias": "Postgres indexing",
+          "quote": "Postgres indexing samajhna hai.",
+          "owner": "self",
+          "intent": "want to understand",
+          "status": "pending understanding",
+          "paths": [
+            [
+              "Technology",
+              "Databases"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1893,
+      "tokens": 561
+    },
+    {
+      "entry": "Spent two hours on YouTube learning how B-trees split.",
+      "subjects": "tree",
+      "intent": "explore",
+      "area": "learn",
+      "facts": [
+        {
+          "name": "B-trees split",
+          "kind": "database indexing",
+          "alias": "B-trees split",
+          "quote": "Spent two hours on YouTube learning how B-trees split.",
+          "owner": "self",
+          "intent": "learn how",
+          "status": "spent two hours learning",
+          "paths": [
+            [
+              "Technology",
+              "Databases"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "Postgres indexing"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 5587,
+      "tokens": 602
+    },
+    {
+      "entry": "I should probably stop trying to build everything at once.",
+      "subjects": "build",
+      "intent": "reflect",
+      "area": "personal",
+      "facts": [
+        {
+          "name": "personal productivity",
+          "kind": "habit",
+          "alias": "",
+          "quote": "I should probably stop trying to build everything at once.",
+          "owner": "self",
+          "intent": "stop multitasking",
+          "status": "decided",
+          "paths": [
+            [
+              "Personal",
+              "Habits"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 2177,
+      "tokens": 609
+    },
+    {
+      "entry": "Add both songs to my list, Yellow and Fix You.",
+      "subjects": "Yellow,Fix You",
+      "intent": "interest",
+      "area": "music",
+      "facts": [
+        {
+          "name": "Yellow",
+          "kind": "song",
+          "alias": "Yellow",
+          "quote": "Add both songs to my list, Yellow",
+          "owner": "self",
+          "intent": "add to list",
+          "status": "pending",
+          "paths": [
+            [
+              "Entertainment",
+              "Music"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "Yellow",
+          "related": [],
+          "style": "list"
+        },
+        {
+          "name": "Fix You",
+          "kind": "song",
+          "alias": "Fix You",
+          "quote": "and Fix You.",
+          "owner": "self",
+          "intent": "add to list",
+          "status": "pending",
+          "paths": [
+            [
+              "Entertainment",
+              "Music"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "Fix You",
+          "related": [],
+          "style": "list"
+        }
+      ],
+      "ms": 1576,
+      "tokens": 734
+    },
+    {
+      "entry": "A Framework laptop might be perfect for me.",
+      "subjects": "Framework",
+      "intent": "tentative",
+      "area": "tech",
+      "facts": [
+        {
+          "name": "Framework laptop",
+          "kind": "laptop",
+          "alias": "Framework laptop",
+          "quote": "A Framework laptop might be perfect for me.",
+          "owner": "self",
+          "intent": "evaluate suitability",
+          "status": "pending evaluation",
+          "paths": [
+            [
+              "Technology",
+              "Hardware"
+            ]
+          ],
+          "options": [
+            "Framework Computer | company | Technology/Hardware",
+            "Framework Laptop | product | Technology/Hardware"
+          ],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1887,
+      "tokens": 677
+    },
+    {
+      "entry": "I bought the laptop I was talking about last month.",
+      "subjects": "Framework",
+      "intent": "purchase",
+      "area": "tech",
+      "facts": [
+        {
+          "name": "laptop",
+          "kind": "electronic device",
+          "alias": "the laptop",
+          "quote": "I bought the laptop I was talking about last month.",
+          "owner": "self",
+          "intent": "bought",
+          "status": "purchased",
+          "paths": [
+            [
+              "Technology",
+              "Hardware"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "list"
+        }
+      ],
+      "ms": 1560,
+      "tokens": 653
+    },
+    {
+      "entry": "Forget that idea for now.",
+      "subjects": "idea",
+      "intent": "ambiguous",
+      "area": "personal",
+      "facts": [
+        {
+          "name": "personal productivity",
+          "kind": "habit",
+          "alias": "that idea",
+          "quote": "Forget that idea for now.",
+          "owner": "self",
+          "intent": "abandon",
+          "status": "decided",
+          "paths": [
+            [
+              "Personal",
+              "Habits"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1298,
+      "tokens": 641
+    },
+    {
+      "entry": "Mercury is fascinating.",
+      "subjects": "Mercury",
+      "intent": "ambiguous",
+      "area": "personal",
+      "facts": [
+        {
+          "name": "Mercury",
+          "kind": "planet",
+          "alias": "Mercury",
+          "quote": "Mercury is fascinating.",
+          "owner": "self",
+          "intent": "find fascinating",
+          "status": "noted",
+          "paths": [
+            [
+              "Science",
+              "Astronomy"
+            ]
+          ],
+          "options": [
+            "Mercury | planet | Science/Astronomy",
+            "Mercury | element | Science/Chemistry",
+            "Mercury | Roman deity | Culture/Mythology"
+          ],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1467,
+      "tokens": 675
+    },
+    {
+      "entry": "Started learning Rust.",
+      "subjects": "Rust",
+      "intent": "started",
+      "area": "learn",
+      "facts": [
+        {
+          "name": "Rust",
+          "kind": "programming language",
+          "alias": "Rust",
+          "quote": "Started learning Rust.",
+          "owner": "self",
+          "intent": "learn",
+          "status": "in progress",
+          "paths": [
+            [
+              "Technology",
+              "Programming"
+            ]
+          ],
+          "options": [
+            "Rust | programming language | Technology/Programming",
+            "Rust | oxide | Chemistry/Materials"
+          ],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1655,
+      "tokens": 661
+    },
+    {
+      "entry": "Apple is getting ridiculously expensive.",
+      "subjects": "Apple",
+      "intent": "ambiguous",
+      "area": "personal",
+      "facts": [
+        {
+          "name": "Apple",
+          "kind": "company",
+          "alias": "Apple",
+          "quote": "Apple is getting ridiculously expensive.",
+          "owner": "self",
+          "intent": "evaluate pricing",
+          "status": "critical",
+          "paths": [
+            [
+              "Technology",
+              "Hardware"
+            ]
+          ],
+          "options": [
+            "Apple | company | Technology/Hardware",
+            "Apple Inc. | corporation | Business/Technology"
+          ],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 901,
+      "tokens": 657
+    },
+    {
+      "entry": "One day I'll see Kyoto in spring.",
+      "subjects": "Kyoto",
+      "intent": "interest",
+      "area": "travel",
+      "facts": [
+        {
+          "name": "Kyoto",
+          "kind": "city",
+          "alias": "Kyoto",
+          "quote": "I'll see Kyoto in spring.",
+          "owner": "self",
+          "intent": "visit",
+          "status": "pending",
+          "paths": [
+            [
+              "Travel",
+              "Destinations"
+            ]
+          ],
+          "options": [
+            "Kyoto|city|Travel/Destinations"
+          ],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1255,
+      "tokens": 662
+    },
+    {
+      "entry": "I watched a three-hour networking course but honestly understood nothing.",
+      "subjects": "network",
+      "intent": "confused",
+      "area": "learn",
+      "facts": [
+        {
+          "name": "networking course",
+          "kind": "online course",
+          "alias": "networking course",
+          "quote": "watched a three-hour networking course",
+          "owner": "self",
+          "intent": "learn networking",
+          "status": "completed watch",
+          "paths": [
+            [
+              "Education",
+              "Courses"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        },
+        {
+          "name": "networking course",
+          "kind": "online course",
+          "alias": "networking course",
+          "quote": "understood nothing",
+          "owner": "self",
+          "intent": "understand course material",
+          "status": "failed",
+          "paths": [
+            [
+              "Education",
+              "Courses"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1085,
+      "tokens": 771
+    },
+    {
+      "entry": "I finished the game, but I still want to play the sequel.",
+      "subjects": "game,sequel",
+      "intent": "ambiguous",
+      "area": "game",
+      "facts": [
+        {
+          "name": "Game",
+          "kind": "video game",
+          "alias": "game",
+          "quote": "I finished the game",
+          "owner": "self",
+          "intent": "finish",
+          "status": "completed",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        },
+        {
+          "name": "Game Sequel",
+          "kind": "video game",
+          "alias": "the sequel",
+          "quote": "I still want to play the sequel",
+          "owner": "self",
+          "intent": "play",
+          "status": "pending",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "Game"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 1035,
+      "tokens": 761
+    },
+    {
+      "entry": "I wasn't talking about the movie, I meant the book.",
+      "subjects": "book",
+      "intent": "ambiguous",
+      "area": "book",
+      "facts": [
+        {
+          "name": "The Book",
+          "kind": "work of literature",
+          "alias": "the book",
+          "quote": "I meant the book.",
+          "owner": "self",
+          "intent": "clarify reference",
+          "status": "referenced",
+          "paths": [
+            [
+              "Entertainment",
+              "Literature"
+            ]
+          ],
+          "options": [
+            "The Book|creative work|Literature",
+            "The Book|record of history|Literature"
+          ],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        },
+        {
+          "name": "The Movie",
+          "kind": "film",
+          "alias": "the movie",
+          "quote": "I wasn't talking about the movie",
+          "owner": "self",
+          "intent": "negate reference",
+          "status": "excluded",
+          "paths": [
+            [
+              "Entertainment",
+              "Film"
+            ]
+          ],
+          "options": [
+            "The Movie|film|Film",
+            "The Movie|film franchise|Film"
+          ],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1428,
+      "tokens": 804
+    },
+    {
+      "entry": "Started building Finch, a noise monitor for school.",
+      "subjects": "Finch",
+      "intent": "started",
+      "area": "project",
+      "facts": [
+        {
+          "name": "Finch",
+          "kind": "noise monitor",
+          "alias": "Finch",
+          "quote": "Started building Finch, a noise monitor for school.",
+          "owner": "self",
+          "intent": "build",
+          "status": "in progress",
+          "paths": [
+            [
+              "Technology",
+              "Hardware Projects"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 2860,
+      "tokens": 637
+    },
+    {
+      "entry": "Finch keeps firing duplicate alerts in class.",
+      "subjects": "alert",
+      "intent": "issue",
+      "area": "project",
+      "facts": [
+        {
+          "name": "Finch",
+          "kind": "noise monitor",
+          "alias": "Finch",
+          "quote": "Finch keeps firing duplicate alerts in class.",
+          "owner": "self",
+          "intent": "fix duplicate alerts",
+          "status": "in progress",
+          "paths": [
+            [
+              "Technology",
+              "Hardware Projects"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1284,
+      "tokens": 633
+    },
+    {
+      "entry": "The problem with those alerts is finally solved.",
+      "subjects": "alert",
+      "intent": "solved",
+      "area": "project",
+      "facts": [
+        {
+          "name": "Alerts",
+          "kind": "system notification",
+          "alias": "those alerts",
+          "quote": "The problem with those alerts is finally solved.",
+          "owner": "self",
+          "intent": "solve technical issue",
+          "status": "resolved",
+          "paths": [
+            [
+              "Personal",
+              "Productivity"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 844,
+      "tokens": 640
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Finally got a Switch and started playing Hollow Knight.",
+      "subjects": "Hollow Knight",
+      "intent": "started",
+      "area": "game",
+      "facts": [
+        {
+          "name": "Switch",
+          "kind": "video game console",
+          "alias": "Switch",
+          "quote": "Finally got a Switch",
+          "owner": "self",
+          "intent": "got",
+          "status": "purchased",
+          "paths": [
+            [
+              "Entertainment",
+              "Hardware"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "Hollow Knight"
+          ],
+          "style": "notes"
+        },
+        {
+          "name": "Hollow Knight",
+          "kind": "video game",
+          "alias": "Hollow Knight",
+          "quote": "started playing Hollow Knight.",
+          "owner": "self",
+          "intent": "started playing",
+          "status": "in progress",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "Hollow Knight",
+          "related": [
+            "Switch"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 2105,
+      "tokens": 764
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Beat Hollow Knight last night!",
+      "subjects": "Hollow Knight",
+      "intent": "completed",
+      "area": "game",
+      "facts": [
+        {
+          "name": "Hollow Knight",
+          "kind": "video game",
+          "alias": "Hollow Knight",
+          "quote": "Beat Hollow Knight last night!",
+          "owner": "self",
+          "intent": "beat",
+          "status": "completed",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "Hollow Knight",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1267,
+      "tokens": 632
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Mujhe Minecraft nahi khelna ab.",
+      "subjects": "Minecraft",
+      "intent": "cancel",
+      "area": "game",
+      "facts": [
+        {
+          "name": "Minecraft",
+          "kind": "video game",
+          "alias": "Minecraft",
+          "quote": "Mujhe Minecraft nahi khelna ab.",
+          "owner": "self",
+          "intent": "will not play",
+          "status": "stopped",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6352,
+      "tokens": 630
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Di wants to get Stardew Valley, I just like watching her play.",
+      "subjects": "Stardew Valley",
+      "intent": "other",
+      "area": "game",
+      "facts": [
+        {
+          "name": "Di",
+          "kind": "person",
+          "alias": "Di",
+          "quote": "Di wants to get Stardew Valley",
+          "owner": "Di",
+          "intent": "wants to get",
+          "status": "pending",
+          "paths": [
+            [
+              "Social",
+              "People"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "Stardew Valley"
+          ],
+          "style": "notes"
+        },
+        {
+          "name": "Stardew Valley",
+          "kind": "video game",
+          "alias": "Stardew Valley",
+          "quote": "Di wants to get Stardew Valley",
+          "owner": "Di",
+          "intent": "wants to get",
+          "status": "pending",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "Stardew Valley",
+          "related": [
+            "Di"
+          ],
+          "style": "notes"
+        },
+        {
+          "name": "Stardew Valley",
+          "kind": "video game",
+          "alias": "Stardew Valley",
+          "quote": "I just like watching her play.",
+          "owner": "self",
+          "intent": "like watching",
+          "status": "ongoing",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "Stardew Valley",
+          "related": [
+            "Di"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 2121,
+      "tokens": 918
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "My chess blitz rating hit 900.",
+      "subjects": "chess",
+      "intent": "achievement",
+      "area": "game",
+      "facts": [
+        {
+          "name": "Chess",
+          "kind": "video game",
+          "alias": "chess blitz",
+          "quote": "My chess blitz rating hit 900.",
+          "owner": "self",
+          "intent": "reached 900 rating",
+          "status": "900 rating",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1732,
+      "tokens": 644
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Portal 2 co-op looks fun, maybe someday.",
+      "subjects": "Portal",
+      "intent": "tentative",
+      "area": "game",
+      "facts": [
+        {
+          "name": "Portal 2",
+          "kind": "video game",
+          "alias": "Portal 2",
+          "quote": "Portal 2 co-op looks fun, maybe someday.",
+          "owner": "self",
+          "intent": "play co-op someday",
+          "status": "pending",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 7047,
+      "tokens": 649
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Maine aaj Hades uninstall kar diya.",
+      "subjects": "Hades",
+      "intent": "removed",
+      "area": "game",
+      "facts": [
+        {
+          "name": "Hades",
+          "kind": "video game",
+          "alias": "Hades",
+          "quote": "Maine aaj Hades uninstall kar diya.",
+          "owner": "self",
+          "intent": "uninstall",
+          "status": "uninstalled",
+          "paths": [
+            [
+              "Entertainment",
+              "Games"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1919,
+      "tokens": 633
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Rewatched Arrival. Still incredible.",
+      "subjects": "Arrival",
+      "intent": "watched",
+      "area": "movie",
+      "facts": [
+        {
+          "name": "Arrival",
+          "kind": "film",
+          "alias": "Arrival",
+          "quote": "Rewatched Arrival.",
+          "owner": "self",
+          "intent": "rewatched",
+          "status": "watched",
+          "paths": [
+            [
+              "Entertainment",
+              "Movies"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "Arrival",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 2669,
+      "tokens": 629
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Read the first half of Dune.",
+      "subjects": "Dune",
+      "intent": "started",
+      "area": "book",
+      "facts": [
+        {
+          "name": "Dune",
+          "kind": "novel",
+          "alias": "Dune",
+          "quote": "Read the first half of Dune.",
+          "owner": "self",
+          "intent": "read",
+          "status": "half read",
+          "paths": [
+            [
+              "Entertainment",
+              "Books"
+            ]
+          ],
+          "options": [
+            "Dune | novel | Entertainment/Books",
+            "Dune | film | Entertainment/Movies"
+          ],
+          "publicTitle": "Dune",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1706,
+      "tokens": 659
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Finished Dune, the ending floored me.",
+      "subjects": "Dune",
+      "intent": "completed",
+      "area": "book",
+      "facts": [
+        {
+          "name": "Dune",
+          "kind": "book",
+          "alias": "Dune",
+          "quote": "Finished Dune, the ending floored me.",
+          "owner": "self",
+          "intent": "finished",
+          "status": "finished",
+          "paths": [
+            [
+              "Entertainment",
+              "Books"
+            ]
+          ],
+          "options": [
+            "Dune | novel | Entertainment/Books",
+            "Dune | film | Entertainment/Movies"
+          ],
+          "publicTitle": "Dune",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 7245,
+      "tokens": 662
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Aaj phir se Yellow suna.",
+      "subjects": "Yellow",
+      "intent": "listened",
+      "area": "music",
+      "facts": [
+        {
+          "name": "Yellow",
+          "kind": "song",
+          "alias": "Yellow",
+          "quote": "Aaj phir se Yellow suna.",
+          "owner": "self",
+          "intent": "relisten",
+          "status": "listened",
+          "paths": [
+            [
+              "Entertainment",
+              "Music"
+            ]
+          ],
+          "options": [
+            "Yellow | song | Entertainment/Music",
+            "Yellow | album | Entertainment/Music"
+          ],
+          "publicTitle": "Yellow",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 3436,
+      "tokens": 653
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Fix You is still on my playlist.",
+      "subjects": "Fix You",
+      "intent": "saved",
+      "area": "music",
+      "facts": [
+        {
+          "name": "Fix You",
+          "kind": "song",
+          "alias": "Fix You",
+          "quote": "Fix You is still on my playlist.",
+          "owner": "self",
+          "intent": "keep listening",
+          "status": "ongoing",
+          "paths": [
+            [
+              "Entertainment",
+              "Music"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "Fix You",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 8765,
+      "tokens": 634
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Bought a secondhand copy of Beloved.",
+      "subjects": "Beloved",
+      "intent": "purchase",
+      "area": "book",
+      "facts": [
+        {
+          "name": "Beloved",
+          "kind": "book",
+          "alias": "Beloved",
+          "quote": "Bought a secondhand copy of Beloved.",
+          "owner": "self",
+          "intent": "bought",
+          "status": "owned",
+          "paths": [
+            [
+              "Entertainment",
+              "Books"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "Beloved",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 4883,
+      "tokens": 631
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Mujhe Spirited Away dekhni hai.",
+      "subjects": "Spirited Away",
+      "intent": "interest",
+      "area": "movie",
+      "facts": [
+        {
+          "name": "Spirited Away",
+          "kind": "film",
+          "alias": "Spirited Away",
+          "quote": "Mujhe Spirited Away dekhni hai.",
+          "owner": "self",
+          "intent": "want to watch",
+          "status": "pending",
+          "paths": [
+            [
+              "Entertainment",
+              "Movies"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "Spirited Away",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1229,
+      "tokens": 643
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Tried learning recursion but the base case confuses me.",
+      "subjects": "recursion",
+      "intent": "confused",
+      "area": "learn",
+      "facts": [
+        {
+          "name": "recursion",
+          "kind": "concept",
+          "alias": "recursion",
+          "quote": "Tried learning recursion",
+          "owner": "self",
+          "intent": "tried learning",
+          "status": "confused",
+          "paths": [
+            [
+              "Education",
+              "Programming"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 7303,
+      "tokens": 631
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Recursion finally clicked after drawing the stack!",
+      "subjects": "recursion",
+      "intent": "understood",
+      "area": "learn",
+      "facts": [
+        {
+          "name": "recursion",
+          "kind": "concept",
+          "alias": "Recursion",
+          "quote": "Recursion finally clicked after drawing the stack!",
+          "owner": "self",
+          "intent": "understood",
+          "status": "clicked",
+          "paths": [
+            [
+              "Education",
+              "Programming"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6919,
+      "tokens": 631
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Kal calculus ka lecture dekha.",
+      "subjects": "calculus",
+      "intent": "explore",
+      "area": "learn",
+      "facts": [
+        {
+          "name": "calculus",
+          "kind": "subject",
+          "alias": "calculus",
+          "quote": "Kal calculus ka lecture dekha.",
+          "owner": "self",
+          "intent": "watched lecture",
+          "status": "watched",
+          "paths": [
+            [
+              "Education",
+              "Mathematics"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 5523,
+      "tokens": 628
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "SQL joins ab samajh aa gaye.",
+      "subjects": "join",
+      "intent": "understood",
+      "area": "learn",
+      "facts": [
+        {
+          "name": "SQL joins",
+          "kind": "concept",
+          "alias": "SQL joins",
+          "quote": "SQL joins ab samajh aa gaye.",
+          "owner": "self",
+          "intent": "understand",
+          "status": "clicked",
+          "paths": [
+            [
+              "Education",
+              "Programming"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 5969,
+      "tokens": 626
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "I watched a video about paging and segmentation.",
+      "subjects": "paging,segmentation",
+      "intent": "explore",
+      "area": "learn",
+      "facts": [
+        {
+          "name": "paging and segmentation",
+          "kind": "concept",
+          "alias": "paging and segmentation",
+          "quote": "watched a video about paging and segmentation.",
+          "owner": "self",
+          "intent": "watched",
+          "status": "watched",
+          "paths": [
+            [
+              "Education",
+              "Computer Science"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "list"
+        }
+      ],
+      "ms": 6494,
+      "tokens": 627
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Paging is still confusing.",
+      "subjects": "paging",
+      "intent": "confused",
+      "area": "learn",
+      "facts": [
+        {
+          "name": "paging and segmentation",
+          "kind": "concept",
+          "alias": "Paging",
+          "quote": "Paging is still confusing.",
+          "owner": "self",
+          "intent": "is still confusing",
+          "status": "confusing",
+          "paths": [
+            [
+              "Education",
+              "Computer Science"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 7938,
+      "tokens": 624
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Finally understood paging via the library analogy.",
+      "subjects": "paging",
+      "intent": "understood",
+      "area": "learn",
+      "facts": [
+        {
+          "name": "paging and segmentation",
+          "kind": "concept",
+          "alias": "paging",
+          "quote": "Finally understood paging via the library analogy.",
+          "owner": "self",
+          "intent": "understood",
+          "status": "clicked",
+          "paths": [
+            [
+              "Education",
+              "Computer Science"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 7663,
+      "tokens": 625
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Implemented offline mode in Finch.",
+      "subjects": "offline",
+      "intent": "completed",
+      "area": "project",
+      "facts": [
+        {
+          "name": "offline mode",
+          "kind": "feature",
+          "alias": "offline mode",
+          "quote": "Implemented offline mode in Finch.",
+          "owner": "self",
+          "intent": "implemented",
+          "status": "implemented",
+          "paths": [
+            [
+              "Projects",
+              "Finch"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "Finch"
+          ],
+          "style": "notes"
+        },
+        {
+          "name": "Finch",
+          "kind": "project",
+          "alias": "Finch",
+          "quote": "Implemented offline mode in Finch.",
+          "owner": "self",
+          "intent": "implemented offline mode",
+          "status": "updated",
+          "paths": [
+            [
+              "Projects"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "offline mode"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 15621,
+      "tokens": 749
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Maybe Finch needs a quiet mode too.",
+      "subjects": "quiet",
+      "intent": "tentative",
+      "area": "project",
+      "facts": [
+        {
+          "name": "quiet mode",
+          "kind": "feature",
+          "alias": "quiet mode",
+          "quote": "Maybe Finch needs a quiet mode too.",
+          "owner": "self",
+          "intent": "contemplate adding",
+          "status": "considered",
+          "paths": [
+            [
+              "Projects",
+              "Finch"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "Finch"
+          ],
+          "style": "notes"
+        },
+        {
+          "name": "Finch",
+          "kind": "project",
+          "alias": "Finch",
+          "quote": "Maybe Finch needs a quiet mode too.",
+          "owner": "self",
+          "intent": "need",
+          "status": "updated",
+          "paths": [
+            [
+              "Projects"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "quiet mode"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 1395,
+      "tokens": 753
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Scrapped the quiet mode idea.",
+      "subjects": "quiet",
+      "intent": "cancel",
+      "area": "project",
+      "facts": [
+        {
+          "name": "quiet mode",
+          "kind": "feature",
+          "alias": "quiet mode idea",
+          "quote": "Scrapped the quiet mode idea.",
+          "owner": "self",
+          "intent": "scrapped",
+          "status": "scrapped",
+          "paths": [
+            [
+              "Projects",
+              "Finch"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "Finch"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 5406,
+      "tokens": 633
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Building a recipe site called Crumb.",
+      "subjects": "Crumb",
+      "intent": "started",
+      "area": "project",
+      "facts": [
+        {
+          "name": "Crumb",
+          "kind": "website",
+          "alias": "Crumb",
+          "quote": "Building a recipe site called Crumb.",
+          "owner": "self",
+          "intent": "am building",
+          "status": "in progress",
+          "paths": [
+            [
+              "Projects",
+              "Crumb"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6034,
+      "tokens": 626
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Crumb's search is painfully slow.",
+      "subjects": "search",
+      "intent": "issue",
+      "area": "project",
+      "facts": [
+        {
+          "name": "Crumb",
+          "kind": "website",
+          "alias": "Crumb",
+          "quote": "Crumb's search is painfully slow.",
+          "owner": "self",
+          "intent": "is painfully slow",
+          "status": "in progress",
+          "paths": [
+            [
+              "Projects",
+              "Crumb"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 5404,
+      "tokens": 629
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Caching fixed Crumb search.",
+      "subjects": "search",
+      "intent": "solved",
+      "area": "project",
+      "facts": [
+        {
+          "name": "Crumb",
+          "kind": "website",
+          "alias": "Crumb",
+          "quote": "Caching fixed Crumb search.",
+          "owner": "self",
+          "intent": "fixed",
+          "status": "in progress",
+          "paths": [
+            [
+              "Projects",
+              "Crumb"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 7562,
+      "tokens": 621
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Crumb launched today!",
+      "subjects": "Crumb",
+      "intent": "completed",
+      "area": "project",
+      "facts": [
+        {
+          "name": "Crumb",
+          "kind": "website",
+          "alias": "Crumb",
+          "quote": "Crumb launched today!",
+          "owner": "self",
+          "intent": "launched",
+          "status": "launched",
+          "paths": [
+            [
+              "Projects",
+              "Crumb"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6652,
+      "tokens": 618
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Missed the ferry in Kochi.",
+      "subjects": "Kochi",
+      "intent": "experience",
+      "area": "travel",
+      "facts": [
+        {
+          "name": "ferry",
+          "kind": "transportation",
+          "alias": "ferry",
+          "quote": "Missed the ferry in Kochi.",
+          "owner": "self",
+          "intent": "missed",
+          "status": "missed",
+          "paths": [
+            [
+              "Travel",
+              "Commute"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6434,
+      "tokens": 620
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Walked all the way to the lighthouse in Goa.",
+      "subjects": "Goa",
+      "intent": "experience",
+      "area": "travel",
+      "facts": [
+        {
+          "name": "lighthouse in Goa",
+          "kind": "landmark",
+          "alias": "lighthouse",
+          "quote": "Walked all the way to the lighthouse in Goa.",
+          "owner": "self",
+          "intent": "walked",
+          "status": "completed",
+          "paths": [
+            [
+              "Travel",
+              "Sightseeing"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "list"
+        }
+      ],
+      "ms": 6592,
+      "tokens": 634
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Cancelled my Paris trip.",
+      "subjects": "Paris",
+      "intent": "cancel",
+      "area": "travel",
+      "facts": [
+        {
+          "name": "Paris trip",
+          "kind": "trip",
+          "alias": "Paris trip",
+          "quote": "Cancelled my Paris trip.",
+          "owner": "self",
+          "intent": "cancelled",
+          "status": "cancelled",
+          "paths": [
+            [
+              "Travel"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 8636,
+      "tokens": 619
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Maa ko Ladakh jana hai.",
+      "subjects": "Ladakh",
+      "intent": "other",
+      "area": "travel",
+      "facts": [
+        {
+          "name": "Ladakh",
+          "kind": "destination",
+          "alias": "Ladakh",
+          "quote": "Maa ko Ladakh jana hai.",
+          "owner": "Maa",
+          "intent": "want to visit",
+          "status": "desired",
+          "paths": [
+            [
+              "Travel"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1168,
+      "tokens": 624
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Is Asterion worth trying?",
+      "subjects": "Asterion",
+      "intent": "ambiguous",
+      "area": "personal",
+      "facts": [
+        {
+          "name": "Asterion",
+          "kind": "software",
+          "alias": "Asterion",
+          "quote": "Is Asterion worth trying?",
+          "owner": "self",
+          "intent": "evaluate trying",
+          "status": "undecided",
+          "paths": [
+            [
+              "Projects",
+              "Software"
+            ]
+          ],
+          "options": [
+            "Asterion | software | Projects/Software",
+            "Asterion | video game | Entertainment/Games"
+          ],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1227,
+      "tokens": 649
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Heard about Qobuz, curious.",
+      "subjects": "Qobuz",
+      "intent": "interest",
+      "area": "music",
+      "facts": [
+        {
+          "name": "Qobuz",
+          "kind": "service",
+          "alias": "Qobuz",
+          "quote": "Heard about Qobuz, curious.",
+          "owner": "self",
+          "intent": "am curious",
+          "status": "untested",
+          "paths": [
+            [
+              "Media",
+              "Music"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 7185,
+      "tokens": 628
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Want to check out Tunic.",
+      "subjects": "Tunic",
+      "intent": "ambiguous",
+      "area": "personal",
+      "facts": [
+        {
+          "name": "Tunic",
+          "kind": "video game",
+          "alias": "Tunic",
+          "quote": "Want to check out Tunic.",
+          "owner": "self",
+          "intent": "want to check out",
+          "status": "untested",
+          "paths": [
+            [
+              "Media",
+              "Games"
+            ]
+          ],
+          "options": [
+            "Tunic | video game | Media/Games",
+            "Tunic | clothing line | Shopping/Apparel"
+          ],
+          "publicTitle": "Tunic",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 8011,
+      "tokens": 659
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Thinking of trying Obsidian.",
+      "subjects": "Obsidian",
+      "intent": "ambiguous",
+      "area": "personal",
+      "facts": [
+        {
+          "name": "Obsidian",
+          "kind": "software",
+          "alias": "Obsidian",
+          "quote": "Thinking of trying Obsidian.",
+          "owner": "self",
+          "intent": "considering trying",
+          "status": "contemplated",
+          "paths": [
+            [
+              "Productivity",
+              "Notes"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 7363,
+      "tokens": 621
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "What is Mubi like?",
+      "subjects": "Mubi",
+      "intent": "interest",
+      "area": "movie",
+      "facts": [
+        {
+          "name": "Mubi",
+          "kind": "service",
+          "alias": "Mubi",
+          "quote": "What is Mubi like?",
+          "owner": "self",
+          "intent": "wonder",
+          "status": "untested",
+          "paths": [
+            [
+              "Media",
+              "Streaming"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 5906,
+      "tokens": 621
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Jordan is amazing.",
+      "subjects": "Jordan",
+      "intent": "ambiguous",
+      "area": "personal",
+      "facts": [
+        {
+          "name": "Jordan",
+          "kind": "person",
+          "alias": "Jordan",
+          "quote": "Jordan is amazing.",
+          "owner": "self",
+          "intent": "admire",
+          "status": "amazing",
+          "paths": [
+            [
+              "Social",
+              "People"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6325,
+      "tokens": 618
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Phoenix is back!",
+      "subjects": "Phoenix",
+      "intent": "ambiguous",
+      "area": "personal",
+      "facts": [
+        {
+          "name": "Phoenix",
+          "kind": "musical artist",
+          "alias": "Phoenix",
+          "quote": "Phoenix is back!",
+          "owner": "self",
+          "intent": "returned",
+          "status": "active",
+          "paths": [
+            [
+              "Media",
+              "Music"
+            ]
+          ],
+          "options": [
+            "Phoenix | band | Media/Music",
+            "Phoenix | album | Media/Music"
+          ],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6462,
+      "tokens": 641
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Jaguar looks beautiful.",
+      "subjects": "Jaguar",
+      "intent": "ambiguous",
+      "area": "personal",
+      "facts": [
+        {
+          "name": "Jaguar",
+          "kind": "car",
+          "alias": "Jaguar",
+          "quote": "Jaguar looks beautiful.",
+          "owner": "self",
+          "intent": "admire",
+          "status": "appreciated",
+          "paths": [
+            [
+              "Automotive",
+              "Vehicles"
+            ]
+          ],
+          "options": [
+            "Jaguar | car | Automotive/Vehicles",
+            "Jaguar | wildlife | Nature/Animals"
+          ],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6966,
+      "tokens": 650
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Bas aaj pottery try ki.",
+      "subjects": "pottery",
+      "intent": "experience",
+      "area": "craft",
+      "facts": [
+        {
+          "name": "pottery",
+          "kind": "craft",
+          "alias": "pottery",
+          "quote": "Bas aaj pottery try ki.",
+          "owner": "self",
+          "intent": "tried",
+          "status": "tried",
+          "paths": [
+            [
+              "Hobbies",
+              "Crafts"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6297,
+      "tokens": 622
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Mujhe photograpy seekhni hai.",
+      "subjects": "photography",
+      "intent": "interest",
+      "area": "learn",
+      "facts": [
+        {
+          "name": "photography",
+          "kind": "skill",
+          "alias": "photograpy",
+          "quote": "Mujhe photograpy seekhni hai.",
+          "owner": "self",
+          "intent": "want to learn",
+          "status": "desired",
+          "paths": [
+            [
+              "Hobbies",
+              "Skills"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6311,
+      "tokens": 629
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Gitar bajana seekh raha hu.",
+      "subjects": "guitar",
+      "intent": "started",
+      "area": "music",
+      "facts": [
+        {
+          "name": "guitar",
+          "kind": "instrument",
+          "alias": "Gitar",
+          "quote": "Gitar bajana seekh raha hu.",
+          "owner": "self",
+          "intent": "am learning to play",
+          "status": "learning",
+          "paths": [
+            [
+              "Hobbies",
+              "Music"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1130,
+      "tokens": 624
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Aaj ghar pe ramen banaya.",
+      "subjects": "ramen",
+      "intent": "experience",
+      "area": "food",
+      "facts": [
+        {
+          "name": "ramen",
+          "kind": "dish",
+          "alias": "ramen",
+          "quote": "Aaj ghar pe ramen banaya.",
+          "owner": "self",
+          "intent": "made",
+          "status": "completed",
+          "paths": [
+            [
+              "Food",
+              "Cooking"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 7385,
+      "tokens": 619
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "No longer interested in salsa classes.",
+      "subjects": "salsa",
+      "intent": "cancel",
+      "area": "dance",
+      "facts": [
+        {
+          "name": "salsa classes",
+          "kind": "class",
+          "alias": "salsa classes",
+          "quote": "No longer interested in salsa classes.",
+          "owner": "self",
+          "intent": "be no longer interested",
+          "status": "lost interest",
+          "paths": [
+            [
+              "Hobbies",
+              "Dance"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6341,
+      "tokens": 627
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Won't be buying that drone.",
+      "subjects": "drone",
+      "intent": "cancel",
+      "area": "tech",
+      "facts": [
+        {
+          "name": "drone",
+          "kind": "gadget",
+          "alias": "drone",
+          "quote": "Won't be buying that drone.",
+          "owner": "self",
+          "intent": "will not buy",
+          "status": "rejected",
+          "paths": [
+            [
+              "Hobbies",
+              "Tech"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 2865,
+      "tokens": 624
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Never actually signed up for karate.",
+      "subjects": "karate",
+      "intent": "negative",
+      "area": "sport",
+      "facts": [
+        {
+          "name": "karate",
+          "kind": "martial art",
+          "alias": "karate",
+          "quote": "Never actually signed up for karate.",
+          "owner": "self",
+          "intent": "did not sign up",
+          "status": "rejected",
+          "paths": [
+            [
+              "Hobbies",
+              "Sports"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 8787,
+      "tokens": 622
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "My uncle plans to run a marathon.",
+      "subjects": "marathon",
+      "intent": "other",
+      "area": "sport",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "uncle",
+          "kind": "person",
+          "alias": "uncle",
+          "quote": "My uncle plans to run a marathon.",
+          "owner": "uncle",
+          "intent": "plans to run",
+          "status": "planning",
+          "paths": [
+            [
+              "Social",
+              "People"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "marathon"
+          ],
+          "style": "notes"
+        },
+        {
+          "needsClarification": false,
+          "name": "marathon",
+          "kind": "sport",
+          "alias": "marathon",
+          "quote": "My uncle plans to run a marathon.",
+          "owner": "uncle",
+          "intent": "plans to run",
+          "status": "planned",
+          "paths": [
+            [
+              "Hobbies",
+              "Sports"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "uncle"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 8008,
+      "tokens": 819
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "A friend started fencing.",
+      "subjects": "fencing",
+      "intent": "other",
+      "area": "sport",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "fencing",
+          "kind": "sport",
+          "alias": "fencing",
+          "quote": "A friend started fencing.",
+          "owner": "other",
+          "intent": "started",
+          "status": "started",
+          "paths": [
+            [
+              "Hobbies",
+              "Sports"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "friend"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 784,
+      "tokens": 668
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Dad collects postage stamps.",
+      "subjects": "stamp",
+      "intent": "other",
+      "area": "hobby",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "Dad",
+          "kind": "person",
+          "alias": "Dad",
+          "quote": "Dad",
+          "owner": "other",
+          "intent": "collects",
+          "status": "active",
+          "paths": [
+            [
+              "Social",
+              "People"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "postage stamps"
+          ],
+          "style": "notes"
+        },
+        {
+          "needsClarification": false,
+          "name": "postage stamps",
+          "kind": "collectible",
+          "alias": "postage stamps",
+          "quote": "postage stamps",
+          "owner": "other",
+          "intent": "are collected",
+          "status": "active",
+          "paths": [
+            [
+              "Hobbies",
+              "Collecting"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "Dad"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 4331,
+      "tokens": 796
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Still want to visit Kyoto in spring.",
+      "subjects": "Kyoto",
+      "intent": "interest",
+      "area": "travel",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "Kyoto",
+          "kind": "city",
+          "alias": "Kyoto",
+          "quote": "Still want to visit Kyoto in spring.",
+          "owner": "self",
+          "intent": "want to visit",
+          "status": "active",
+          "paths": [
+            [
+              "Travel",
+              "Destinations"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 8095,
+      "tokens": 682
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "I still really like Arrival.",
+      "subjects": "Arrival",
+      "intent": "opinion",
+      "area": "movie",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "Arrival",
+          "kind": "movie",
+          "alias": "Arrival",
+          "quote": "I still really like Arrival.",
+          "owner": "self",
+          "intent": "like",
+          "status": "active",
+          "paths": [
+            [
+              "Media",
+              "Movies"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 5274,
+      "tokens": 674
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Crumb has launched, as I said before.",
+      "subjects": "Crumb",
+      "intent": "completed",
+      "area": "project",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "Crumb",
+          "kind": "software",
+          "alias": "Crumb",
+          "quote": "Crumb has launched",
+          "owner": "self",
+          "intent": "launched",
+          "status": "launched",
+          "paths": [
+            [
+              "Technology",
+              "Software"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 5073,
+      "tokens": 672
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Still confused about recursion's time complexity.",
+      "subjects": "recursion",
+      "intent": "confused",
+      "area": "learn",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "recursion's time complexity",
+          "kind": "concept",
+          "alias": "recursion's time complexity",
+          "quote": "Still confused about recursion's time complexity.",
+          "owner": "self",
+          "intent": "am confused about",
+          "status": "unresolved",
+          "paths": [
+            [
+              "Studies",
+              "Computer Science"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 3716,
+      "tokens": 688
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "The Framework laptop arrived.",
+      "subjects": "Framework",
+      "intent": "received",
+      "area": "tech",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "Framework laptop",
+          "kind": "laptop",
+          "alias": "Framework laptop",
+          "quote": "The Framework laptop arrived.",
+          "owner": "self",
+          "intent": "arrived",
+          "status": "arrived",
+          "paths": [
+            [
+              "Technology",
+              "Hardware"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1495,
+      "tokens": 678
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Sold my Switch.",
+      "subjects": "Switch",
+      "intent": "sold",
+      "area": "tech",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "Switch",
+          "kind": "game console",
+          "alias": "Switch",
+          "quote": "Sold my Switch.",
+          "owner": "self",
+          "intent": "sold",
+          "status": "sold",
+          "paths": [
+            [
+              "Technology",
+              "Hardware"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "list"
+        }
+      ],
+      "ms": 8455,
+      "tokens": 674
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Started knitting and finished a scarf.",
+      "subjects": "knitting,scarf",
+      "intent": "completed",
+      "area": "craft",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "knitting",
+          "kind": "craft",
+          "alias": "knitting",
+          "quote": "Started knitting",
+          "owner": "self",
+          "intent": "started",
+          "status": "started",
+          "paths": [
+            [
+              "Hobbies",
+              "Crafts"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "scarf"
+          ],
+          "style": "notes"
+        },
+        {
+          "needsClarification": false,
+          "name": "scarf",
+          "kind": "clothing item",
+          "alias": "a scarf",
+          "quote": "finished a scarf.",
+          "owner": "self",
+          "intent": "finished",
+          "status": "completed",
+          "paths": [
+            [
+              "Hobbies",
+              "Crafts"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "knitting"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 1770,
+      "tokens": 797
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Read Hamlet and listened to Blue Train.",
+      "subjects": "Hamlet,Blue Train",
+      "intent": "experience",
+      "area": "media",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "Hamlet",
+          "kind": "play",
+          "alias": "Hamlet",
+          "quote": "Read Hamlet",
+          "owner": "self",
+          "intent": "read",
+          "status": "read",
+          "paths": [
+            [
+              "Media",
+              "Books"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        },
+        {
+          "needsClarification": false,
+          "name": "Blue Train",
+          "kind": "album",
+          "alias": "Blue Train",
+          "quote": "listened to Blue Train.",
+          "owner": "self",
+          "intent": "listen",
+          "status": "listened",
+          "paths": [
+            [
+              "Media",
+              "Music"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1824,
+      "tokens": 797
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Baked bread, then took a ceramics class.",
+      "subjects": "bread,ceramics",
+      "intent": "experience",
+      "area": "hobby",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "bread",
+          "kind": "food",
+          "alias": "bread",
+          "quote": "Baked bread",
+          "owner": "self",
+          "intent": "baked",
+          "status": "completed",
+          "paths": [
+            [
+              "Hobbies",
+              "Culinary"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "list"
+        },
+        {
+          "needsClarification": false,
+          "name": "ceramics class",
+          "kind": "class",
+          "alias": "ceramics class",
+          "quote": "took a ceramics class",
+          "owner": "self",
+          "intent": "took",
+          "status": "attended",
+          "paths": [
+            [
+              "Hobbies",
+              "Classes"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "list"
+        }
+      ],
+      "ms": 4597,
+      "tokens": 802
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Ordered a telescope but cancelled the tripod.",
+      "subjects": "telescope,tripod",
+      "intent": "cancel",
+      "area": "hobby",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "telescope",
+          "kind": "optical device",
+          "alias": "telescope",
+          "quote": "Ordered a telescope",
+          "owner": "self",
+          "intent": "ordered",
+          "status": "ordered",
+          "paths": [
+            [
+              "Hobbies",
+              "Equipment"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "tripod"
+          ],
+          "style": "notes"
+        },
+        {
+          "needsClarification": false,
+          "name": "tripod",
+          "kind": "accessory",
+          "alias": "tripod",
+          "quote": "cancelled the tripod",
+          "owner": "self",
+          "intent": "cancelled",
+          "status": "cancelled",
+          "paths": [
+            [
+              "Hobbies",
+              "Equipment"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "telescope"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 8129,
+      "tokens": 815
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Booked a flight to Rome and started Italian.",
+      "subjects": "Rome,Italian",
+      "intent": "started",
+      "area": "travel",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "flight to Rome",
+          "kind": "travel",
+          "alias": "flight to Rome",
+          "quote": "Booked a flight to Rome",
+          "owner": "self",
+          "intent": "booked",
+          "status": "booked",
+          "paths": [
+            [
+              "Travel",
+              "Trips"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "Italian"
+          ],
+          "style": "notes"
+        },
+        {
+          "needsClarification": false,
+          "name": "Italian",
+          "kind": "language",
+          "alias": "Italian",
+          "quote": "started Italian",
+          "owner": "self",
+          "intent": "started",
+          "status": "in progress",
+          "paths": [
+            [
+              "Education",
+              "Languages"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "flight to Rome"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 1340,
+      "tokens": 809
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Learned bobbin lace at the guild today.",
+      "subjects": "lace",
+      "intent": "explore",
+      "area": "craft",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "bobbin lace",
+          "kind": "craft",
+          "alias": "bobbin lace",
+          "quote": "Learned bobbin lace at the guild today.",
+          "owner": "self",
+          "intent": "learned",
+          "status": "in progress",
+          "paths": [
+            [
+              "Hobbies",
+              "Crafts"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "guild"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 7065,
+      "tokens": 696
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "My first cyanotype print came out green.",
+      "subjects": "cyanotype",
+      "intent": "experience",
+      "area": "art",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "cyanotype print",
+          "kind": "photographic print",
+          "alias": "cyanotype print",
+          "quote": "My first cyanotype print came out green.",
+          "owner": "self",
+          "intent": "made",
+          "status": "came out green",
+          "paths": [
+            [
+              "Hobbies",
+              "Photography"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "list"
+        }
+      ],
+      "ms": 1279,
+      "tokens": 692
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Built a tiny theremin.",
+      "subjects": "theremin",
+      "intent": "completed",
+      "area": "music",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "tiny theremin",
+          "kind": "electronic instrument",
+          "alias": "tiny theremin",
+          "quote": "Built a tiny theremin.",
+          "owner": "self",
+          "intent": "build",
+          "status": "built",
+          "paths": [
+            [
+              "Hobbies",
+              "Electronics"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1223,
+      "tokens": 687
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Interested in urban beekeeping.",
+      "subjects": "beekeeping",
+      "intent": "interest",
+      "area": "hobby",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "urban beekeeping",
+          "kind": "hobby",
+          "alias": "urban beekeeping",
+          "quote": "Interested in urban beekeeping.",
+          "owner": "self",
+          "intent": "be interested in",
+          "status": "interested",
+          "paths": [
+            [
+              "Hobbies",
+              "Interests"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6321,
+      "tokens": 691
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Spotted a kingfisher at the canal.",
+      "subjects": "kingfisher",
+      "intent": "experience",
+      "area": "nature",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "kingfisher",
+          "kind": "bird",
+          "alias": "kingfisher",
+          "quote": "Spotted a kingfisher at the canal.",
+          "owner": "self",
+          "intent": "spotted",
+          "status": "observed",
+          "paths": [
+            [
+              "Nature",
+              "Wildlife"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1537,
+      "tokens": 694
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Tried mushroom spore printing.",
+      "subjects": "spore",
+      "intent": "experience",
+      "area": "nature",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "mushroom spore printing",
+          "kind": "hobby",
+          "alias": "mushroom spore printing",
+          "quote": "Tried mushroom spore printing.",
+          "owner": "self",
+          "intent": "tried",
+          "status": "tried",
+          "paths": [
+            [
+              "Hobbies",
+              "Interests"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 19242,
+      "tokens": 687
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Made a wax seal using a coin.",
+      "subjects": "seal",
+      "intent": "experience",
+      "area": "craft",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "wax seal",
+          "kind": "craft",
+          "alias": "wax seal",
+          "quote": "Made a wax seal using a coin.",
+          "owner": "self",
+          "intent": "made",
+          "status": "completed",
+          "paths": [
+            [
+              "Hobbies",
+              "Crafts"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1605,
+      "tokens": 693
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Practised Mongolian throat singing for ten minutes.",
+      "subjects": "singing",
+      "intent": "explore",
+      "area": "music",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "Mongolian throat singing",
+          "kind": "vocal technique",
+          "alias": "Mongolian throat singing",
+          "quote": "Practised Mongolian throat singing for ten minutes.",
+          "owner": "self",
+          "intent": "practised",
+          "status": "practised for ten minutes",
+          "paths": [
+            [
+              "Hobbies",
+              "Music"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1201,
+      "tokens": 704
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "My sourdough starter doubled overnight.",
+      "subjects": "sourdough",
+      "intent": "experience",
+      "area": "food",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "sourdough starter",
+          "kind": "culture",
+          "alias": "sourdough starter",
+          "quote": "My sourdough starter doubled overnight.",
+          "owner": "self",
+          "intent": "grew",
+          "status": "doubled overnight",
+          "paths": [
+            [
+              "Hobbies",
+              "Baking"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1258,
+      "tokens": 703
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Took a lesson in nautical knot tying.",
+      "subjects": "knot",
+      "intent": "explore",
+      "area": "learn",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "nautical knot tying",
+          "kind": "skill",
+          "alias": "nautical knot tying",
+          "quote": "Took a lesson in nautical knot tying.",
+          "owner": "self",
+          "intent": "took",
+          "status": "completed",
+          "paths": [
+            [
+              "Hobbies",
+              "Crafts"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1292,
+      "tokens": 706
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "My first attempt at marbling paper failed.",
+      "subjects": "marbling",
+      "intent": "failed",
+      "area": "craft",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "marbling paper",
+          "kind": "craft",
+          "alias": "marbling paper",
+          "quote": "My first attempt at marbling paper failed.",
+          "owner": "self",
+          "intent": "attempted",
+          "status": "failed",
+          "paths": [
+            [
+              "Hobbies",
+              "Crafts"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1693,
+      "tokens": 705
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Built a wind harp for the balcony.",
+      "subjects": "harp",
+      "intent": "completed",
+      "area": "music",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "wind harp",
+          "kind": "musical instrument",
+          "alias": "wind harp",
+          "quote": "Built a wind harp for the balcony.",
+          "owner": "self",
+          "intent": "built",
+          "status": "completed",
+          "paths": [
+            [
+              "Hobbies",
+              "Crafts"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1522,
+      "tokens": 701
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Stopped collecting sea glass.",
+      "subjects": "sea glass",
+      "intent": "cancel",
+      "area": "hobby",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "sea glass",
+          "kind": "material",
+          "alias": "sea glass",
+          "quote": "Stopped collecting sea glass.",
+          "owner": "self",
+          "intent": "stopped collecting",
+          "status": "stopped",
+          "paths": [
+            [
+              "Hobbies",
+              "Interests"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "list"
+        }
+      ],
+      "ms": 3575,
+      "tokens": 695
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Aaj finally origami crane bana liya.",
+      "subjects": "crane",
+      "intent": "completed",
+      "area": "craft",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "origami crane",
+          "kind": "paper craft",
+          "alias": "origami crane",
+          "quote": "Aaj finally origami crane bana liya.",
+          "owner": "self",
+          "intent": "made",
+          "status": "completed",
+          "paths": [
+            [
+              "Hobbies",
+              "Crafts"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 3828,
+      "tokens": 702
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "I want to learn how to restore fountain pens.",
+      "subjects": "pen",
+      "intent": "interest",
+      "area": "craft",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "restore fountain pens",
+          "kind": "craft",
+          "alias": "restore fountain pens",
+          "quote": "I want to learn how to restore fountain pens.",
+          "owner": "self",
+          "intent": "want to learn",
+          "status": "interested",
+          "paths": [
+            [
+              "Hobbies",
+              "Crafts"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 4600,
+      "tokens": 710
+    }
+  ],
+  "retest": [
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "COD khelna hai.",
+      "subjects": "Call of Duty",
+      "intent": "interest",
+      "area": "game",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "Call of Duty",
+          "kind": "game",
+          "alias": "COD",
+          "quote": "COD khelna hai.",
+          "owner": "self",
+          "intent": "want to play",
+          "status": "desired",
+          "paths": [
+            [
+              "gaming",
+              "video games"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 5904,
+      "tokens": 561
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "I don't want to watch Interstellar anymore.",
+      "subjects": "Interstellar",
+      "intent": "cancel",
+      "area": "movie",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "Interstellar",
+          "kind": "movie",
+          "alias": "Interstellar",
+          "quote": "I don't want to watch Interstellar anymore.",
+          "owner": "self",
+          "intent": "do not want to watch",
+          "status": "rejected",
+          "paths": [
+            [
+              "media",
+              "movies"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 7635,
+      "tokens": 593
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "I want to watch Inception and that new Nolan movie.",
+      "subjects": "Inception,Nolan",
+      "intent": "ambiguous",
+      "area": "movie",
+      "facts": [],
+      "failure": "Incomplete or ungrounded observations"
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "That Nolan movie I mentioned last week, finally watched it.",
+      "subjects": "Nolan",
+      "intent": "ambiguous",
+      "area": "movie",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "That Nolan movie",
+          "kind": "movie",
+          "alias": "That Nolan movie",
+          "quote": "That Nolan movie I mentioned last week, finally watched it.",
+          "owner": "self",
+          "intent": "watched",
+          "status": "completed",
+          "paths": [
+            [
+              "media",
+              "movies"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 6335,
+      "tokens": 604
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Read the first half of Dune.",
+      "subjects": "Dune",
+      "intent": "started",
+      "area": "book",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "Dune",
+          "kind": "book",
+          "alias": "Dune",
+          "quote": "Read the first half of Dune.",
+          "owner": "self",
+          "intent": "read",
+          "status": "in progress",
+          "paths": [
+            [
+              "media",
+              "books"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1168,
+      "tokens": 611
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "I watched a video about paging and segmentation.",
+      "subjects": "paging,segmentation",
+      "intent": "explore",
+      "area": "learn",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "paging and segmentation video",
+          "kind": "video",
+          "alias": "a video about paging and segmentation",
+          "quote": "I watched a video about paging and segmentation.",
+          "owner": "self",
+          "intent": "watched",
+          "status": "completed",
+          "paths": [
+            [
+              "media",
+              "videos"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1075,
+      "tokens": 632
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Paging is still confusing.",
+      "subjects": "paging",
+      "intent": "confused",
+      "area": "learn",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "Paging",
+          "kind": "concept",
+          "alias": "Paging",
+          "quote": "Paging is still confusing.",
+          "owner": "self",
+          "intent": "is confusing",
+          "status": "confusing",
+          "paths": [
+            [
+              "computer science",
+              "memory management"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1475,
+      "tokens": 636
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Finally understood paging via the library analogy.",
+      "subjects": "paging",
+      "intent": "understood",
+      "area": "learn",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "Paging",
+          "kind": "concept",
+          "alias": "paging",
+          "quote": "Finally understood paging via the library analogy.",
+          "owner": "self",
+          "intent": "understood",
+          "status": "understood",
+          "paths": [
+            [
+              "computer science",
+              "memory management"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 5256,
+      "tokens": 658
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Jordan is amazing.",
+      "subjects": "Jordan",
+      "intent": "ambiguous",
+      "area": "personal",
+      "facts": [
+        {
+          "needsClarification": true,
+          "name": "Jordan",
+          "kind": "person",
+          "alias": "Jordan",
+          "quote": "Jordan is amazing.",
+          "owner": "self",
+          "intent": "praise",
+          "status": "",
+          "paths": [
+            [
+              "social",
+              "people"
+            ]
+          ],
+          "options": [
+            "Jordan|person|social/people",
+            "Jordan|athlete|sports/people",
+            "Jordan|artist|culture/people"
+          ],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 4608,
+      "tokens": 681
+    }
+  ],
+  "holdout": [
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "I keep a field notebook of the moths at our porch light.",
+      "subjects": "moth",
+      "intent": "record",
+      "area": "nature",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "field notebook of the moths",
+          "kind": "notebook",
+          "alias": "field notebook",
+          "quote": "I keep a field notebook of the moths at our porch light.",
+          "owner": "self",
+          "intent": "keep",
+          "status": "active",
+          "paths": [
+            [
+              "nature",
+              "moths"
+            ],
+            [
+              "personal",
+              "logs"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "moths"
+          ],
+          "style": "notes"
+        },
+        {
+          "needsClarification": false,
+          "name": "moths",
+          "kind": "insect",
+          "alias": "moths",
+          "quote": "I keep a field notebook of the moths at our porch light.",
+          "owner": "self",
+          "intent": "observe",
+          "status": "",
+          "paths": [
+            [
+              "nature",
+              "moths"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "field notebook of the moths"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 5571,
+      "tokens": 734
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Spotted a luna moth there just after midnight.",
+      "subjects": "luna moth",
+      "intent": "experience",
+      "area": "nature",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "luna moth",
+          "kind": "insect",
+          "alias": "luna moth",
+          "quote": "Spotted a luna moth there just after midnight.",
+          "owner": "self",
+          "intent": "spotted",
+          "status": "observed",
+          "paths": [
+            [
+              "nature",
+              "moths"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 5934,
+      "tokens": 609
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Maybe we could make street signs easier to read in fog.",
+      "subjects": "sign",
+      "intent": "tentative",
+      "area": "design",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "street signs",
+          "kind": "object",
+          "alias": "street signs",
+          "quote": "Maybe we could make street signs easier to read in fog.",
+          "owner": "self",
+          "intent": "could make easier to read",
+          "status": "proposed",
+          "paths": [
+            [
+              "civic",
+              "infrastructure"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 7328,
+      "tokens": 625
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "My neighbour wants to order a hurdy-gurdy.",
+      "subjects": "hurdy-gurdy",
+      "intent": "other",
+      "area": "music",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "hurdy-gurdy",
+          "kind": "musical instrument",
+          "alias": "hurdy-gurdy",
+          "quote": "My neighbour wants to order a hurdy-gurdy.",
+          "owner": "neighbour",
+          "intent": "wants to order",
+          "status": "desired",
+          "paths": [
+            [
+              "music",
+              "instruments"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 5798,
+      "tokens": 646
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "I almost bought a loom but walked away.",
+      "subjects": "loom",
+      "intent": "negative",
+      "area": "craft",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "loom",
+          "kind": "textile equipment",
+          "alias": "loom",
+          "quote": "I almost bought a loom but walked away.",
+          "owner": "self",
+          "intent": "almost bought",
+          "status": "walked away",
+          "paths": [
+            [
+              "crafts",
+              "weaving"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 8323,
+      "tokens": 656
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Ada was brilliant.",
+      "subjects": "Ada",
+      "intent": "ambiguous",
+      "area": "personal",
+      "facts": [
+        {
+          "needsClarification": true,
+          "name": "Ada",
+          "kind": "person",
+          "alias": "Ada",
+          "quote": "Ada was brilliant.",
+          "owner": "self",
+          "intent": "evaluate",
+          "status": "evaluated",
+          "paths": [
+            [
+              "personal",
+              "journal"
+            ]
+          ],
+          "options": [
+            "Ada Lovelace|historical figure|biography",
+            "Ada|acquaintance|personal",
+            "Ada|pet|personal"
+          ],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 5567,
+      "tokens": 691
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Dadaji se aaj pehli baar patang banana seekha.",
+      "subjects": "kite",
+      "intent": "explore",
+      "area": "craft",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "patang banana",
+          "kind": "craft",
+          "alias": "patang banana",
+          "quote": "patang banana seekha",
+          "owner": "self",
+          "intent": "learn to make",
+          "status": "learned",
+          "paths": [
+            [
+              "crafts",
+              "kites"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "Dadaji"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 5584,
+      "tokens": 677
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Two hours on double-entry bookkeeping and debits still make zero sense.",
+      "subjects": "debit",
+      "intent": "confused",
+      "area": "learn",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "double-entry bookkeeping",
+          "kind": "accounting method",
+          "alias": "double-entry bookkeeping",
+          "quote": "Two hours on double-entry bookkeeping and debits still make zero sense.",
+          "owner": "self",
+          "intent": "learn",
+          "status": "confusing",
+          "paths": [
+            [
+              "finance",
+              "accounting"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "debits"
+          ],
+          "style": "notes"
+        },
+        {
+          "needsClarification": false,
+          "name": "debits",
+          "kind": "accounting concept",
+          "alias": "debits",
+          "quote": "debits still make zero sense.",
+          "owner": "self",
+          "intent": "understand",
+          "status": "unclear",
+          "paths": [
+            [
+              "finance",
+              "accounting"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "double-entry bookkeeping"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 6498,
+      "tokens": 849
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Debits finally make sense now that I drew the T-accounts.",
+      "subjects": "debit",
+      "intent": "understood",
+      "area": "learn",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "debits",
+          "kind": "accounting concept",
+          "alias": "Debits",
+          "quote": "Debits finally make sense",
+          "owner": "self",
+          "intent": "make sense",
+          "status": "understood",
+          "paths": [
+            [
+              "finance",
+              "accounting"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "T-accounts"
+          ],
+          "style": "notes"
+        },
+        {
+          "needsClarification": false,
+          "name": "T-accounts",
+          "kind": "accounting tool",
+          "alias": "T-accounts",
+          "quote": "drew the T-accounts",
+          "owner": "self",
+          "intent": "drew",
+          "status": "completed",
+          "paths": [
+            [
+              "finance",
+              "accounting"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [
+            "debits"
+          ],
+          "style": "notes"
+        }
+      ],
+      "ms": 7025,
+      "tokens": 847
+    },
+    {
+      "revision": 3,
+      "model": "gemini-3.5-flash-lite",
+      "entry": "Repaired the barometer and donated my old slide rule.",
+      "subjects": "barometer,slide rule",
+      "intent": "completed",
+      "area": "hobby",
+      "facts": [
+        {
+          "needsClarification": false,
+          "name": "barometer",
+          "kind": "tool",
+          "alias": "barometer",
+          "quote": "Repaired the barometer",
+          "owner": "self",
+          "intent": "repaired",
+          "status": "repaired",
+          "paths": [
+            [
+              "tools",
+              "weather"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        },
+        {
+          "needsClarification": false,
+          "name": "slide rule",
+          "kind": "tool",
+          "alias": "slide rule",
+          "quote": "donated my old slide rule",
+          "owner": "self",
+          "intent": "donated",
+          "status": "donated",
+          "paths": [
+            [
+              "tools",
+              "calculators"
+            ]
+          ],
+          "options": [],
+          "publicTitle": "",
+          "related": [],
+          "style": "notes"
+        }
+      ],
+      "ms": 1646,
+      "tokens": 824
+    }
+  ]
+}

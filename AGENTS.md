@@ -1,3 +1,7 @@
+## Publishing changes
+
+Push completed and verified August changes to the current upstream branch by default, unless the user asks to keep them local. Keep unrelated work, private data and credentials out of commits. Verify deployment status after pushing.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

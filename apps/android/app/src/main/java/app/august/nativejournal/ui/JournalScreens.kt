@@ -237,6 +237,9 @@ fun ReviewScreen(state: JournalUiState, load: (String, Boolean) -> Unit, selecte
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             item { ReviewCover(state.reviewPeriod, response?.selectedCount) }
+            if (state.reviewPeriod == "7" && response != null) {
+                item { WeekStories(selectedReviewMoments(response.entries, "7"), reflection?.stories.orEmpty(), selected) }
+            }
             if (state.loadingReview) item {
                 LinearProgressIndicator(
                     Modifier.fillMaxWidth(),

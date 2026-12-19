@@ -1,0 +1,9 @@
+COD khelna hai.|Call of Duty|interest|game
+I don't want to watch Interstellar anymore.|Interstellar|cancel|movie
+I want to watch Inception and that new Nolan movie.|Inception,Nolan|ambiguous|movie
+That Nolan movie I mentioned last week, finally watched it.|Nolan|ambiguous|movie
+Read the first half of Dune.|Dune|started|book
+I watched a video about paging and segmentation.|paging,segmentation|explore|learn
+Paging is still confusing.|paging|confused|learn
+Finally understood paging via the library analogy.|paging|understood|learn
+Jordan is amazing.|Jordan|ambiguous|personal

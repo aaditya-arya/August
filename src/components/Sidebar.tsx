@@ -22,9 +22,9 @@ function cn(...inputs: (string | undefined | null | false)[]) {
 
 const navItems = [
   { name: "Journal", href: "/", icon: CalendarDays },
+  { name: "Universe", href: "/universe", icon: Network },
   { name: "Tasks", href: "/tasks", icon: CheckCircle2 },
   { name: "Sunday Review", href: "/digest", icon: BookOpen },
-  { name: "Brain Graph", href: "/graph", icon: Network },
   { name: "Clusters & Search", href: "/clusters", icon: Folders },
 ];
 
@@ -43,6 +43,28 @@ function readWidth() {
 
 export function Sidebar() {
   const pathname = usePathname();
+  const [questions, setQuestions] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function refreshQuestions() {
+      if (document.hidden) return;
+      try {
+        const response = await fetch("/api/universe?badge=1", {signal: controller.signal});
+        if (response.ok) setQuestions((await response.json()).count);
+      } catch { /* The badge never blocks navigation or writing. */ }
+    }
+    void refreshQuestions();
+    const timer = setInterval(refreshQuestions, 60000);
+    document.addEventListener("visibilitychange", refreshQuestions);
+    window.addEventListener("universe-updated", refreshQuestions);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshQuestions);
+      window.removeEventListener("universe-updated", refreshQuestions);
+    };
+  }, [pathname]);
+  const label = (item: typeof navItems[number]) => item.href === "/universe" && questions ? item.name + " (" + questions + ")" : item.name;
 
   // Sidebar Open / Width States
   const storedOpen = useSyncExternalStore(subscribePreferences, readOpen, () => true);
@@ -200,7 +222,7 @@ export function Sidebar() {
                 )}
               >
                 <Icon size={16} className={cn("shrink-0", isActive ? "text-accent" : "text-muted")} />
-                {item.name}
+                {label(item)}
               </Link>
             );
           })}
@@ -259,7 +281,7 @@ export function Sidebar() {
                     )}
                   >
                     <Icon size={18} className={cn("shrink-0 transition-colors", isActive ? "text-accent" : "text-muted")} />
-                    <span className="truncate">{item.name}</span>
+                    <span className="truncate">{label(item)}</span>
                   </Link>
                 );
               })}

@@ -8,6 +8,7 @@ import { ReviewInsight } from "@/components/ReviewInsight";
 import { IntentionCard } from "@/components/IntentionPlan";
 import { ReviewReflection } from "@/components/ReviewReflection";
 import { refreshIntentions, useIntentions } from "@/lib/use-intentions";
+import { WeekStories } from "@/components/WeekStories";
 import { reviewLoader } from "@/lib/review-client";
 
 type Period = "7" | "30" | "all";
@@ -55,6 +56,7 @@ export default function SundayReviewPage() {
       <div className="mt-6 flex flex-wrap items-center gap-2"><div className="inline-flex rounded-xl border border-border bg-surface p-1">{([["7", "This week"], ["30", "30 days"], ["all", "The bigger picture"]] as const).map(([value, label]) => <button key={value} onClick={() => choose(value)} aria-pressed={period === value} className={`rounded-lg px-3 py-2 text-xs ${period === value ? "bg-accent/10 text-accent" : "text-muted"}`}>{label}</button>)}</div><button onClick={refresh} disabled={loading} aria-label="Refresh your review" className="rounded-xl border border-border p-2.5 text-muted disabled:opacity-40"><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button></div>
       {data && selected.length > 0 && <p className="mt-4 text-[11px] text-muted">{dates.length === 1 ? `One day recorded · ${dates[0]}` : `${dates.length} days recorded`}{period === "all" ? " · Looking back across your notes" : ""}</p>}
     </header>
+    {period === "7" && <WeekStories end={data?.period.end} stories={review?.stories} entries={selected} insights={review ? [...(review.focus ? [review.focus] : []), ...review.experiences, ...review.progress, ...review.lessons, ...review.patterns] : []} />}
     {loading && <p role="status" className="mb-7 flex items-center gap-3 rounded-2xl border border-border p-6 text-sm text-muted"><Loader2 size={16} className="shrink-0 animate-spin text-accent" />{review ? "Updating your reflection..." : "Finding what is worth carrying with you..."}</p>}
     {error && <div role="alert" className="mb-7 rounded-2xl border border-border p-6"><p className="text-sm">{error}</p><button onClick={refresh} className="mt-3 text-xs text-accent">Try again</button></div>}
     {!loading && data?.context_count === 0 && <div className="rounded-3xl border border-border p-9 text-center"><Sun size={25} className="mx-auto text-accent" /><h2 className="mt-5 font-serif text-2xl">A review grows out of a life recorded.</h2><p className="mt-3 text-sm text-muted">Start with something you did, felt, noticed, or still want.</p><Link href="/" className="mt-5 inline-flex items-center gap-1 text-sm text-accent">Write a moment<ArrowUpRight size={14} /></Link></div>}

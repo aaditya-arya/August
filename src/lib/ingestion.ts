@@ -47,9 +47,19 @@ const ingest = createIngestor({
   createCalendarEvent: autoCreateGoogleCalendarEvent,
 });
 
-export const ingestNote: typeof ingest = (content, options) => ingest(content, {
+export const ingestNote: typeof ingest = async (content, options) => {
+ const result=await ingest(content, {
   ...options, namespace: `${currentAccount().userId}:${options.namespace || 'ledger'}`,
 });
+ if(!result.reused && process.env.UNIVERSE_ENABLED==='true'){
+ const {database,userId}=currentAccount()
+ try{
+ const {after}=await import('next/server')
+ after(async()=>{const {organize}=await import('./universe-store');await organize(database,userId)})
+ }catch{ /* Queue remains available to the scheduled worker. */ }
+ }
+ return result
+}
 
 export async function saveManualTask(task: TaskMetadata, key: string, timezone: string) {
   // Include the deadline in the retry identity and keep manually entered tasks independent of Gemini and Calendar.

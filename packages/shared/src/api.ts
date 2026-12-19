@@ -17,6 +17,16 @@ export type ReviewData = {
     lessons: Insight[]; patterns: Insight[]; next_step: Insight | null; question: string;
   };
 };
+export type UniverseObservation = { id: string; name: string; kind: string; note: string; at: string; owner: string; intent: string; quote: string; options: string[] }
+export type UniverseData = {
+  groups: { id: string; path: string[]; items: string[]; at: string; style: string }[]
+  items: { id: string; name: string; status: string; history: UniverseObservation[] }[]
+  pending: UniverseObservation[]
+  jobs: { state: string; note: string }[]
+  links: { id: string; from: string; to: string; confirmed: boolean }[]
+  lookup: boolean
+  undo?: string
+}
 export type GraphData = {
   nodes: { id: string; name: string; group: string; color: string; tags: string[] }[];
   links: { source: string; target: string; weight: number; link_type: string }[];
@@ -74,6 +84,7 @@ export function createAugustApi(baseUrl = "", fetcher: typeof fetch = fetch, aut
       method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": key }, body: JSON.stringify(body),
     }),
     review: (period: Period, timezone: string, refresh = false, signal?: AbortSignal) => request<ReviewData>(`/api/digest/synthesis?days=${period}&timezone=${encodeURIComponent(timezone)}${refresh ? '&refresh=1' : ''}`, { signal }),
+    universe: (signal?: AbortSignal) => request<UniverseData>("/api/universe", { signal }),
     graph: (signal?: AbortSignal) => request<GraphData>("/api/graph", { signal }, 30_000),
   };
 }

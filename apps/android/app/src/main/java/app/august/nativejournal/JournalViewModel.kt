@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 
-enum class Destination { Moments, Write, Tasks, Review, Graph, Settings }
+enum class Destination { Moments, Write, Tasks, Review, Universe, Graph, Settings }
 
 data class JournalUiState(
     val booting: Boolean = true,
@@ -63,6 +63,7 @@ data class JournalUiState(
 )
 
 class JournalViewModel(application: Application) : AndroidViewModel(application) {
+    suspend fun universe(action: String, target: String, value: String) = repository.universe(action, target, value)
     private val repository = (application as AugustApplication).repository
     private val mutable = MutableStateFlow(JournalUiState())
     val state = mutable.asStateFlow()
