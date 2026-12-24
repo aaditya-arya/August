@@ -27,6 +27,329 @@ export type UniverseData = {
   lookup: boolean
   undo?: string
 }
+
+// --- Continuous Activity & Return-Experience Contracts (Stitch UI Ready) ---
+export type ActivityNature =
+  | "finite_task"
+  | "ongoing_activity"
+  | "long_term_ambition"
+  | "project"
+  | "interest"
+  | "research"
+  | "event"
+  | "decision"
+  | "observation"
+  | "temporary_responsibility"
+  | "entity";
+
+export type ActivityLifecycle =
+  | "active"
+  | "exploring"
+  | "paused"
+  | "archived"
+  | "concluded"
+  | "dormant";
+
+export type ActivityLifecycleAction = "pause" | "resume" | "archive" | "conclude";
+
+export type ActivitySourceRef = {
+  noteId: string;
+  observationId: string;
+  quote: string;
+  writtenAt: string;
+  occurredAt: string;
+  owner: string;
+  intent: string;
+  status: string;
+};
+
+export type ActivitySignals = {
+  attentionEvents: number;
+  reportedAttentionCount: number;
+  progressEvents: number;
+  outcomeEvents: number;
+  zeroProgressSessions: number;
+};
+
+export type ActivityStateChange = {
+  from: string;
+  to: string;
+  at: string;
+  source: ActivitySourceRef;
+};
+
+export type ActivityHistoryEntry = {
+  observationId: string;
+  noteId: string;
+  writtenAt: string;
+  occurredAt: string;
+  occurredDiffersFromWritten: boolean;
+  day: string;
+  role: string;
+  intent: string;
+  status: string;
+  attention: boolean;
+  attentionCount: number | null;
+  progress: boolean;
+  progressSummary: string;
+  outcome: boolean;
+  outcomeSummary: string;
+  outcomeLinkedTo: string;
+  reasoning: string;
+  futureIntention: string;
+  openQuestion: string;
+  resources: string[];
+  source: ActivitySourceRef;
+};
+
+export type ActivityDecision = {
+  summary: string;
+  reasoning: string;
+  at: string;
+  source: ActivitySourceRef;
+};
+
+export type ActivitySummary = {
+  id: string;
+  name: string;
+  kind: string;
+  nature: ActivityNature;
+  owner: string;
+  paths: string[][];
+  lifecycle: ActivityLifecycle;
+  lifecycleSource: "user" | "inferred";
+  currentState: string;
+  firstMentionedAt: string;
+  lastInvolvedAt: string;
+  previousInvolvedAt: string | null;
+  lastWrittenAt: string;
+  gapDays: number | null;
+  signals: ActivitySignals;
+  parentId: string | null;
+  childIds: string[];
+  relatedEntities: string[];
+};
+
+export type ActivityRecord = ActivitySummary & {
+  stateChanges: ActivityStateChange[];
+  milestones: ActivityHistoryEntry[];
+  experiments: ActivityHistoryEntry[];
+  unresolvedIssues: ActivityHistoryEntry[];
+  decisions: ActivityDecision[];
+  outcomes: ActivityHistoryEntry[];
+  futureIntentions: ActivityHistoryEntry[];
+  openQuestions: ActivityHistoryEntry[];
+  resources: string[];
+  history: ActivityHistoryEntry[];
+  sameDayInteractionCount: Record<string, number>;
+};
+
+export type ResumeSnapshot = {
+  activityId: string;
+  name: string;
+  nature: ActivityNature;
+  lifecycle: ActivityLifecycle;
+  currentState: string;
+  lastInvolvedAt: string;
+  gapDays: number | null;
+  lastSummary: string;
+  unresolvedIssueCount: number;
+  hasExplicitNextStep: boolean;
+  plannedNext: string | null;
+  sources: ActivitySourceRef[];
+};
+
+export type ResumeContext = {
+  activityId: string;
+  name: string;
+  kind: string;
+  nature: ActivityNature;
+  lifecycle: ActivityLifecycle;
+  lastInvolvedAt: string;
+  previousInvolvedAt: string | null;
+  gapDays: number | null;
+  lastDoing: { summary: string; sources: ActivitySourceRef[] } | null;
+  why: { summary: string; sources: ActivitySourceRef[] } | null;
+  lastAccomplished: { summary: string; at: string; sources: ActivitySourceRef[] } | null;
+  notWorking: Array<{ summary: string; at: string; sources: ActivitySourceRef[] }>;
+  alreadyTried: Array<{ summary: string; at: string; sources: ActivitySourceRef[] }>;
+  decisions: ActivityDecision[];
+  plannedNext: {
+    status: "specified" | "unspecified";
+    summary: string | null;
+    note: string;
+    sources: ActivitySourceRef[];
+  };
+  relevantResources: string[];
+  changesSincePrevious: ActivityStateChange[];
+  facts: Array<{ label: string; value: string; sources: ActivitySourceRef[] }>;
+  suggestions: Array<{ origin: "suggestion"; text: string; basis: string; groundedIn: ActivitySourceRef[] }>;
+  sources: ActivitySourceRef[];
+};
+
+export type ActivityDetailResponse = {
+  activity: ActivityRecord;
+  parent: { id: string; name: string; nature: ActivityNature; lifecycle: ActivityLifecycle } | null;
+  children: Array<{
+    id: string;
+    name: string;
+    nature: ActivityNature;
+    lifecycle: ActivityLifecycle;
+    currentState: string;
+    lastInvolvedAt: string;
+    signals: ActivitySignals;
+  }>;
+  resumeContext: ResumeContext | null;
+};
+
+export type LifeSnapshot = {
+  generatedAt: string;
+  activeActivities: ResumeSnapshot[];
+  exploring: ResumeSnapshot[];
+  pausedCount: number;
+  archivedCount: number;
+  concludedCount: number;
+  dormantCount: number;
+  pendingClarifications: number;
+  recentAreas: Array<{ path: string[]; count: number; latestAt: string }>;
+};
+
+export type RecentDevelopments = {
+  windowDays: number;
+  since: string;
+  items: Array<{
+    activityId: string;
+    activityName: string;
+    nature: ActivityNature;
+    kind: "milestone" | "progress" | "outcome" | "discovery" | "experience" | "issue" | "decision" | "attention_only";
+    summary: string;
+    at: string;
+    writtenAt: string;
+    attention: boolean;
+    attentionCount: number | null;
+    progress: boolean;
+    outcome: boolean;
+    linkedTo: string | null;
+    source: ActivitySourceRef;
+  }>;
+  counts: {
+    milestones: number;
+    outcomes: number;
+    progressEvents: number;
+    zeroProgressAttempts: number;
+    attentionOnly: number;
+  };
+};
+
+export type ForgottenIntention = {
+  id: string;
+  activityId: string;
+  name: string;
+  nature: ActivityNature;
+  reason: "explicit_intention" | "unresolved_issue" | "open_question" | "unfinished_task";
+  summary: string;
+  lastInvolvedAt: string;
+  gapDays: number;
+  sources: ActivitySourceRef[];
+  dismissable: true;
+};
+
+export type PersonalMilestone = {
+  id: string;
+  activityId: string;
+  activityName: string;
+  parentActivityId: string | null;
+  type: "milestone" | "outcome";
+  summary: string;
+  at: string;
+  writtenAt: string;
+  linkedTo: string | null;
+  source: ActivitySourceRef;
+};
+
+export type RelevantMemoryMatch = {
+  activityId: string;
+  name: string;
+  kind: string;
+  nature: ActivityNature;
+  lifecycle: ActivityLifecycle;
+  currentState: string;
+  score: number;
+  matchedOn: string[];
+  lastInvolvedAt: string;
+  excerpt: string;
+  sources: ActivitySourceRef[];
+};
+
+export type EvolutionOverview = {
+  totalTracked: number;
+  withTransitions: Array<{
+    activityId: string;
+    name: string;
+    nature: ActivityNature;
+    paths: string[][];
+    firstMentionedAt: string;
+    lastInvolvedAt: string;
+    firstState: string;
+    currentState: string;
+    lifecycle: ActivityLifecycle;
+    transitionCount: number;
+    transitions: ActivityStateChange[];
+    milestoneCount: number;
+    outcomeCount: number;
+  }>;
+  emergingInterests: EvolutionOverview["withTransitions"];
+  steadyProjects: EvolutionOverview["withTransitions"];
+  concluded: EvolutionOverview["withTransitions"];
+};
+
+export type ChangesSinceResult = {
+  since: string;
+  newObservationCount: number;
+  updatedActivities: Array<{
+    activityId: string;
+    name: string;
+    nature: ActivityNature;
+    newEntries: number;
+    newMilestones: number;
+    newOutcomes: number;
+    newIssues: number;
+    stateChanges: ActivityStateChange[];
+    sources: ActivitySourceRef[];
+  }>;
+  newlyResolvedPendingNoteIds: string[];
+};
+
+export type ReopenOverviewResponse = {
+  snapshot: LifeSnapshot;
+  developments: RecentDevelopments;
+  forgotten: ForgottenIntention[];
+  resume: ResumeSnapshot[];
+  evolution: EvolutionOverview;
+  changes: ChangesSinceResult | null;
+  sample?: boolean;
+};
+
+export type UniverseAction =
+  | ActivityLifecycleAction
+  | "rename"
+  | "relocate"
+  | "merge"
+  | "identify"
+  | "move"
+  | "split"
+  | "status"
+  | "hide"
+  | "parent"
+  | "answer"
+  | "lookup"
+  | "link"
+  | "dismiss_suggestion"
+  | "restore_suggestion"
+  | "undo"
+  | "history"
+  | "retry"
+  | "research";
 export type GraphData = {
   nodes: { id: string; name: string; group: string; color: string; tags: string[] }[];
   links: { source: string; target: string; weight: number; link_type: string }[];
@@ -85,6 +408,40 @@ export function createAugustApi(baseUrl = "", fetcher: typeof fetch = fetch, aut
     }),
     review: (period: Period, timezone: string, refresh = false, signal?: AbortSignal) => request<ReviewData>(`/api/digest/synthesis?days=${period}&timezone=${encodeURIComponent(timezone)}${refresh ? '&refresh=1' : ''}`, { signal }),
     universe: (signal?: AbortSignal) => request<UniverseData>("/api/universe", { signal }),
+    activities: (params?: { nature?: ActivityNature; lifecycle?: ActivityLifecycle; includeArchived?: boolean }, signal?: AbortSignal) => {
+      const qs = new URLSearchParams({ view: "activities" });
+      if (params?.nature) qs.set("nature", params.nature);
+      if (params?.lifecycle) qs.set("lifecycle", params.lifecycle);
+      if (params?.includeArchived) qs.set("includeArchived", "1");
+      return request<{ activities: ActivitySummary[]; sample?: boolean }>(`/api/universe?${qs}`, { signal });
+    },
+    activityDetail: (id: string, signal?: AbortSignal) =>
+      request<ActivityDetailResponse>(`/api/universe?view=activity&id=${encodeURIComponent(id)}`, { signal }),
+    activityHistory: (id: string, signal?: AbortSignal) =>
+      request<{ activityId: string; name: string; history: ActivityHistoryEntry[]; stateChanges: ActivityStateChange[] }>(`/api/universe?view=history&id=${encodeURIComponent(id)}`, { signal }),
+    resumeContext: (id: string, signal?: AbortSignal) =>
+      request<ResumeContext>(`/api/universe?view=resume&id=${encodeURIComponent(id)}`, { signal }),
+    reopenOverview: (params?: { since?: string; days?: number }, signal?: AbortSignal) => {
+      const qs = new URLSearchParams({ view: "overview" });
+      if (params?.since) qs.set("since", params.since);
+      if (params?.days) qs.set("days", String(params.days));
+      return request<ReopenOverviewResponse>(`/api/universe?${qs}`, { signal });
+    },
+    recentDevelopments: (days = 14, signal?: AbortSignal) =>
+      request<RecentDevelopments>(`/api/universe?view=developments&days=${days}`, { signal }),
+    forgottenIntentions: (days = 7, signal?: AbortSignal) =>
+      request<{ items: ForgottenIntention[] }>(`/api/universe?view=forgotten&days=${days}`, { signal }),
+    personalMilestones: (signal?: AbortSignal) =>
+      request<{ milestones: PersonalMilestone[] }>("/api/universe?view=milestones", { signal }),
+    relevantMemories: (query: string, limit = 10, signal?: AbortSignal) =>
+      request<{ query: string; matches: RelevantMemoryMatch[] }>(`/api/universe?view=memories&q=${encodeURIComponent(query)}&limit=${limit}`, { signal }),
+    universeAction: (action: UniverseAction, target = "", value = "", signal?: AbortSignal) =>
+      request<UniverseData>("/api/universe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, target, value }),
+        signal,
+      }),
     graph: (signal?: AbortSignal) => request<GraphData>("/api/graph", { signal }, 30_000),
   };
 }

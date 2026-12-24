@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  findCanonicalSubject,
   observations,
   project,
   reason,
@@ -156,22 +157,32 @@ export async function organize(db: SupabaseClient, user: string) {
       near: [...near],
     });
     const context = contextFor(world, source.content, near);
-    const { facts } = await reason(source.content, {
-      matches: context,
-      unresolved: world.pending
-        .slice(-4)
-        .map((p) => ({
-          name: p.name,
-          kind: p.kind,
-          quote: p.quote.slice(0, 160),
-          unconfirmed: true,
-        })),
-      ledger: source.extracted_items
-        .slice(0, 20)
-        .map((i) => [i.category, i.content.slice(0, 160)]),
-    });
+    const { facts } = await reason(
+      source.content,
+      {
+        matches: context,
+        unresolved: world.pending
+          .slice(-4)
+          .map((p) => ({
+            name: p.name,
+            kind: p.kind,
+            quote: p.quote.slice(0, 160),
+            unconfirmed: true,
+          })),
+        ledger: source.extracted_items
+          .slice(0, 20)
+          .map((i) => [i.category, i.content.slice(0, 160)]),
+      },
+      [],
+      { writtenAt: source.created_at },
+    );
     const rows = observations(job.note, source.created_at, facts);
     for (const row of rows) {
+      const canonical = findCanonicalSubject(world.items, row);
+      if (canonical) {
+        row.subject = canonical;
+        continue;
+      }
       const match = context.filter(
         (c) =>
           c.owner === row.owner &&
