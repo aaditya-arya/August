@@ -1041,60 +1041,57 @@ export function getForgottenIntentions(
     if (a.futureIntentions.length) {
       const latest = a.futureIntentions.at(-1)!;
       const id = `forget:intention:${a.id}`;
-      if (!dismissed.has(id)) {
-        results.push({
-          id,
-          activityId: a.id,
-          name: a.name,
-          nature: a.nature,
-          reason: "explicit_intention",
-          summary: latest.futureIntention,
-          lastInvolvedAt: a.lastInvolvedAt,
-          gapDays,
-          sources: [latest.source],
-          dismissable: true,
-        });
-        continue;
-      }
+      if (dismissed.has(id)) continue;
+      results.push({
+        id,
+        activityId: a.id,
+        name: a.name,
+        nature: a.nature,
+        reason: "explicit_intention",
+        summary: latest.futureIntention,
+        lastInvolvedAt: a.lastInvolvedAt,
+        gapDays,
+        sources: [latest.source],
+        dismissable: true,
+      });
+      continue;
     }
 
     if (a.unresolvedIssues.length) {
       const latest = a.unresolvedIssues.at(-1)!;
       const id = `forget:issue:${a.id}`;
-      if (!dismissed.has(id)) {
-        results.push({
-          id,
-          activityId: a.id,
-          name: a.name,
-          nature: a.nature,
-          reason: "unresolved_issue",
-          summary: latest.status || latest.intent,
-          lastInvolvedAt: a.lastInvolvedAt,
-          gapDays,
-          sources: [latest.source],
-          dismissable: true,
-        });
-        continue;
-      }
+      if (dismissed.has(id)) continue;
+      results.push({
+        id,
+        activityId: a.id,
+        name: a.name,
+        nature: a.nature,
+        reason: "unresolved_issue",
+        summary: latest.status || latest.intent,
+        lastInvolvedAt: a.lastInvolvedAt,
+        gapDays,
+        sources: [latest.source],
+        dismissable: true,
+      });
+      continue;
     }
 
     if (a.nature === "finite_task" || a.nature === "temporary_responsibility") {
       const latest = a.history.at(-1)!;
       const id = `forget:task:${a.id}`;
-      if (!dismissed.has(id)) {
-        results.push({
-          id,
-          activityId: a.id,
-          name: a.name,
-          nature: a.nature,
-          reason: "unfinished_task",
-          summary: latest.status || latest.intent,
-          lastInvolvedAt: a.lastInvolvedAt,
-          gapDays,
-          sources: [latest.source],
-          dismissable: true,
-        });
-      }
+      if (dismissed.has(id)) continue;
+      results.push({
+        id,
+        activityId: a.id,
+        name: a.name,
+        nature: a.nature,
+        reason: "unfinished_task",
+        summary: latest.status || latest.intent,
+        lastInvolvedAt: a.lastInvolvedAt,
+        gapDays,
+        sources: [latest.source],
+        dismissable: true,
+      });
     }
   }
 
