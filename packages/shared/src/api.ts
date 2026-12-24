@@ -118,6 +118,7 @@ export type ActivitySummary = {
   paths: string[][];
   lifecycle: ActivityLifecycle;
   lifecycleSource: "user" | "inferred";
+  pinned: boolean;
   currentState: string;
   firstMentionedAt: string;
   lastInvolvedAt: string;
@@ -150,6 +151,7 @@ export type ResumeSnapshot = {
   nature: ActivityNature;
   lifecycle: ActivityLifecycle;
   currentState: string;
+  pinned: boolean;
   lastInvolvedAt: string;
   gapDays: number | null;
   lastSummary: string;
@@ -346,6 +348,8 @@ export type UniverseAction =
   | "link"
   | "dismiss_suggestion"
   | "restore_suggestion"
+  | "pin"
+  | "unpin"
   | "undo"
   | "history"
   | "retry"

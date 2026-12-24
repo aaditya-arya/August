@@ -474,8 +474,17 @@ export function findCanonicalSubject(
 export function project(rows: Observation[], changes: Change[]) {
   const edits = new Map<string, string>();
   const dismissedSuggestions = new Set<string>();
+  const pinnedSubjects = new Set<string>();
   const correctedFacts = new Map<string, string>();
   for (const c of changes) {
+    if (c.action === "pin") {
+      pinnedSubjects.add(c.target);
+      continue;
+    }
+    if (c.action === "unpin") {
+      pinnedSubjects.delete(c.target);
+      continue;
+    }
     if (c.action === "dismiss_suggestion") {
       dismissedSuggestions.add(c.target);
       continue;
@@ -612,6 +621,7 @@ export function project(rows: Observation[], changes: Change[]) {
         "",
       ...(lifecycleOverride ? { lifecycleOverride } : {}),
       ...(get("parent", id) ? { parentOverride: get("parent", id) } : {}),
+      pinned: pinnedSubjects.has(id),
       history,
     };
   });
@@ -628,6 +638,7 @@ export function project(rows: Observation[], changes: Change[]) {
     ),
     links: [...links.values()],
     dismissedSuggestions: [...dismissedSuggestions],
+    pinnedSubjects: [...pinnedSubjects],
     correctedFacts: Object.fromEntries(correctedFacts),
   };
 }

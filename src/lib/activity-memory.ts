@@ -83,6 +83,7 @@ export type ActivityRecord = {
   paths: string[][];
   lifecycle: ActivityLifecycle;
   lifecycleSource: "user" | "inferred";
+  pinned: boolean;
   currentState: string;
   firstMentionedAt: string;
   lastInvolvedAt: string;
@@ -153,6 +154,7 @@ export type ResumeSnapshot = {
   nature: ActivityNature;
   lifecycle: ActivityLifecycle;
   currentState: string;
+  pinned: boolean;
   lastInvolvedAt: string;
   gapDays: number | null;
   lastSummary: string;
@@ -673,6 +675,7 @@ export function buildActivities(
         paths: pathsByItem.get(item.id) || item.history[0]?.paths || [],
         lifecycle,
         lifecycleSource,
+        pinned: Boolean("pinned" in item && item.pinned),
         currentState: item.status,
         firstMentionedAt,
         lastInvolvedAt,
@@ -894,6 +897,7 @@ function toResumeSnapshot(a: ActivityRecord): ResumeSnapshot {
     nature: a.nature,
     lifecycle: a.lifecycle,
     currentState: a.currentState,
+    pinned: a.pinned,
     lastInvolvedAt: a.lastInvolvedAt,
     gapDays: a.gapDays,
     lastSummary: latest.status
@@ -913,11 +917,23 @@ export function getCurrentLifeSnapshot(
 ): LifeSnapshot {
   const now = options.now || new Date();
   const activities = buildActivities(world, options);
-  const active = activities.filter(
-    (a) =>
-      a.lifecycle === "active" &&
-      ["ongoing_activity", "project", "long_term_ambition", "temporary_responsibility", "finite_task"].includes(a.nature),
-  );
+  const active = activities
+    .filter(
+      (a) =>
+        a.lifecycle === "active" &&
+        [
+          "ongoing_activity",
+          "project",
+          "long_term_ambition",
+          "temporary_responsibility",
+          "finite_task",
+        ].includes(a.nature),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.pinned) - Number(a.pinned) ||
+        b.lastInvolvedAt.localeCompare(a.lastInvolvedAt),
+    );
   const exploring = activities.filter((a) => a.lifecycle === "exploring");
   const recentAreas = world.groups
     .slice(0, 8)

@@ -116,6 +116,7 @@ function respondForView(
           paths,
           lifecycle: lc,
           lifecycleSource,
+          pinned,
           currentState,
           firstMentionedAt,
           lastInvolvedAt,
@@ -135,6 +136,7 @@ function respondForView(
           paths,
           lifecycle: lc,
           lifecycleSource,
+          pinned,
           currentState,
           firstMentionedAt,
           lastInvolvedAt,
@@ -302,7 +304,14 @@ async function handle(request: Request) {
       else {
         const group = world.groups.find((g) => g.id === target);
         const item = world.items.find((i) => i.id === target);
-        const isLifecycle = ["pause", "resume", "archive", "conclude"].includes(action);
+        const isLifecycle = [
+          "pause",
+          "resume",
+          "archive",
+          "conclude",
+          "pin",
+          "unpin",
+        ].includes(action);
         if (
           !isLifecycle &&
           (!value.trim() || value.split(/[|/]/).some((s: string) => !s.trim()))
@@ -322,6 +331,8 @@ async function handle(request: Request) {
               "resume",
               "archive",
               "conclude",
+              "pin",
+              "unpin",
             ].includes(action)) ||
           (pending && action === "answer") ||
           (action === "lookup" && ["on", "off"].includes(value)) ||

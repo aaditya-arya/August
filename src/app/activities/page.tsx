@@ -1,0 +1,197 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  Activity,
+  Archive,
+  CheckCircle2,
+  Loader2,
+  Pause,
+  Pin,
+  Play,
+  Plus,
+} from "lucide-react";
+import { QuickCapture } from "@/components/QuickCapture";
+import { runUniverseAction, useActivities } from "@/lib/use-activity-hub";
+
+const LIFECYCLES = ["all", "active", "exploring", "paused", "dormant", "concluded", "archived"] as const;
+
+export default function ActivitiesPage() {
+  const [filter, setFilter] = useState<(typeof LIFECYCLES)[number]>("all");
+  const { activities, loading, error, refresh } = useActivities(filter === "archived" || filter === "all");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  const visible = useMemo(() => {
+    return activities
+      .filter((a) => (filter === "all" ? a.lifecycle !== "archived" : a.lifecycle === filter))
+      .sort(
+        (a, b) =>
+          Number(b.pinned) - Number(a.pinned) ||
+          b.lastInvolvedAt.localeCompare(a.lastInvolvedAt),
+      );
+  }, [activities, filter]);
+
+  async function act(action: "pin" | "unpin" | "pause" | "resume" | "archive" | "conclude", id: string) {
+    setBusyId(id);
+    try {
+      await runUniverseAction(action, id, action);
+      refresh();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-5xl px-4 py-6 md:px-8 md:py-10 space-y-6">
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-serif font-medium text-foreground">Activities</h1>
+          <p className="text-sm text-muted mt-1">
+            Ongoing projects, interests, research, and responsibilities with persistent context.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setCreating((v) => !v)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-medium text-white cursor-pointer self-start"
+        >
+          <Plus size={14} /> New activity
+        </button>
+      </header>
+
+      {creating && (
+        <div className="rounded-2xl border border-border bg-surface p-4 space-y-2">
+          <p className="text-xs font-medium text-foreground">
+            Describe a new activity or project in natural language:
+          </p>
+          <QuickCapture
+            compact
+            placeholder='e.g. "Started building a new photography portfolio site"'
+            onSaved={() => {
+              setCreating(false);
+              refresh();
+            }}
+          />
+        </div>
+      )}
+
+      {/* Lifecycle filters */}
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter activities by lifecycle">
+        {LIFECYCLES.map((lc) => (
+          <button
+            key={lc}
+            type="button"
+            aria-pressed={filter === lc}
+            onClick={() => setFilter(lc)}
+            className={`rounded-xl px-3 py-1.5 text-xs font-medium capitalize transition-colors cursor-pointer ${
+              filter === lc
+                ? "bg-accent text-white"
+                : "border border-border bg-surface text-muted hover:text-foreground"
+            }`}
+          >
+            {lc}
+          </button>
+        ))}
+      </div>
+
+      {error ? (
+        <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+          {error}
+        </p>
+      ) : loading ? (
+        <p className="flex items-center gap-2 text-sm text-muted py-6">
+          <Loader2 size={16} className="animate-spin" /> Loading activities…
+        </p>
+      ) : visible.length ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {visible.map((a) => (
+            <div
+              key={a.id}
+              className="rounded-2xl border border-border bg-surface p-4 flex flex-col gap-3"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <Link
+                  href={`/activities/${encodeURIComponent(a.id)}`}
+                  className="text-base font-medium text-foreground hover:text-accent transition-colors flex items-center gap-1.5 min-w-0"
+                >
+                  {a.pinned && <Pin size={13} className="text-accent shrink-0" />}
+                  <span className="truncate">{a.name}</span>
+                </Link>
+                <span className="text-[11px] capitalize rounded-md bg-border/40 px-2 py-0.5 text-muted shrink-0">
+                  {a.lifecycle}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
+                <span className="rounded-md bg-accent/10 px-1.5 py-0.5 text-accent">
+                  {a.nature.replace(/_/g, " ")}
+                </span>
+                {a.currentState && <span>State: {a.currentState}</span>}
+                <span>· {a.signals.attentionEvents} mentions</span>
+                {a.signals.progressEvents > 0 && <span>· {a.signals.progressEvents} progress</span>}
+                {a.signals.outcomeEvents > 0 && <span>· {a.signals.outcomeEvents} outcomes</span>}
+              </div>
+
+              <div className="mt-auto pt-1 flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={busyId === a.id}
+                  onClick={() => act(a.pinned ? "unpin" : "pin", a.id)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground cursor-pointer"
+                >
+                  <Pin size={11} /> {a.pinned ? "Unpin" : "Pin"}
+                </button>
+                {a.lifecycle === "paused" || a.lifecycle === "archived" || a.lifecycle === "dormant" ? (
+                  <button
+                    type="button"
+                    disabled={busyId === a.id}
+                    onClick={() => act("resume", a.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground cursor-pointer"
+                  >
+                    <Play size={11} /> Resume
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busyId === a.id}
+                    onClick={() => act("pause", a.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground cursor-pointer"
+                  >
+                    <Pause size={11} /> Pause
+                  </button>
+                )}
+                {a.lifecycle !== "concluded" && (
+                  <button
+                    type="button"
+                    disabled={busyId === a.id}
+                    onClick={() => act("conclude", a.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground cursor-pointer"
+                  >
+                    <CheckCircle2 size={11} /> Conclude
+                  </button>
+                )}
+                {a.lifecycle !== "archived" && (
+                  <button
+                    type="button"
+                    disabled={busyId === a.id}
+                    onClick={() => act("archive", a.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground cursor-pointer"
+                  >
+                    <Archive size={11} /> Archive
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-border bg-surface p-8 text-center text-sm text-muted flex flex-col items-center gap-2">
+          <Activity size={20} />
+          <p>No activities in this view yet.</p>
+        </div>
+      )}
+    </div>
+  );
+}

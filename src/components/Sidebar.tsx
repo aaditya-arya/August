@@ -4,6 +4,8 @@ import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from "
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Activity,
+  Home,
   Network,
   CalendarDays,
   Folders,
@@ -21,7 +23,9 @@ function cn(...inputs: (string | undefined | null | false)[]) {
 }
 
 const navItems = [
-  { name: "Journal", href: "/", icon: CalendarDays },
+  { name: "Home", href: "/", icon: Home },
+  { name: "Activities", href: "/activities", icon: Activity },
+  { name: "Journal", href: "/journal", icon: CalendarDays },
   { name: "Universe", href: "/universe", icon: Network },
   { name: "Tasks", href: "/tasks", icon: CheckCircle2 },
   { name: "Sunday Review", href: "/digest", icon: BookOpen },
@@ -204,9 +208,9 @@ export function Sidebar() {
           </div>
         </div>
 
-        <nav className="grid grid-cols-5 gap-1" aria-label="Main navigation">
+        <nav className="flex gap-1 overflow-x-auto pb-1" aria-label="Main navigation">
           {navItems.map((item) => {
-            const isActive = pathname === item.href;
+            const isActive = item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(item.href + "/");
             const Icon = item.icon;
 
             return (
@@ -215,7 +219,7 @@ export function Sidebar() {
                 href={item.href}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-1 px-1 py-2 rounded-xl transition-all duration-200 text-[10px] font-medium text-center",
+                  "flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl transition-all duration-200 text-[10px] font-medium text-center shrink-0 min-w-[64px]",
                   isActive
                     ? "bg-accent/10 text-accent font-semibold"
                     : "text-muted hover:text-foreground hover:bg-rose-500/5"
@@ -265,7 +269,7 @@ export function Sidebar() {
             {/* Navigation Items */}
             <nav className="flex-1 space-y-1.5" aria-label="Main navigation">
               {navItems.map((item) => {
-                const isActive = pathname === item.href;
+                const isActive = item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(item.href + "/");
                 const Icon = item.icon;
 
                 return (
