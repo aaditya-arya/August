@@ -20,36 +20,39 @@ import androidx.core.view.WindowCompat
 val LocalAugustDark = compositionLocalOf { false }
 val LocalAugustBlueSurface = compositionLocalOf { false }
 
-val StudioCanvasLight = Color(0xFFF5F2F7)
-val StudioCardLight = Color(0xFFFFFFFF)
-val StudioBorderLight = Color(0xFFE6E8F0)
-val StudioInkPrimary = Color(0xFF141720)
-val StudioInkSecondary = Color(0xFF5A6173)
-val StudioInkMuted = Color(0xFF838A9C)
-val StudioBlueAccent = Color(0xFF8060AA)
-val StudioBlueSoft = Color(0xFFEBF3FF)
-val StudioErrorSoft = Color(0xFFFEECEE)
-val StudioErrorInk = Color(0xFFC62840)
+val StudioCanvasLight = Color(0xFFF5F0E8)
+val StudioCardLight = Color(0xFFFCF9F4)
+val StudioBorderLight = Color(0xFFE3DACB)
+val StudioInkPrimary = Color(0xFF23181C)
+val StudioInkSecondary = Color(0xFF635356)
+val StudioInkMuted = Color(0xFF8C7B7E)
+val StudioBlueAccent = Color(0xFF5C1D35)
+val StudioBlueSoft = Color(0xFFF4E1E7)
+val StudioSageSoft = Color(0xFFDFEBE4)
+val StudioSageInk = Color(0xFF264736)
+val StudioSandSoft = Color(0xFFEDE5D8)
+val StudioErrorSoft = Color(0xFFFCE6EA)
+val StudioErrorInk = Color(0xFF9E2138)
 
-val StudioCanvasDark = Color(0xFF10131C)
-val StudioCardDark = Color(0xFF1A1E2B)
-val StudioBorderDark = Color(0xFF2B3144)
-val StudioInkPrimaryDark = Color(0xFFF4F6FB)
-val StudioInkSecondaryDark = Color(0xFFA7AFC4)
+val StudioCanvasDark = Color(0xFF171315)
+val StudioCardDark = Color(0xFF211B1E)
+val StudioBorderDark = Color(0xFF362C31)
+val StudioInkPrimaryDark = Color(0xFFF5EFE6)
+val StudioInkSecondaryDark = Color(0xFFC2B3B7)
 
 private val LightColors = lightColorScheme(
     primary = StudioBlueAccent,
     onPrimary = Color.White,
     primaryContainer = StudioBlueSoft,
-    onPrimaryContainer = Color(0xFF0E3388),
-    secondary = Color(0xFFE8EEFA),
-    onSecondary = StudioInkPrimary,
-    secondaryContainer = Color(0xFFF0F2F7),
+    onPrimaryContainer = Color(0xFF471227),
+    secondary = StudioSageSoft,
+    onSecondary = StudioSageInk,
+    secondaryContainer = StudioSandSoft,
     onSecondaryContainer = StudioInkPrimary,
     tertiary = StudioBlueSoft,
     onTertiary = StudioBlueAccent,
-    tertiaryContainer = Color(0xFFE6ECFA),
-    onTertiaryContainer = Color(0xFF18306B),
+    tertiaryContainer = StudioSageSoft,
+    onTertiaryContainer = StudioSageInk,
     error = StudioErrorInk,
     onError = Color.White,
     errorContainer = StudioErrorSoft,
@@ -58,28 +61,28 @@ private val LightColors = lightColorScheme(
     onBackground = StudioInkPrimary,
     surface = StudioCardLight,
     onSurface = StudioInkPrimary,
-    surfaceContainerLow = Color(0xFFF8F9FC),
+    surfaceContainerLow = Color(0xFFF8F4EC),
     surfaceContainer = StudioCanvasLight,
-    surfaceContainerHigh = Color(0xFFEDF0F6),
+    surfaceContainerHigh = Color(0xFFEDE5D8),
     onSurfaceVariant = StudioInkSecondary,
     outline = StudioBorderLight,
-    outlineVariant = Color(0xFFECEEF4),
+    outlineVariant = Color(0xFFEAE2D5),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFD2B8F4),
-    onPrimary = Color(0xFF071A40),
-    primaryContainer = Color(0xFF1E2D52),
-    onPrimaryContainer = Color(0xFFDCE8FF),
-    secondary = Color(0xFF9FB8F5),
-    onSecondary = Color(0xFF121C36),
-    secondaryContainer = Color(0xFF23293D),
+    primary = Color(0xFFE6B5C6),
+    onPrimary = Color(0xFF3B0E21),
+    primaryContainer = Color(0xFF4A1D2F),
+    onPrimaryContainer = Color(0xFFF9E2EA),
+    secondary = Color(0xFFA7C7B4),
+    onSecondary = Color(0xFF13261C),
+    secondaryContainer = Color(0xFF292125),
     onSecondaryContainer = StudioInkPrimaryDark,
-    tertiary = Color(0xFF7CB4FF),
-    onTertiary = Color(0xFF082047),
-    tertiaryContainer = Color(0xFF1B2742),
-    onTertiaryContainer = Color(0xFFD6E7FF),
-    error = Color(0xFFFF8C9C),
+    tertiary = Color(0xFFD9B2BF),
+    onTertiary = Color(0xFF351322),
+    tertiaryContainer = Color(0xFF26332B),
+    onTertiaryContainer = Color(0xFFD6EADF),
+    error = Color(0xFFFF9AAD),
     onError = Color(0xFF470B16),
     errorContainer = Color(0xFF4F1D29),
     onErrorContainer = Color(0xFFFFDCE1),
@@ -87,12 +90,12 @@ private val DarkColors = darkColorScheme(
     onBackground = StudioInkPrimaryDark,
     surface = StudioCardDark,
     onSurface = StudioInkPrimaryDark,
-    surfaceContainerLow = Color(0xFF161A26),
+    surfaceContainerLow = Color(0xFF1B1618),
     surfaceContainer = StudioCanvasDark,
-    surfaceContainerHigh = Color(0xFF232839),
+    surfaceContainerHigh = Color(0xFF2B2327),
     onSurfaceVariant = StudioInkSecondaryDark,
     outline = StudioBorderDark,
-    outlineVariant = Color(0xFF232839),
+    outlineVariant = Color(0xFF2B2327),
 )
 
 @Composable
@@ -122,12 +125,12 @@ fun AugustTheme(
         MaterialTheme(
             colorScheme = if (dark) DarkColors else LightColors,
             typography = Typography(
-                displayMedium = TextStyle(fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.Light, letterSpacing = (-1.5).sp),
-                displaySmall = TextStyle(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Light, letterSpacing = (-.6).sp),
-                headlineLarge = TextStyle(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Normal, letterSpacing = (-.5).sp),
-                headlineMedium = TextStyle(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Normal),
-                headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Medium, letterSpacing = (-.2).sp),
-                titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium),
+                displayMedium = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontSize = 42.sp, lineHeight = 46.sp, fontWeight = FontWeight.Normal, letterSpacing = (-1.0).sp),
+                displaySmall = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Normal, letterSpacing = (-.4).sp),
+                headlineLarge = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Normal, letterSpacing = (-.3).sp),
+                headlineMedium = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.Normal),
+                headlineSmall = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, letterSpacing = (-.2).sp),
+                titleLarge = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium),
                 titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
                 bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 25.sp),
                 bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
