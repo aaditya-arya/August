@@ -8,6 +8,7 @@ import {
   getCurrentLifeSnapshot,
   getEvolutionOverview,
   getForgottenIntentions,
+  getGlobalActivityHistory,
   getPersonalDiscoveries,
   getPersonalMilestones,
   getRecentDevelopments,
@@ -249,7 +250,21 @@ function respondForView(
   }
 
   if (view === "discoveries") {
-    return json({ items: getPersonalDiscoveries(world), ...sampleFlag });
+    const includeHidden = url.searchParams.get("includeHidden") === "1";
+    return json({ items: getPersonalDiscoveries(world, { includeHidden }), ...sampleFlag });
+  }
+
+  if (view === "activity_history") {
+    const from = url.searchParams.get("from") || undefined;
+    const to = url.searchParams.get("to") || undefined;
+    const activityId = url.searchParams.get("activityId") || undefined;
+    const role = url.searchParams.get("role") || undefined;
+    const q = (url.searchParams.get("q") || "").slice(0, 200) || undefined;
+    const limit = clampInt(url.searchParams.get("limit"), 150, 1, 500);
+    return json({
+      ...getGlobalActivityHistory(world, { from, to, activityId, role, q, limit }),
+      ...sampleFlag,
+    });
   }
 
   if (view === "reinterpret_preview") {
@@ -283,7 +298,7 @@ async function handle(request: Request) {
     }
     if (request.method === "POST") {
       const { action, target = "", value = "" } = await request.json();
-      const maxLen = action === "quick_actions" ? 700 : 300;
+      const maxLen = action === "quick_actions" || action === "create_activity" ? 700 : 300;
       if (
         typeof value !== "string" ||
         value.length > maxLen ||
@@ -291,6 +306,74 @@ async function handle(request: Request) {
       )
         return invalid();
       const pending = world.pending.find((p) => p.id === target);
+      if (action === "create_activity") {
+        let parsed: { name?: string; description?: string; nature?: string; kind?: string; area?: string };
+        try {
+          parsed = JSON.parse(value);
+        } catch {
+          return invalid();
+        }
+        const name = typeof parsed.name === "string" ? parsed.name.trim().slice(0, 80) : "";
+        if (!name) return invalid();
+        const description = typeof parsed.description === "string" ? parsed.description.trim().slice(0, 240) : "";
+        const nature = ["project", "ongoing_activity", "long_term_ambition", "temporary_responsibility", "research", "interest"].includes(parsed.nature || "")
+          ? parsed.nature!
+          : "ongoing_activity";
+        const kind = typeof parsed.kind === "string" && parsed.kind.trim() ? parsed.kind.trim().slice(0, 40) : nature;
+        const area = typeof parsed.area === "string" && parsed.area.trim() ? parsed.area.trim().slice(0, 40) : "Projects";
+        const nowIso = new Date().toISOString();
+        const quote = description ? `${name} — ${description}` : `Started tracking ${name}.`;
+        const { data: note, error: noteErr } = await db
+          .from("notes")
+          .insert({ content: quote, created_at: nowIso })
+          .select("id")
+          .single();
+        if (noteErr) throw noteErr;
+        const obs = observations(note.id, nowIso, [
+          {
+            name,
+            kind,
+            alias: name,
+            quote,
+            owner: "self",
+            intent: "started tracking",
+            status: "Active",
+            paths: [[area, name]],
+            options: [],
+            publicTitle: "",
+            related: [],
+            style: "notes",
+            nature: nature as import("@/lib/universe").ActivityNature,
+            userRelation: "pursuing",
+            isStandaloneActivity: true,
+            summary: quote,
+            role: "mention",
+            attention: true,
+            progress: false,
+            outcome: false,
+          },
+        ])[0];
+        await db
+          .from("universe_jobs")
+          .insert({ user_id: user, note: note.id, state: "done", due: nowIso })
+          .throwOnError();
+        await db
+          .from("universe_facts")
+          .insert({
+            user_id: user,
+            note: note.id,
+            id: obs.id,
+            subject: obs.subject,
+            at: nowIso,
+            fact: obs,
+          })
+          .throwOnError();
+        await db
+          .from("universe_changes")
+          .insert({ target: obs.subject, value: "promote", action: "promote", note: note.id })
+          .throwOnError();
+        return json({ createdId: obs.subject, ...(await readUniverse(db, user)) });
+      }
       if (action === "reinterpret") {
         const applyMatch = /^apply(?::(\d+))?$/.exec(value.trim());
         const dryRun = !applyMatch;
@@ -352,6 +435,20 @@ async function handle(request: Request) {
           v === "dismissed" ||
           v === "resolved" ||
           (v.startsWith("deferred:") && Number.isFinite(Date.parse(v.slice("deferred:".length))));
+        if (!valid) return invalid();
+        await db
+          .from("universe_changes")
+          .insert({ target, value: v, action, note: null })
+          .throwOnError();
+      }
+      else if (action === "discovery_feedback" && target.startsWith("disc:")) {
+        const v = value.trim();
+        const valid =
+          v === "save" ||
+          v === "not_relevant" ||
+          v === "more_like_this" ||
+          v === "clear" ||
+          (v.startsWith("remind:") && Number.isFinite(Date.parse(v.slice("remind:".length))));
         if (!valid) return invalid();
         await db
           .from("universe_changes")
@@ -421,6 +518,9 @@ async function handle(request: Request) {
               "unpin",
               "promote",
               "demote",
+              "description",
+              "external_url",
+              "reorder",
             ].includes(action)) ||
           (pending && action === "answer") ||
           (action === "lookup" && ["on", "off"].includes(value)) ||

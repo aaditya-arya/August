@@ -1501,10 +1501,46 @@ function parseAttentionState(
   return { status: "open", deferredUntil: null };
 }
 
+function isCasualComplaintOrFragment(quote: string): boolean {
+  const cleaned = quote.replace(/\s+/g, " ").trim();
+  if (!cleaned) return true;
+  const words = cleaned.split(/\s+/);
+  // Very short / unintelligible fragments lack actionable context
+  if (words.length < 4 && !/\b(broken|crash|error|bug|fail|failing|pending|timeout)\b/i.test(cleaned)) {
+    return true;
+  }
+  // Casual slang/emotional venting without a concrete broken component or action to take
+  const hasEmotionalVent =
+    /\b(so much cooked|is cooked|cooked|sucks|trash|garbage|annoying|frustrating|hate this|ugh|fml|bruh|worst|dumb|stupid|mess|tired of|fed up)\b/i.test(
+      cleaned,
+    );
+  const hasConcreteTechnicalIssue =
+    /\b(error|bug|crash|exception|timeout|500|404|403|broken rule|not working|fails? (on|to|when)|doesn'?t work|cannot|can'?t|nahi chal raha|pending|testing|verify|fix |fix:|deadline|submit|due)\b/i.test(
+      cleaned,
+    );
+  if (hasEmotionalVent && !hasConcreteTechnicalIssue) return true;
+  // Fragment starting mid-clause ("it just cross that writing journal option")
+  if (/^(it|that|this)\s+(just|only|also|even)\s+/i.test(cleaned) && !hasConcreteTechnicalIssue) {
+    return true;
+  }
+  return false;
+}
+
+function conciseAttentionSummary(raw: string, fallbackLabel: string): string {
+  const cleaned = raw.replace(/\s+/g, " ").trim();
+  if (!cleaned) return fallbackLabel;
+  // Use the first sentence when a long multi-sentence journal dump arrives
+  const firstSentence = cleaned.split(/(?<=[.!?])\s+/)[0] || cleaned;
+  return truncateClean(firstSentence, 120);
+}
+
 /**
- * Source-grounded "Needs Your Attention" detection.
- * Automatically clears items when a later observation resolves them,
- * and supports dismiss, defer, resolve, and reopen via universe_changes.
+ * Source-grounded "Needs Your Attention" detection with separate attention eligibility.
+ * - Filters out casual emotional complaints, slang vents ("so much cooked"), and fragments.
+ * - Excludes non-eligible generic Universe entities/tools/artifacts unless explicitly promoted/pinned.
+ * - Consolidates multiple open issues for the same activity into one actionable item.
+ * - Automatically clears items when a later observation resolves them.
+ * - Supports dismiss, defer, resolve, and reopen via universe_changes.
  */
 export function getAttentionItems(
   world: ProjectedWorld,
@@ -1526,7 +1562,7 @@ export function getAttentionItems(
         .filter((h) => h.role === "resolution" || h.role === "milestone")
         .at(-1)?.occurredAt || "";
 
-    // 1. Verification pending (e.g. "Agent finished implementation, testing pending")
+    // 1. Verification pending (always actionable when explicitly recorded)
     const pendingVerify = [...a.history]
       .reverse()
       .find(
@@ -1544,7 +1580,7 @@ export function getAttentionItems(
           activityName: a.name,
           kind: "verification_pending",
           title: `${a.name} — verification pending`,
-          summary: pendingVerify.summary,
+          summary: conciseAttentionSummary(pendingVerify.summary, "Testing or verification is still pending."),
           why: "Implementation was recorded as finished, with testing or verification still pending.",
           status: state.status,
           deferredUntil: state.deferredUntil,
@@ -1556,25 +1592,43 @@ export function getAttentionItems(
       continue;
     }
 
-    // 2. Unresolved issue (disappears automatically when a subsequent resolution arrives)
-    if (a.unresolvedIssues.length) {
-      const issue = a.unresolvedIssues.at(-1)!;
-      const id = `attn:issue:${a.id}:${issue.observationId}`;
+    // Separate attention eligibility: generic Universe-only tools/artifacts/fragments don't alert Home.
+    if (!a.eligibility.eligible && !a.pinned) continue;
+
+    // 2. Confirmed unresolved issues (filter complaints/fragments & consolidate per activity!)
+    const actionableIssues = a.unresolvedIssues.filter(
+      (i) => !isCasualComplaintOrFragment(i.source.quote),
+    );
+    if (actionableIssues.length) {
+      const latest = actionableIssues.at(-1)!;
+      const id = `attn:issue:${a.id}:${latest.observationId}`;
       const state = parseAttentionState(attentionStates[id], now);
       if (options.includeHidden || state.status === "open") {
+        const gap = diffDays(latest.occurredAt, now) ?? 0;
+        const isHistorical = gap >= 21;
         items.push({
           id,
           activityId: a.id,
           activityName: a.name,
           kind: "unresolved_issue",
-          title: `${a.name} — unresolved issue`,
-          summary: issue.summary,
-          why: "You recorded an unresolved problem with no subsequent fix recorded yet.",
+          title:
+            actionableIssues.length > 1
+              ? `${a.name} — ${actionableIssues.length} open issues`
+              : `${a.name} — ${isHistorical ? "older issue (status unknown)" : "unresolved issue"}`,
+          summary: conciseAttentionSummary(
+            latest.summary,
+            `Unresolved issue recorded for ${a.name}.`,
+          ),
+          why: isHistorical
+            ? `Recorded ${gap} days ago with no later resolution — current status is unknown.`
+            : actionableIssues.length > 1
+              ? `Consolidated ${actionableIssues.length} related unresolved issues for ${a.name}.`
+              : "You recorded a concrete unresolved problem with no subsequent fix recorded yet.",
           status: state.status,
           deferredUntil: state.deferredUntil,
-          at: issue.occurredAt,
-          gapDays: diffDays(issue.occurredAt, now),
-          sources: [issue.source],
+          at: latest.occurredAt,
+          gapDays: gap,
+          sources: dedupeSources(actionableIssues.map((i) => i.source)),
         });
       }
       continue;
@@ -1583,7 +1637,10 @@ export function getAttentionItems(
     // 3. Unanswered open question
     if (a.openQuestions.length) {
       const q = a.openQuestions.at(-1)!;
-      if (!latestResolutionAt || q.occurredAt > latestResolutionAt) {
+      if (
+        (!latestResolutionAt || q.occurredAt > latestResolutionAt) &&
+        !isCasualComplaintOrFragment(q.source.quote)
+      ) {
         const id = `attn:question:${a.id}:${q.observationId}`;
         const state = parseAttentionState(attentionStates[id], now);
         if (options.includeHidden || state.status === "open") {
@@ -1593,7 +1650,7 @@ export function getAttentionItems(
             activityName: a.name,
             kind: "unanswered_question",
             title: `${a.name} — open question`,
-            summary: q.openQuestion || q.summary,
+            summary: conciseAttentionSummary(q.openQuestion || q.summary, "Unanswered question."),
             why: "An explicit question from your notes has no recorded answer yet.",
             status: state.status,
             deferredUntil: state.deferredUntil,
@@ -1607,7 +1664,7 @@ export function getAttentionItems(
     }
 
     // 4. Explicit intention / responsibility with no follow-up
-    if (a.futureIntentions.length && a.eligibility.eligible) {
+    if (a.futureIntentions.length) {
       const intent = a.futureIntentions.at(-1)!;
       const gap = diffDays(intent.occurredAt, now) ?? 0;
       const isReturn = /\b(return|revisit|check back|come back|later|again)\b/i.test(
@@ -1624,7 +1681,7 @@ export function getAttentionItems(
             activityName: a.name,
             kind,
             title: `${a.name} — ${isReturn ? "intended to revisit" : "planned next step"}`,
-            summary: intent.futureIntention,
+            summary: conciseAttentionSummary(intent.futureIntention, "Explicit planned next step."),
             why: isReturn
               ? "You noted wanting to come back to this, with no follow-up recorded yet."
               : "You recorded an explicit plan here with no follow-up recorded yet.",
@@ -1651,72 +1708,82 @@ export function getAttentionItems(
     .slice(0, 12);
 }
 
-/** Personal discoveries from older Universe memories, evolution, and milestones. */
+/** Personal discoveries from older Universe memories, evolution, and milestones, respecting user feedback. */
 export function getPersonalDiscoveries(
   world: ProjectedWorld,
-  options: ActivityOptions = {},
+  options: ActivityOptions & { includeHidden?: boolean } = {},
 ): PersonalDiscovery[] {
   const activities = buildActivities(world, options);
+  const feedback: Record<string, string> =
+    "discoveryFeedback" in world && world.discoveryFeedback ? world.discoveryFeedback : {};
   const discoveries: PersonalDiscovery[] = [];
+
+  const push = (d: PersonalDiscovery) => {
+    const fb = feedback[d.id];
+    if (!options.includeHidden && fb === "not_relevant") return;
+    if (!options.includeHidden && fb?.startsWith("remind:")) {
+      const until = Date.parse(fb.slice("remind:".length));
+      if (Number.isFinite(until) && until > (options.now || new Date()).getTime()) return;
+    }
+    discoveries.push(d);
+  };
 
   for (const a of activities) {
     if (normalizeNameToken(a.owner) !== "self") continue;
     const gap = a.gapDays ?? 0;
 
-    // 1. Meaningful evolution (state changed across multiple entries)
     if (a.stateChanges.length >= 1 && a.history.length >= 2) {
       const first = a.history[0];
       const latest = a.history.at(-1)!;
-      discoveries.push({
+      push({
         id: `disc:evo:${a.id}`,
         activityId: a.id,
         title: `How ${a.name} evolved`,
         kind: "evolution",
-        summary: `From "${first.status || first.summary}" to "${latest.status || latest.summary}" across ${a.history.length} notes.`,
-        why: "Tracked state progression in your own writing.",
+        summary: `Moved from "${first.status || first.summary}" to "${latest.status || latest.summary}" across ${a.history.length} notes.`,
+        why: "Tracked progression in your own writing.",
         at: latest.occurredAt,
         sources: [first.source, latest.source],
       });
     }
 
-    // 2. Older interest / curiosity (14+ days ago) preserved in Universe
     if (
       (a.nature === "interest" || a.nature === "research") &&
       a.lifecycle !== "archived" &&
-      gap >= 14
+      gap >= 7
     ) {
       const latest = a.history.at(-1)!;
-      discoveries.push({
+      push({
         id: `disc:interest:${a.id}`,
         activityId: a.id,
         title: a.name,
         kind: "older_interest",
         summary: latest.summary,
-        why: `Something you explored ${gap} days ago.`,
+        why: `Explored ${gap} days ago.`,
         at: latest.occurredAt,
         sources: [latest.source],
       });
     }
 
-    // 3. Forgotten personal achievement / outcome (14+ days ago)
-    if ((a.milestones.length > 0 || a.outcomes.length > 0) && gap >= 14) {
+    if (a.milestones.length > 0 || a.outcomes.length > 0) {
       const m = (a.outcomes.at(-1) || a.milestones.at(-1))!;
-      discoveries.push({
-        id: `disc:milestone:${a.id}`,
-        activityId: a.id,
-        title: `Milestone in ${a.name}`,
-        kind: "forgotten_milestone",
-        summary: m.summary,
-        why: `Recorded ${gap} days ago.`,
-        at: m.occurredAt,
-        sources: [m.source],
-      });
+      if (gap >= 3) {
+        push({
+          id: `disc:milestone:${a.id}`,
+          activityId: a.id,
+          title: `Milestone in ${a.name}`,
+          kind: "forgotten_milestone",
+          summary: m.summary,
+          why: `Recorded ${gap} days ago.`,
+          at: m.occurredAt,
+          sources: [m.source],
+        });
+      }
     }
 
-    // 4. Connected Universe entities
-    if (a.relatedEntities.length >= 2 && discoveries.length < 10) {
+    if (a.relatedEntities.length >= 2) {
       const latest = a.history.at(-1)!;
-      discoveries.push({
+      push({
         id: `disc:conn:${a.id}`,
         activityId: a.id,
         title: `${a.name} connects to ${a.relatedEntities.slice(0, 2).join(" & ")}`,
@@ -1729,7 +1796,104 @@ export function getPersonalDiscoveries(
     }
   }
 
-  return discoveries.slice(0, 8);
+  // Saved/pinned & "more_like_this" discoveries float cleanly to the top
+  return discoveries
+    .sort((a, b) => {
+      const fa = feedback[a.id] === "save" ? 2 : feedback[a.id] === "more_like_this" ? 1 : 0;
+      const fb = feedback[b.id] === "save" ? 2 : feedback[b.id] === "more_like_this" ? 1 : 0;
+      return fb - fa || b.at.localeCompare(a.at);
+    })
+    .slice(0, 24);
+}
+
+export type GlobalHistoryEntry = {
+  id: string;
+  activityId: string;
+  activityName: string;
+  nature: ActivityNature;
+  role: ActivityEventRole;
+  day: string;
+  occurredAt: string;
+  writtenAt: string;
+  summary: string;
+  status: string;
+  attention: boolean;
+  attentionCount: number | null;
+  progress: boolean;
+  outcome: boolean;
+  source: SourceRef;
+};
+
+/**
+ * Global Activity History — answers "What did I actually do today?"
+ * Supports date range, activity, role/event-type, and text filters.
+ * Never fabricates timestamps for single entries reporting multiple counts.
+ */
+export function getGlobalActivityHistory(
+  world: ProjectedWorld,
+  options: ActivityOptions & {
+    from?: string;
+    to?: string;
+    activityId?: string;
+    role?: string;
+    q?: string;
+    limit?: number;
+  } = {},
+): { entries: GlobalHistoryEntry[]; totalCount: number; days: Array<{ day: string; count: number; entries: GlobalHistoryEntry[] }> } {
+  const activities = buildActivities(world, options);
+  const fromMs = options.from && Number.isFinite(Date.parse(options.from)) ? Date.parse(options.from) : null;
+  const toMs = options.to && Number.isFinite(Date.parse(options.to)) ? Date.parse(options.to) : null;
+  const q = options.q?.trim().toLowerCase() || "";
+
+  const entries: GlobalHistoryEntry[] = [];
+  for (const a of activities) {
+    if (options.activityId && a.id !== options.activityId) continue;
+    for (const h of a.history) {
+      if (options.role && h.role !== options.role) continue;
+      const ms = Date.parse(h.occurredAt);
+      if (fromMs !== null && Number.isFinite(ms) && ms < fromMs) continue;
+      if (toMs !== null && Number.isFinite(ms) && ms > toMs) continue;
+      if (
+        q &&
+        !`${a.name} ${h.summary} ${h.status} ${h.source.quote}`
+          .toLowerCase()
+          .includes(q)
+      ) {
+        continue;
+      }
+      entries.push({
+        id: h.observationId,
+        activityId: a.id,
+        activityName: a.name,
+        nature: a.nature,
+        role: h.role,
+        day: h.day,
+        occurredAt: h.occurredAt,
+        writtenAt: h.writtenAt,
+        summary: h.summary,
+        status: h.status,
+        attention: h.attention,
+        attentionCount: h.attentionCount,
+        progress: h.progress,
+        outcome: h.outcome,
+        source: h.source,
+      });
+    }
+  }
+
+  entries.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  const sliced = entries.slice(0, options.limit ?? 150);
+
+  const byDay = new Map<string, GlobalHistoryEntry[]>();
+  for (const e of sliced) {
+    if (!byDay.has(e.day)) byDay.set(e.day, []);
+    byDay.get(e.day)!.push(e);
+  }
+  const days = [...byDay.entries()]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([day, list]) => ({ day, count: list.length, entries: list }));
+
+  return { entries: sliced, totalCount: entries.length, days };
 }
 
 /** A. What is currently happening in my life? */

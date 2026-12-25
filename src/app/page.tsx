@@ -35,6 +35,7 @@ export default function HomePage() {
   const { data, loading, error, refresh } = useReopenOverview(14);
   const { query, matches, loading: searching, search } = useRelevantMemorySearch();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [openAttentionSource, setOpenAttentionSource] = useState<string | null>(null);
   const [today] = useState(() => new Date());
 
   async function handleDismissForgotten(id: string) {
@@ -157,6 +158,27 @@ export default function HomePage() {
                       </Link>
                       <p className="text-xs text-foreground/90">{item.summary}</p>
                       <p className="text-[11px] text-muted">{item.why}</p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenAttentionSource(openAttentionSource === item.id ? null : item.id)
+                        }
+                        className="text-[11px] text-accent hover:underline cursor-pointer"
+                      >
+                        {openAttentionSource === item.id ? "Hide source" : "Show source"}
+                      </button>
+                      {openAttentionSource === item.id && (
+                        <div className="pt-1 space-y-1">
+                          {item.sources.map((s) => (
+                            <blockquote
+                              key={s.observationId}
+                              className="text-xs text-muted border-l-2 border-accent pl-2.5"
+                            >
+                              {s.quote}
+                            </blockquote>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <button

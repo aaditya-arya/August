@@ -11,6 +11,10 @@ import {
   Folders,
   CheckCircle2,
   BookOpen,
+  Sparkles,
+  Clock,
+  Search,
+  Settings,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -28,8 +32,12 @@ const navItems = [
   { name: "Journal", href: "/journal", icon: CalendarDays },
   { name: "Universe", href: "/universe", icon: Network },
   { name: "Tasks", href: "/tasks", icon: CheckCircle2 },
+  { name: "Discover", href: "/discover", icon: Sparkles },
+  { name: "History", href: "/history", icon: Clock },
   { name: "Sunday Review", href: "/digest", icon: BookOpen },
-  { name: "Clusters & Search", href: "/clusters", icon: Folders },
+  { name: "Search", href: "/search", icon: Search },
+  { name: "Clusters", href: "/clusters", icon: Folders },
+  { name: "Settings", href: "/settings", icon: Settings },
 ];
 
 const DEFAULT_WIDTH = 224;

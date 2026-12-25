@@ -14,7 +14,6 @@ import {
   Play,
   Plus,
 } from "lucide-react";
-import { QuickCapture } from "@/components/QuickCapture";
 import { runUniverseAction, useActivities } from "@/lib/use-activity-hub";
 
 const LIFECYCLES = ["all", "active", "exploring", "paused", "dormant", "concluded", "archived"] as const;
@@ -25,6 +24,9 @@ export default function ActivitiesPage() {
   const { activities, loading, error, refresh } = useActivities(filter === "archived" || filter === "all");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newDesc, setNewDesc] = useState("");
+  const [newNature, setNewNature] = useState("project");
 
   const visible = useMemo(() => {
     return activities
@@ -70,18 +72,71 @@ export default function ActivitiesPage() {
       </header>
 
       {creating && (
-        <div className="rounded-2xl border border-border bg-surface p-4 space-y-2">
+        <div className="rounded-2xl border border-border bg-surface p-4 space-y-3">
           <p className="text-xs font-medium text-foreground">
-            Describe a new activity or project in natural language:
+            Create an activity directly (independent of AI extraction):
           </p>
-          <QuickCapture
-            compact
-            placeholder='e.g. "Started developing a Python library I intend to publish"'
-            onSaved={() => {
-              setCreating(false);
-              refresh();
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newName.trim()) return;
+              setBusyId("create");
+              try {
+                await runUniverseAction(
+                  "create_activity",
+                  "",
+                  JSON.stringify({ name: newName.trim(), description: newDesc.trim(), nature: newNature }),
+                );
+                setNewName("");
+                setNewDesc("");
+                setCreating(false);
+                refresh();
+              } finally {
+                setBusyId(null);
+              }
             }}
-          />
+            className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+          >
+            <input
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="Activity name (e.g. GestureOS)"
+              maxLength={80}
+              required
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-accent"
+            />
+            <input
+              type="text"
+              value={newDesc}
+              onChange={(e) => setNewDesc(e.target.value)}
+              placeholder="Short description (optional)"
+              maxLength={240}
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-accent"
+            />
+            <div className="flex gap-2">
+              <select
+                value={newNature}
+                onChange={(e) => setNewNature(e.target.value)}
+                aria-label="Activity type"
+                className="flex-1 rounded-xl border border-border bg-background px-2.5 py-2 text-xs text-foreground outline-none"
+              >
+                <option value="project">Project</option>
+                <option value="ongoing_activity">Ongoing activity</option>
+                <option value="long_term_ambition">Ambition</option>
+                <option value="temporary_responsibility">Responsibility</option>
+                <option value="research">Research</option>
+                <option value="interest">Interest</option>
+              </select>
+              <button
+                type="submit"
+                disabled={busyId === "create" || !newName.trim()}
+                className="rounded-xl bg-accent px-3.5 py-2 text-xs font-medium text-white cursor-pointer disabled:opacity-40"
+              >
+                Create
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

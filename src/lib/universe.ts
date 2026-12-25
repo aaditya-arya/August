@@ -539,7 +539,11 @@ export function project(rows: Observation[], changes: Change[]) {
   const pinnedSubjects = new Set<string>();
   const eligibilityOverrides = new Map<string, "promote" | "demote">();
   const attentionStates = new Map<string, string>();
+  const discoveryFeedback = new Map<string, string>();
   const quickActionsBySubject = new Map<string, string[]>();
+  const activityDescriptions = new Map<string, string>();
+  const activityLinks = new Map<string, string>();
+  const activityOrder = new Map<string, number>();
   const correctedFacts = new Map<string, string>();
   for (const c of changes) {
     if (c.action === "pin") {
@@ -556,6 +560,23 @@ export function project(rows: Observation[], changes: Change[]) {
     }
     if (c.action === "attention_state") {
       attentionStates.set(c.target, c.value);
+      continue;
+    }
+    if (c.action === "discovery_feedback") {
+      discoveryFeedback.set(c.target, c.value);
+      continue;
+    }
+    if (c.action === "description") {
+      activityDescriptions.set(c.target, c.value);
+      continue;
+    }
+    if (c.action === "external_url") {
+      activityLinks.set(c.target, c.value);
+      continue;
+    }
+    if (c.action === "reorder") {
+      const n = Number(c.value);
+      if (Number.isFinite(n)) activityOrder.set(c.target, n);
       continue;
     }
     if (c.action === "quick_actions") {
@@ -718,6 +739,13 @@ export function project(rows: Observation[], changes: Change[]) {
       ...(quickActionsBySubject.has(id)
         ? { quickActions: quickActionsBySubject.get(id) }
         : {}),
+      ...(activityDescriptions.has(id)
+        ? { description: activityDescriptions.get(id) }
+        : {}),
+      ...(activityLinks.has(id)
+        ? { externalUrl: activityLinks.get(id) }
+        : {}),
+      ...(activityOrder.has(id) ? { sortOrder: activityOrder.get(id) } : {}),
       pinned: pinnedSubjects.has(id),
       history,
     };
@@ -737,6 +765,7 @@ export function project(rows: Observation[], changes: Change[]) {
     dismissedSuggestions: [...dismissedSuggestions],
     pinnedSubjects: [...pinnedSubjects],
     attentionStates: Object.fromEntries(attentionStates),
+    discoveryFeedback: Object.fromEntries(discoveryFeedback),
     correctedFacts: Object.fromEntries(correctedFacts),
   };
 }
