@@ -20,7 +20,7 @@ type SaveSummary = {
 };
 
 export function QuickCapture({
-  placeholder = "Capture anything… e.g. \"Finally Flipkart works in GestureOS, Amazon search still fails. Applied to 3 companies.\"",
+  placeholder = "Capture a thought, update, or decision…",
   prefix,
   compact = false,
   onSaved,
@@ -82,8 +82,8 @@ export function QuickCapture({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="w-full space-y-2">
-      <div className={`flex items-center gap-2 rounded-2xl border border-border bg-surface px-3 ${compact ? "py-2" : "py-2.5"} focus-within:border-accent transition-colors`}>
+    <form onSubmit={handleSubmit} className="w-full space-y-2.5">
+      <div className={`flex items-center gap-3 rounded-2xl border border-border bg-surface px-4 ${compact ? "py-2.5" : "py-3.5"} shadow-xs focus-within:border-accent transition-colors`}>
         <input
           type="text"
           value={text}
@@ -91,39 +91,39 @@ export function QuickCapture({
           placeholder={placeholder}
           disabled={saving}
           aria-label="Quick capture"
-          className="flex-1 min-w-0 bg-transparent text-sm text-foreground placeholder:text-muted/80 outline-none"
+          className="flex-1 min-w-0 bg-transparent text-base text-foreground placeholder:text-muted/80 outline-none"
         />
         <button
           type="submit"
           disabled={saving || !text.trim()}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-40 cursor-pointer shrink-0"
+          className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white transition-opacity disabled:opacity-40 cursor-pointer shrink-0"
         >
-          {saving ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+          {saving ? <Loader2 size={16} className="animate-spin" /> : <Send size={15} />}
           <span>{saving ? "Organizing…" : "Save"}</span>
         </button>
       </div>
       {error && (
-        <p role="alert" className="flex items-center gap-1.5 text-xs px-1 text-rose-600 dark:text-rose-400">
-          <AlertCircle size={13} /> {error}
+        <p role="alert" className="flex items-center gap-2 text-sm px-1 text-rose-600 dark:text-rose-400">
+          <AlertCircle size={15} /> {error}
         </p>
       )}
       {summary && (
         <div
           role="status"
-          className="rounded-xl border border-border bg-surface px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"
+          className="rounded-xl border border-border bg-surface px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-3"
         >
-          <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
-            <CheckCircle2 size={13} />
+          <span className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+            <CheckCircle2 size={16} />
             Saved {summary.extractedCount} {summary.extractedCount === 1 ? "memory" : "memories"}
             {summary.categories.length ? ` (${summary.categories.join(", ")})` : ""}
             {summary.taskTitles.length ? ` · ${summary.taskTitles.length} task(s)` : ""}
             {summary.eventTitles.length ? ` · ${summary.eventTitles.length} event(s)` : ""}
           </span>
-          <div className="flex items-center gap-3">
-            <Link href="/activities" className="text-accent hover:underline">
+          <div className="flex items-center gap-4">
+            <Link href="/activities" className="text-accent font-medium hover:underline">
               Activities
             </Link>
-            <Link href="/history" className="text-accent hover:underline">
+            <Link href="/history" className="text-accent font-medium hover:underline">
               History
             </Link>
             <button

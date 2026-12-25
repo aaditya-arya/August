@@ -40,7 +40,7 @@ const navItems = [
   { name: "Settings", href: "/settings", icon: Settings },
 ];
 
-const DEFAULT_WIDTH = 224;
+const DEFAULT_WIDTH = 240;
 const MIN_WIDTH = 180;
 const COLLAPSE_THRESHOLD = 110;
 
@@ -205,7 +205,7 @@ export function Sidebar() {
             <h1 className="text-[24px] font-serif font-medium italic text-foreground tracking-tight flex items-center gap-2 group-hover:text-accent transition-colors">
               August
             </h1>
-            <p className="text-[9px] font-sans text-muted uppercase tracking-[.16em]">
+            <p className="text-[11px] font-sans text-muted uppercase tracking-[.16em]">
               Life Ledger & Mirror
             </p>
           </Link>
@@ -227,13 +227,13 @@ export function Sidebar() {
                 href={item.href}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl transition-all duration-200 text-[10px] font-medium text-center shrink-0 min-w-[64px]",
+                  "flex flex-col items-center justify-center gap-1 px-3 py-2 rounded-xl transition-all duration-200 text-xs font-medium text-center shrink-0 min-w-[70px]",
                   isActive
                     ? "bg-accent/10 text-accent font-semibold"
                     : "text-muted hover:text-foreground hover:bg-rose-500/5"
                 )}
               >
-                <Icon size={16} className={cn("shrink-0", isActive ? "text-accent" : "text-muted")} />
+                <Icon size={17} className={cn("shrink-0", isActive ? "text-accent" : "text-muted")} />
                 {label(item)}
               </Link>
             );
@@ -286,13 +286,13 @@ export function Sidebar() {
                     href={item.href}
                     aria-current={isActive ? "page" : undefined}
                     className={cn(
-                      "flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 text-sm font-medium",
+                      "flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 text-[15px] font-medium",
                       isActive
                         ? "bg-accent/10 text-accent font-semibold"
                         : "text-muted hover:text-foreground hover:bg-rose-500/5"
                     )}
                   >
-                    <Icon size={18} className={cn("shrink-0 transition-colors", isActive ? "text-accent" : "text-muted")} />
+                    <Icon size={19} className={cn("shrink-0 transition-colors", isActive ? "text-accent" : "text-muted")} />
                     <span className="truncate">{label(item)}</span>
                   </Link>
                 );
@@ -309,9 +309,9 @@ export function Sidebar() {
               <div className="mb-3"><CalendarControl /></div>
 
               <div className="h-px w-full bg-border mb-3" />
-              <div className="flex items-center justify-between text-[10px] text-muted px-1">
+              <div className="flex items-center justify-between text-xs text-muted px-1">
                 <span>August · Life Ledger</span>
-                <span className="font-mono text-[9px] bg-border/40 px-1.5 py-0.5 rounded text-muted">Ctrl+B</span>
+                <span className="font-mono text-[11px] bg-border/40 px-1.5 py-0.5 rounded text-muted">Ctrl+B</span>
               </div>
             </div>
           </aside>

@@ -1,7 +1,7 @@
 .journal {
-  max-width: 1120px;
+  max-width: 1360px;
   margin-inline: auto;
-  padding: clamp(27px, 4.5vh, 64px) clamp(18px, 4.25vw, 72px) 76px;
+  padding: clamp(27px, 4.5vh, 56px) clamp(20px, 3.5vw, 48px) 76px;
 }
 .heading {
   display: flex;
@@ -17,17 +17,17 @@
   font-weight: 400;
   letter-spacing: -.06em;
 }
-.heading time { color: var(--muted); font-size: .875rem; }
+.heading time { color: var(--muted); font-size: 1rem; }
 .moments { margin-top: 42px; }
 .momentsHeader { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 11px; margin-bottom: 15px; }
-.momentsHeader h2 { font-size: clamp(23px, 3vw, 34px); letter-spacing: -.045em; }
+.momentsHeader h2 { font-size: clamp(25px, 3vw, 36px); letter-spacing: -.045em; }
 .periods { display: inline-flex; gap: 3px; border: 1px solid var(--border); padding: 4px; border-radius: 999px; background: var(--surface); }
-.periods button { min-height: 34px; padding: 5px 12px; border-radius: 999px; color: var(--muted); font-size: .8125rem; }
+.periods button { min-height: 36px; padding: 6px 14px; border-radius: 999px; color: var(--muted); font-size: .9375rem; }
 .periods button:hover { color: var(--foreground); }
 .periods button[aria-pressed="true"] { background: var(--background); color: var(--foreground); font-weight: 650; }
-.category { display: inline-flex; gap: 8px; align-items: center; margin-bottom: 14px; color: var(--muted); font-size: .8125rem; }
-.category select { min-height: 36px; padding: 3px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
-.emptyMoments { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 22px; border: 1px solid var(--border); border-radius: 15px; color: var(--muted); font-size: .875rem; }
+.category { display: inline-flex; gap: 8px; align-items: center; margin-bottom: 14px; color: var(--muted); font-size: .9375rem; }
+.category select { min-height: 38px; padding: 4px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font-size: .9375rem; }
+.emptyMoments { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 22px; border: 1px solid var(--border); border-radius: 15px; color: var(--muted); font-size: 1rem; }
 .emptyMoments button { color: var(--accent); text-decoration: underline; }
 @media (max-width: 480px) {
   .journal { padding-bottom: 32px; }

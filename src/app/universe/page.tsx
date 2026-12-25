@@ -4,7 +4,7 @@ import type { World } from "@/lib/universe-store";
 import { Orbit, ArrowUpRight, Undo2, Search, RefreshCw } from "lucide-react";
 type Item = World["items"][number];
 const pill =
-  "inline-flex items-center gap-2 rounded-full border border-border px-3 py-2 text-xs hover:bg-accent/10 disabled:opacity-50";
+  "inline-flex items-center gap-2 rounded-full border border-border px-3.5 py-2 text-sm hover:bg-accent/10 disabled:opacity-50";
 const date = (s: string) =>
   new Date(s).toLocaleDateString(undefined, {
     day: "numeric",
@@ -25,10 +25,10 @@ function Original({ id }: { id: string }) {
           }
       }}
     >
-      <summary className="text-xs text-accent cursor-pointer">
+      <summary className="text-sm text-accent cursor-pointer">
         Original journal entry
       </summary>
-      <p className="whitespace-pre-wrap mt-2">{text || "Loading…"}</p>
+      <p className="whitespace-pre-wrap mt-2 text-[15px] leading-relaxed">{text || "Loading…"}</p>
     </details>
   );
 }
@@ -87,11 +87,11 @@ export default function Universe() {
   function subject(i: Item, style: string) {
     const last = i.history.at(-1)!;
     return (
-      <details key={i.id} className="border-t border-border py-3">
+      <details key={i.id} className="border-t border-border py-3.5">
         <summary className="cursor-pointer">
-          <span className="font-medium">{i.name}</span>{" "}
-          <span className="text-xs text-accent">{i.status || last.intent}</span>
-          <p className="ml-4 text-sm text-muted mt-1">
+          <span className="text-base font-medium">{i.name}</span>{" "}
+          <span className="text-sm text-accent">{i.status || last.intent}</span>
+          <p className="ml-4 text-[15px] leading-relaxed text-muted mt-1">
             {last.owner !== "self" ? last.owner + " · " : ""}
             {style === "timeline" ? date(last.at) + " · " : ""}
             {style === "notes" || last.intent === i.status
@@ -102,10 +102,10 @@ export default function Universe() {
         <ol className="ml-4 mt-4 pl-4 border-l border-accent/40 space-y-4">
           {i.history.map((h) => (
             <li key={h.id}>
-              <small className="text-muted">
+              <p className="text-xs text-muted">
                 {date(h.at)} · {h.owner} · {h.intent}
-              </small>
-              <blockquote className="my-2 whitespace-pre-wrap">
+              </p>
+              <blockquote className="my-2 whitespace-pre-wrap text-[15px] leading-relaxed">
                 {h.quote}
               </blockquote>
               {!world?.sample && <Original id={h.note} />}
@@ -142,8 +142,8 @@ export default function Universe() {
     );
   }
   return (
-    <main className="max-w-5xl mx-auto px-6 sm:px-12 py-12 pb-32 break-words">
-      <div className="flex gap-2 items-center text-accent uppercase tracking-[.2em] text-xs">
+    <main className="max-w-[1440px] mx-auto px-6 py-8 md:px-10 md:py-10 pb-32 break-words">
+      <div className="flex gap-2 items-center text-accent uppercase tracking-[.2em] text-xs font-medium">
         <Orbit size={18} />
         August{" "}
         <div className="ml-auto flex gap-2">
@@ -153,7 +153,7 @@ export default function Universe() {
               disabled={busy}
               onClick={() => send("undo", world.undo)}
             >
-              <Undo2 size={14} />
+              <Undo2 size={15} />
               Undo
             </button>
           )}
@@ -163,14 +163,14 @@ export default function Universe() {
             disabled={busy}
             onClick={() => send()}
           >
-            <RefreshCw size={14} />
+            <RefreshCw size={15} />
           </button>
         </div>
       </div>
-      <h1 className="font-serif text-5xl mt-6 tracking-tight">
+      <h1 className="font-serif text-4xl md:text-5xl mt-4 tracking-tight">
         Your <em className="text-accent">universe.</em>
       </h1>
-      <p className="text-muted mt-3">
+      <p className="text-base text-muted mt-2">
         People, projects and interests from your writing.
       </p>
       {error && (
@@ -271,10 +271,10 @@ export default function Universe() {
               ))}
             </details>
           )}
-          <label className="flex items-center gap-3 px-4 py-3 my-6 border border-border rounded-2xl bg-surface">
-            <Search size={17} />
+          <label className="flex items-center gap-3 px-5 py-3.5 my-6 border border-border rounded-2xl bg-surface">
+            <Search size={19} className="text-muted" />
             <input
-              className="w-full outline-none"
+              className="w-full text-base outline-none bg-transparent"
               placeholder="Search your universe"
               value={search}
               onChange={(e) => find(e.target.value)}
@@ -294,13 +294,13 @@ export default function Universe() {
               </button>
             ))}
           </div>
-          <h2 className="font-serif text-2xl mb-4">
+          <h2 className="font-serif text-2xl md:text-3xl mb-5">
             {area || "Recently updated"}
           </h2>
           {!world.groups.length && (
-            <p>Collections appear here as August organizes your journal.</p>
+            <p className="text-base text-muted">Collections appear here as August organizes your journal.</p>
           )}
-          <div className="grid md:grid-cols-2 gap-4 items-start">
+          <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-6 items-start">
             {world.groups
               .filter((g) => !area || g.path[0] === area)
               .map((g) => {
@@ -324,7 +324,7 @@ export default function Universe() {
                     key={g.id}
                     className="bg-surface border border-border rounded-3xl p-6"
                   >
-                    <p className="text-xs text-muted">
+                    <p className="text-sm text-muted">
                       {g.path.slice(0, -1).join(" / ")} · {date(g.at)}
                     </p>
                     <button
@@ -333,13 +333,13 @@ export default function Universe() {
                       onClick={() => open(full ? "" : g.id)}
                     >
                       {g.path.at(-1)}
-                      <ArrowUpRight size={19} />
+                      <ArrowUpRight size={20} />
                     </button>
                     {list
                       .slice(0, full ? undefined : 3)
                       .map((i) => subject(i, g.style))}
                     <button
-                      className="text-xs text-accent"
+                      className="mt-2 text-sm font-medium text-accent"
                       onClick={() => open(full ? "" : g.id)}
                     >
                       {full ? "Show less" : "Open collection · " + list.length}
@@ -411,7 +411,7 @@ export default function Universe() {
             </div>
           ))}
           {!world.sample && (
-            <footer className="mt-10 flex flex-wrap items-center gap-4 text-xs text-muted">
+            <footer className="mt-10 flex flex-wrap items-center gap-4 text-sm text-muted">
               <button className={pill} onClick={() => send("history", "", "all")}>
                 Organize all previous entries with AI
               </button>

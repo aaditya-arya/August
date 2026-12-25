@@ -52,11 +52,11 @@ function SearchInner() {
   }, [query, runSearch]);
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-6 md:px-8 md:py-10 space-y-6">
-      <header className="space-y-1">
-        <p className="text-xs uppercase tracking-[0.16em] text-muted">Across all memories</p>
-        <h1 className="text-3xl font-serif font-medium text-foreground flex items-center gap-2">
-          <Search size={22} className="text-accent" /> Global Search
+    <div className="mx-auto w-full max-w-[1440px] px-6 py-8 md:px-10 md:py-10 space-y-8">
+      <header className="space-y-2">
+        <p className="text-sm uppercase tracking-[0.16em] text-muted">Across all memories</p>
+        <h1 className="text-4xl md:text-5xl font-serif font-medium text-foreground flex items-center gap-3 tracking-tight">
+          <Search size={26} className="text-accent" /> Global Search
         </h1>
       </header>
 
@@ -66,63 +66,63 @@ function SearchInner() {
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Search activities, entities, decisions, tasks, or journal passages…"
         autoFocus
-        className="w-full rounded-2xl border border-border bg-surface px-4 py-3 text-sm text-foreground outline-none focus:border-accent"
+        className="w-full rounded-2xl border border-border bg-surface px-5 py-3.5 text-base text-foreground outline-none focus:border-accent"
       />
 
       {loading ? (
-        <p className="flex items-center gap-2 text-sm text-muted">
-          <Loader2 size={15} className="animate-spin" /> Searching…
+        <p className="flex items-center gap-2 text-base text-muted">
+          <Loader2 size={16} className="animate-spin" /> Searching…
         </p>
       ) : query.trim() ? (
-        <div className="space-y-6">
-          <section className="space-y-2.5">
-            <h2 className="text-sm font-semibold text-foreground">Activities &amp; Universe ({memories.length})</h2>
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 items-start">
+          <section className="space-y-3.5">
+            <h2 className="text-xl font-serif font-medium text-foreground">Activities &amp; Universe ({memories.length})</h2>
             {memories.length ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-3">
                 {memories.map((m) => (
                   <Link
                     key={m.activityId}
                     href={`/activities/${encodeURIComponent(m.activityId)}`}
-                    className="rounded-2xl border border-border bg-surface p-4 hover:border-accent transition-colors space-y-1"
+                    className="block rounded-2xl border border-border bg-surface p-5 hover:border-accent transition-colors space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium text-foreground truncate">{m.name}</span>
-                      <span className="text-[10px] capitalize text-muted">{m.nature.replace(/_/g, " ")}</span>
+                      <span className="text-base font-medium text-foreground truncate">{m.name}</span>
+                      <span className="text-xs capitalize text-muted">{m.nature.replace(/_/g, " ")}</span>
                     </div>
-                    <p className="text-xs text-muted line-clamp-2">{m.excerpt}</p>
+                    <p className="text-sm md:text-[15px] text-muted line-clamp-2">{m.excerpt}</p>
                   </Link>
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-muted">No matching activities or entities.</p>
+              <p className="text-sm text-muted">No matching activities or entities.</p>
             )}
           </section>
 
-          <section className="space-y-2.5">
-            <h2 className="text-sm font-semibold text-foreground">Journal passages &amp; tasks ({journalHits.length})</h2>
+          <section className="space-y-3.5">
+            <h2 className="text-xl font-serif font-medium text-foreground">Journal passages &amp; tasks ({journalHits.length})</h2>
             {journalHits.length ? (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 {journalHits.map((j) => (
                   <Link
                     key={j.id}
                     href={j.category === "Task" || j.category === "Reminder" ? "/tasks" : "/journal"}
-                    className="block rounded-2xl border border-border bg-surface p-4 hover:border-accent transition-colors space-y-1"
+                    className="block rounded-2xl border border-border bg-surface p-5 hover:border-accent transition-colors space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2 text-xs text-muted">
-                      <span className="text-accent font-medium">{j.category}</span>
+                      <span className="text-accent font-medium text-sm">{j.category}</span>
                       <span>{new Date(j.event_timestamp).toLocaleDateString()}</span>
                     </div>
-                    <p className="text-xs text-foreground line-clamp-3">{j.content}</p>
+                    <p className="text-[15px] leading-relaxed text-foreground line-clamp-3">{j.content}</p>
                   </Link>
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-muted">No matching journal entries.</p>
+              <p className="text-sm text-muted">No matching journal entries.</p>
             )}
           </section>
         </div>
       ) : (
-        <p className="text-sm text-muted">Type a topic, project, person, company, or decision to search everything August remembers.</p>
+        <p className="text-base text-muted">Type a topic, project, person, company, or decision to search everything August remembers.</p>
       )}
     </div>
   );

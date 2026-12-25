@@ -25,68 +25,9 @@ import { currentAccount } from "@/lib/account-context";
 import { organize, readUniverse, research } from "@/lib/universe-store";
 export const maxDuration = 180;
 
-// Never query or write personal journal entries to produce the setup preview.
-function sampleUniverse() {
-  const examples = [
-    [
-      "Learning",
-      "Operating systems",
-      "Paging",
-      "Confused",
-      "I still get lost when a program asks for a page.",
-    ],
-    [
-      "Travel",
-      "Places to visit",
-      "Kyoto",
-      "Someday",
-      "I want to see Kyoto when the cherry trees bloom.",
-    ],
-    [
-      "Making",
-      "Studio experiments",
-      "Cyanotype",
-      "First print",
-      "My first print came out green instead of blue.",
-    ],
-    [
-      "Learning",
-      "Operating systems",
-      "Paging",
-      "Understood",
-      "The library analogy finally made paging click.",
-    ],
-    [
-      "Projects",
-      "School tools",
-      "Finch",
-      "In progress",
-      "I built a quieter version of Finch for the classroom.",
-    ],
-  ];
-  const rows = examples.flatMap(([area, collection, name, status, quote], i) =>
-    observations(
-      "sample-" + i,
-      new Date(Date.UTC(2026, 11, 10 + i, 12)).toISOString(),
-      [
-        {
-          name,
-          kind: collection,
-          alias: name,
-          quote,
-          owner: "self",
-          intent: status,
-          status,
-          paths: [[area, collection]],
-          options: [],
-          publicTitle: "",
-          related: [],
-          style: "notes",
-        },
-      ],
-    ),
-  );
-  return { ...project(rows, []), sample: true, jobs: [], lookup: false };
+// Return a clean empty fallback if Universe tables are not installed yet (never populate fake items).
+function emptyUniverseFallback() {
+  return { ...project([], []), sample: true, jobs: [], lookup: false };
 }
 const json = NextResponse.json;
 const invalid = () =>
@@ -559,7 +500,7 @@ async function handle(request: Request) {
       request.method === "GET" &&
       (error as { code?: string })?.code === "PGRST205"
     ) {
-      const sample = sampleUniverse();
+      const sample = emptyUniverseFallback();
       if (url.searchParams.has("view")) {
         const viewRes = respondForView(url, sample);
         if (viewRes) return viewRes;

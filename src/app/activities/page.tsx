@@ -54,27 +54,29 @@ export default function ActivitiesPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-6 md:px-8 md:py-10 space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="mx-auto w-full max-w-[1440px] px-6 py-8 md:px-10 md:py-10 space-y-8">
+      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-serif font-medium text-foreground">Activities</h1>
-          <p className="text-sm text-muted mt-1">
+          <h1 className="text-4xl md:text-5xl font-serif font-medium text-foreground tracking-tight">
+            Activities
+          </h1>
+          <p className="text-base text-muted mt-2">
             Eligible ongoing activities separated cleanly from Universe entities, tools, and artifacts.
           </p>
         </div>
         <button
           type="button"
           onClick={() => setCreating((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-medium text-white cursor-pointer self-start"
+          className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white cursor-pointer self-start"
         >
-          <Plus size={14} /> New activity
+          <Plus size={16} /> New activity
         </button>
       </header>
 
       {creating && (
-        <div className="rounded-2xl border border-border bg-surface p-4 space-y-3">
-          <p className="text-xs font-medium text-foreground">
-            Create an activity directly (independent of AI extraction):
+        <div className="rounded-2xl border border-border bg-surface p-6 space-y-4">
+          <p className="text-base font-medium text-foreground">
+            Create an activity directly
           </p>
           <form
             onSubmit={async (e) => {
@@ -95,16 +97,16 @@ export default function ActivitiesPage() {
                 setBusyId(null);
               }
             }}
-            className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+            className="grid grid-cols-1 md:grid-cols-3 gap-3"
           >
             <input
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="Activity name (e.g. GestureOS)"
+              placeholder="Activity name"
               maxLength={80}
               required
-              className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-accent"
+              className="rounded-xl border border-border bg-background px-4 py-2.5 text-base text-foreground outline-none focus:border-accent"
             />
             <input
               type="text"
@@ -112,14 +114,14 @@ export default function ActivitiesPage() {
               onChange={(e) => setNewDesc(e.target.value)}
               placeholder="Short description (optional)"
               maxLength={240}
-              className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-accent"
+              className="rounded-xl border border-border bg-background px-4 py-2.5 text-base text-foreground outline-none focus:border-accent"
             />
-            <div className="flex gap-2">
+            <div className="flex gap-2.5">
               <select
                 value={newNature}
                 onChange={(e) => setNewNature(e.target.value)}
                 aria-label="Activity type"
-                className="flex-1 rounded-xl border border-border bg-background px-2.5 py-2 text-xs text-foreground outline-none"
+                className="flex-1 rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground outline-none"
               >
                 <option value="project">Project</option>
                 <option value="ongoing_activity">Ongoing activity</option>
@@ -131,7 +133,7 @@ export default function ActivitiesPage() {
               <button
                 type="submit"
                 disabled={busyId === "create" || !newName.trim()}
-                className="rounded-xl bg-accent px-3.5 py-2 text-xs font-medium text-white cursor-pointer disabled:opacity-40"
+                className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white cursor-pointer disabled:opacity-40"
               >
                 Create
               </button>
@@ -141,13 +143,13 @@ export default function ActivitiesPage() {
       )}
 
       {/* Scope & lifecycle filters */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1.5" role="group" aria-label="Activity scope">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex gap-2" role="group" aria-label="Activity scope">
           <button
             type="button"
             aria-pressed={scope === "eligible"}
             onClick={() => setScope("eligible")}
-            className={`rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
+            className={`rounded-xl px-4 py-2 text-sm font-medium cursor-pointer ${
               scope === "eligible"
                 ? "bg-accent text-white"
                 : "border border-border bg-surface text-muted hover:text-foreground"
@@ -159,7 +161,7 @@ export default function ActivitiesPage() {
             type="button"
             aria-pressed={scope === "universe"}
             onClick={() => setScope("universe")}
-            className={`rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
+            className={`rounded-xl px-4 py-2 text-sm font-medium cursor-pointer ${
               scope === "universe"
                 ? "bg-accent text-white"
                 : "border border-border bg-surface text-muted hover:text-foreground"
@@ -169,14 +171,14 @@ export default function ActivitiesPage() {
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter activities by lifecycle">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter activities by lifecycle">
           {LIFECYCLES.map((lc) => (
             <button
               key={lc}
               type="button"
               aria-pressed={filter === lc}
               onClick={() => setFilter(lc)}
-              className={`rounded-xl px-2.5 py-1 text-xs font-medium capitalize transition-colors cursor-pointer ${
+              className={`rounded-xl px-3.5 py-1.5 text-sm font-medium capitalize transition-colors cursor-pointer ${
                 filter === lc
                   ? "bg-accent/15 text-accent border border-accent/30"
                   : "border border-border bg-surface text-muted hover:text-foreground"
@@ -189,37 +191,37 @@ export default function ActivitiesPage() {
       </div>
 
       {error ? (
-        <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+        <p role="alert" className="text-base text-rose-600 dark:text-rose-400">
           {error}
         </p>
       ) : loading ? (
-        <p className="flex items-center gap-2 text-sm text-muted py-6">
-          <Loader2 size={16} className="animate-spin" /> Loading activities…
+        <p className="flex items-center gap-2.5 text-base text-muted py-8">
+          <Loader2 size={18} className="animate-spin" /> Loading activities…
         </p>
       ) : visible.length ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {visible.map((a) => (
             <div
               key={a.id}
-              className="rounded-2xl border border-border bg-surface p-4 flex flex-col gap-3"
+              className="rounded-2xl border border-border bg-surface p-5 md:p-6 flex flex-col gap-3.5"
             >
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start justify-between gap-3">
                 <Link
                   href={`/activities/${encodeURIComponent(a.id)}`}
-                  className="text-base font-medium text-foreground hover:text-accent transition-colors flex items-center gap-1.5 min-w-0"
+                  className="text-lg font-medium text-foreground hover:text-accent transition-colors flex items-center gap-2 min-w-0"
                 >
-                  {a.pinned && <Pin size={13} className="text-accent shrink-0" />}
+                  {a.pinned && <Pin size={15} className="text-accent shrink-0" />}
                   <span className="truncate">{a.name}</span>
                 </Link>
-                <span className="text-[11px] capitalize rounded-md bg-border/40 px-2 py-0.5 text-muted shrink-0">
+                <span className="text-xs capitalize rounded-lg bg-border/40 px-2.5 py-1 text-muted shrink-0">
                   {a.lifecycle}
                 </span>
               </div>
 
-              <p className="text-xs text-muted line-clamp-2">{a.readableSummary}</p>
+              <p className="text-[15px] leading-relaxed text-muted line-clamp-3">{a.readableSummary}</p>
 
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
-                <span className="rounded-md bg-accent/10 px-1.5 py-0.5 text-accent">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                <span className="rounded-lg bg-accent/10 px-2.5 py-1 text-accent font-medium capitalize">
                   {a.nature.replace(/_/g, " ")}
                 </span>
                 <span>{a.userRelation.replace(/_/g, " ")}</span>
@@ -228,28 +230,28 @@ export default function ActivitiesPage() {
                 {a.signals.outcomeEvents > 0 && <span>· {a.signals.outcomeEvents} outcomes</span>}
               </div>
 
-              <div className="mt-auto pt-1 flex flex-wrap items-center gap-1.5">
+              <div className="mt-auto pt-2 border-t border-border/60 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={busyId === a.id}
                   onClick={() => act(a.pinned ? "unpin" : "pin", a.id)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
                 >
-                  <Pin size={11} /> {a.pinned ? "Unpin" : "Pin"}
+                  <Pin size={13} /> {a.pinned ? "Unpin" : "Pin"}
                 </button>
                 <button
                   type="button"
                   disabled={busyId === a.id}
                   onClick={() => act(a.eligibility.eligible ? "demote" : "promote", a.id)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
                 >
                   {a.eligibility.eligible ? (
                     <>
-                      <ArrowDownCircle size={11} /> Universe only
+                      <ArrowDownCircle size={13} /> Universe only
                     </>
                   ) : (
                     <>
-                      <ArrowUpCircle size={11} /> Show on Home
+                      <ArrowUpCircle size={13} /> Show on Home
                     </>
                   )}
                 </button>
@@ -258,18 +260,18 @@ export default function ActivitiesPage() {
                     type="button"
                     disabled={busyId === a.id}
                     onClick={() => act("resume", a.id)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
                   >
-                    <Play size={11} /> Resume
+                    <Play size={13} /> Resume
                   </button>
                 ) : (
                   <button
                     type="button"
                     disabled={busyId === a.id}
                     onClick={() => act("pause", a.id)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
                   >
-                    <Pause size={11} /> Pause
+                    <Pause size={13} /> Pause
                   </button>
                 )}
                 {a.lifecycle !== "concluded" && (
@@ -277,9 +279,9 @@ export default function ActivitiesPage() {
                     type="button"
                     disabled={busyId === a.id}
                     onClick={() => act("conclude", a.id)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
                   >
-                    <CheckCircle2 size={11} /> Conclude
+                    <CheckCircle2 size={13} /> Conclude
                   </button>
                 )}
                 {a.lifecycle !== "archived" && (
@@ -287,9 +289,9 @@ export default function ActivitiesPage() {
                     type="button"
                     disabled={busyId === a.id}
                     onClick={() => act("archive", a.id)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
                   >
-                    <Archive size={11} /> Archive
+                    <Archive size={13} /> Archive
                   </button>
                 )}
               </div>
@@ -297,8 +299,8 @@ export default function ActivitiesPage() {
           ))}
         </div>
       ) : (
-        <div className="rounded-2xl border border-border bg-surface p-8 text-center text-sm text-muted flex flex-col items-center gap-2">
-          <Activity size={20} />
+        <div className="rounded-2xl border border-border bg-surface p-10 text-center text-base text-muted flex flex-col items-center gap-3">
+          <Activity size={24} />
           <p>No activities match this filter. Switch to “All Universe Entities” to promote one.</p>
         </div>
       )}

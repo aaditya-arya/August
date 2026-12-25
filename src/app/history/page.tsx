@@ -91,26 +91,26 @@ export default function HistoryPage() {
   }, [load]);
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-6 md:px-8 md:py-10 space-y-6">
-      <header className="space-y-1">
-        <p className="text-xs uppercase tracking-[0.16em] text-muted">Global timeline</p>
-        <h1 className="text-3xl font-serif font-medium text-foreground flex items-center gap-2">
-          <Clock size={22} className="text-accent" /> Activity History
+    <div className="mx-auto w-full max-w-[1440px] px-6 py-8 md:px-10 md:py-10 space-y-8">
+      <header className="space-y-2">
+        <p className="text-sm uppercase tracking-[0.16em] text-muted">Global timeline</p>
+        <h1 className="text-4xl md:text-5xl font-serif font-medium text-foreground flex items-center gap-3 tracking-tight">
+          <Clock size={26} className="text-accent" /> Activity History
         </h1>
-        <p className="text-sm text-muted">
+        <p className="text-base text-muted">
           Everything recorded across your days — quick logs, progress, decisions, issues, outcomes, and observations.
         </p>
       </header>
 
-      <div className="space-y-3">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Date range">
+      <div className="space-y-4">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Date range">
           {RANGES.map(([val, label]) => (
             <button
               key={val}
               type="button"
               aria-pressed={range === val}
               onClick={() => setRange(val)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
+              className={`rounded-xl px-4 py-2 text-sm font-medium cursor-pointer ${
                 range === val
                   ? "bg-accent text-white"
                   : "border border-border bg-surface text-muted hover:text-foreground"
@@ -121,22 +121,22 @@ export default function HistoryPage() {
           ))}
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-2">
-          <label className="flex-1 flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2">
-            <Search size={14} className="text-muted shrink-0" />
+        <div className="flex flex-col sm:flex-row gap-3">
+          <label className="flex-1 flex items-center gap-2.5 rounded-xl border border-border bg-surface px-4 py-2.5">
+            <Search size={16} className="text-muted shrink-0" />
             <input
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter history by activity or text…"
-              className="w-full bg-transparent text-sm text-foreground outline-none"
+              className="w-full bg-transparent text-base text-foreground outline-none"
             />
           </label>
           <select
             value={role}
             onChange={(e) => setRole(e.target.value)}
             aria-label="Filter by event type"
-            className="rounded-xl border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none"
+            className="rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-foreground outline-none"
           >
             <option value="">All event types</option>
             {ROLES.filter(Boolean).map((r) => (
@@ -149,48 +149,48 @@ export default function HistoryPage() {
       </div>
 
       {error ? (
-        <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>
+        <p role="alert" className="text-base text-rose-600 dark:text-rose-400">{error}</p>
       ) : loading ? (
-        <p className="flex items-center gap-2 text-sm text-muted py-6">
-          <Loader2 size={16} className="animate-spin" /> Loading timeline…
+        <p className="flex items-center gap-2.5 text-base text-muted py-8">
+          <Loader2 size={18} className="animate-spin" /> Loading timeline…
         </p>
       ) : days.length ? (
-        <div className="space-y-6">
-          <p className="text-xs text-muted">{total} recorded {total === 1 ? "entry" : "entries"}</p>
+        <div className="space-y-8">
+          <p className="text-sm text-muted">{total} recorded {total === 1 ? "entry" : "entries"}</p>
           {days.map((group) => (
-            <section key={group.day} className="space-y-2.5">
-              <h2 className="text-sm font-semibold text-foreground border-b border-border pb-1.5 flex items-center justify-between">
+            <section key={group.day} className="space-y-3">
+              <h2 className="text-lg font-serif font-medium text-foreground border-b border-border pb-2 flex items-center justify-between">
                 <span>{dayLabel(group.day)}</span>
-                <span className="text-xs font-normal text-muted">{group.count}</span>
+                <span className="text-sm font-sans font-normal text-muted">{group.count}</span>
               </h2>
-              <div className="space-y-2">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
                 {group.entries.map((e) => (
-                  <article key={e.id} className="rounded-xl border border-border bg-surface p-3.5 space-y-1.5">
+                  <article key={e.id} className="rounded-2xl border border-border bg-surface p-5 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Link
                         href={`/activities/${encodeURIComponent(e.activityId)}`}
-                        className="text-sm font-medium text-foreground hover:text-accent transition-colors"
+                        className="text-base font-medium text-foreground hover:text-accent transition-colors"
                       >
                         {e.activityName}
                       </Link>
-                      <div className="flex items-center gap-2 text-[11px] text-muted">
-                        <span className="rounded-md bg-border/40 px-1.5 py-0.5 uppercase text-[10px]">{e.role}</span>
-                        {e.progress && <span className="text-emerald-600 dark:text-emerald-400">progress</span>}
-                        {e.outcome && <span className="text-accent">outcome</span>}
+                      <div className="flex items-center gap-2 text-xs text-muted">
+                        <span className="rounded-lg bg-border/40 px-2 py-0.5 uppercase text-[11px]">{e.role}</span>
+                        {e.progress && <span className="text-emerald-600 dark:text-emerald-400 font-medium">progress</span>}
+                        {e.outcome && <span className="text-accent font-medium">outcome</span>}
                         {e.attentionCount && e.attentionCount > 1 && <span>×{e.attentionCount} reported</span>}
                         <span>{new Date(e.occurredAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                       </div>
                     </div>
-                    <p className="text-xs text-foreground/90">{e.summary}</p>
+                    <p className="text-[15px] leading-relaxed text-foreground/90">{e.summary}</p>
                     <button
                       type="button"
                       onClick={() => setOpenSource(openSource === e.id ? null : e.id)}
-                      className="text-[11px] text-accent hover:underline cursor-pointer"
+                      className="text-sm text-accent hover:underline cursor-pointer"
                     >
                       {openSource === e.id ? "Hide source" : "Show source"}
                     </button>
                     {openSource === e.id && (
-                      <blockquote className="text-xs text-muted border-l-2 border-accent pl-3 pt-1">
+                      <blockquote className="text-sm text-muted border-l-2 border-accent pl-3 pt-1">
                         {e.source.quote}
                       </blockquote>
                     )}
@@ -201,7 +201,7 @@ export default function HistoryPage() {
           ))}
         </div>
       ) : (
-        <div className="rounded-2xl border border-border bg-surface p-8 text-center text-sm text-muted">
+        <div className="rounded-2xl border border-border bg-surface p-10 text-center text-base text-muted">
           No recorded activity found for this filter.
         </div>
       )}
