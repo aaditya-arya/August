@@ -21,8 +21,11 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import kotlinx.coroutines.launch
+import java.util.UUID
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -76,6 +79,8 @@ fun AugustApp(model: JournalViewModel) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var selectedMoment by remember { mutableStateOf<Moment?>(null) }
+    var quickCaptureOpen by remember { mutableStateOf(false) }
+    val appScope = rememberCoroutineScope()
     val account = state.device.accountKey()
     LaunchedEffect(account, state.preview) { selectedMoment = null }
     LaunchedEffect(account, state.preview) {
@@ -106,6 +111,7 @@ fun AugustApp(model: JournalViewModel) {
                 Destination.Moments,
                 Destination.Tasks,
                 Destination.Review,
+                Destination.Hub,
                 Destination.Universe,
                 Destination.Settings,
             )
@@ -182,6 +188,19 @@ fun AugustApp(model: JournalViewModel) {
                                         )
                                     }
                                 },
+                                floatingActionButton = {
+                                    if (!state.preview && state.destination != Destination.Moments) {
+                                        FloatingActionButton(
+                                            onClick = { quickCaptureOpen = true },
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                                            shape = androidx.compose.foundation.shape.CircleShape,
+                                            modifier = Modifier.navigationBarsPadding(),
+                                        ) {
+                                            Icon(Icons.Default.Add, contentDescription = "Quick capture")
+                                        }
+                                    }
+                                },
                                 snackbarHost = {
                                     SnackbarHost(snackbar, modifier = Modifier.navigationBarsPadding()) { data ->
                                         Snackbar(
@@ -251,6 +270,14 @@ fun AugustApp(model: JournalViewModel) {
                                                             write = { model.navigate(Destination.Moments) },
                                                             active = pageActive,
                                                         )
+                                                        Destination.Hub -> if (pageActive) key(state.device) {
+                                                            ActivityHubScreen(
+                                                                preview = state.preview,
+                                                                fetchView = model::universeView,
+                                                                mutate = model::universe,
+                                                                quickLog = { text, key -> model.quickNote(text, key) },
+                                                            )
+                                                        }
                                                         Destination.Universe -> if (pageActive) key(state.device) { UniverseScreen(state.preview, model::universe) }
                                                         Destination.Graph -> Unit
                                                         Destination.Settings -> SettingsScreen(
@@ -272,6 +299,62 @@ fun AugustApp(model: JournalViewModel) {
                                 savedWriting = state.savedWriting,
                                 onArrive = { arrivedTab = it },
                             )
+                        }
+                    }
+                }
+                if (quickCaptureOpen && !state.preview) {
+                    var captureText by remember { mutableStateOf("") }
+                    var captureBusy by remember { mutableStateOf(false) }
+                    var captureErr by remember { mutableStateOf<String?>(null) }
+                    var captureReceipt by remember { mutableStateOf<String?>(null) }
+                    ModalBottomSheet(
+                        onDismissRequest = { if (!captureBusy) quickCaptureOpen = false },
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).navigationBarsPadding(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text("Quick capture", style = MaterialTheme.typography.titleLarge)
+                            OutlinedTextField(
+                                value = captureText,
+                                onValueChange = { captureText = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 3,
+                                label = { Text("Capture a thought, update, or interaction…") },
+                                colors = GlassFieldColors(),
+                            )
+                            captureErr?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                            captureReceipt?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = { quickCaptureOpen = false }, enabled = !captureBusy) { Text("Close") }
+                                Spacer(Modifier.width(8.dp))
+                                Button(
+                                    enabled = captureText.isNotBlank() && !captureBusy,
+                                    colors = glassPillButtonColors(),
+                                    onClick = {
+                                        val note = captureText.trim()
+                                        captureBusy = true
+                                        captureErr = null
+                                        captureReceipt = null
+                                        appScope.launch {
+                                            try {
+                                                val saved = model.quickNote(note, "android-qc-${UUID.randomUUID()}")
+                                                captureText = ""
+                                                captureReceipt = "Saved ${saved.extractedCount} memories" +
+                                                    (if (saved.tasks.isNotEmpty()) " · ${saved.tasks.size} task(s)" else "") +
+                                                    (if (saved.events.isNotEmpty()) " · ${saved.events.size} event(s)" else "")
+                                            } catch (e: Exception) {
+                                                captureErr = e.message ?: "Could not save right now."
+                                            } finally {
+                                                captureBusy = false
+                                            }
+                                        }
+                                    },
+                                ) { Text(if (captureBusy) "Organizing…" else "Save thought") }
+                            }
                         }
                     }
                 }
@@ -449,6 +532,7 @@ private fun AugustTopBar(
                 Destination.Moments to "Journal",
                 Destination.Tasks to "Tasks",
                 Destination.Review to "Review",
+                Destination.Hub to "Hub",
                 Destination.Universe to "Universe",
                 Destination.Settings to "Settings",
             )

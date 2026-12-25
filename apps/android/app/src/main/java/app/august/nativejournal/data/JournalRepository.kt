@@ -236,6 +236,24 @@ class JournalRepository(private val storage: DeviceStorage, private val http: Au
         }.toString())
     }
 
+    suspend fun universeView(view: String, params: Map<String, String> = emptyMap()): String {
+        return authorized("/api/universe", mapOf("view" to view) + params)
+    }
+
+    suspend fun quickNote(content: String, retryKey: String): SaveResponse {
+        val key = state.value.accountKey() ?: error("Sign in to save a moment.")
+        val expectedGeneration = generation
+        val submission = NoteSubmission(
+            content = content.trim(),
+            key = retryKey,
+            currentTime = Instant.now().toString(),
+            timezone = ZoneId.systemDefault().id,
+        )
+        val saved = upload(submission, key, expectedGeneration)
+        filed.emit(FiledNote(key, submission.content, saved))
+        return saved
+    }
+
     suspend fun review(days: String, refresh: Boolean, summary: Boolean = false): ReviewResponse {
         require(days in listOf("7", "30", "all"))
         // Saved writing must remain readable independently of AI availability.
