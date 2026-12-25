@@ -140,7 +140,7 @@ test("S01-S06: GestureOS parent activity with milestones, tasks, observations, a
 
   const detail = getActivityDetail(world, gesture.id, { now: NOW });
   assert.equal(detail.children.length, 5);
-  assert.ok(detail.resumeContext.notWorking.some((n) => /Unresolved/i.test(n.summary)));
+  assert.ok(detail.resumeContext.notWorking.some((n) => /recognition error|background TV/i.test(n.summary)));
   assert.ok(detail.resumeContext.decisions.some((d) => /Hindi phrases/i.test(d.reasoning)));
   assert.ok(detail.resumeContext.relevantResources.includes("Whisper tiny"));
 

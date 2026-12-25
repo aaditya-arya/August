@@ -3,6 +3,7 @@ import type {
   ActivityLifecycleAction,
   ActivityNature,
   Observation,
+  UserRelation,
   project,
 } from "./universe";
 import { normalizeNameToken } from "./universe";
@@ -16,6 +17,20 @@ export type ActivityLifecycle =
   | "archived"
   | "concluded"
   | "dormant";
+
+export type ActivityEligibilityTier =
+  | "pinned"
+  | "ongoing"
+  | "responsibility"
+  | "finite_task"
+  | "universe_only";
+
+export type ActivityEligibility = {
+  eligible: boolean;
+  tier: ActivityEligibilityTier;
+  reason: string;
+  overriddenByUser: boolean;
+};
 
 export type SourceRef = {
   noteId: string;
@@ -36,8 +51,11 @@ export type ActivityHistoryEntry = {
   occurredDiffersFromWritten: boolean;
   day: string;
   role: ActivityEventRole;
+  userRelation: UserRelation;
   intent: string;
   status: string;
+  summary: string;
+  verificationPending: boolean;
   attention: boolean;
   attentionCount: number | null;
   progress: boolean;
@@ -79,12 +97,19 @@ export type ActivityRecord = {
   name: string;
   kind: string;
   nature: ActivityNature;
+  userRelation: UserRelation;
+  eligibility: ActivityEligibility;
   owner: string;
   paths: string[][];
   lifecycle: ActivityLifecycle;
   lifecycleSource: "user" | "inferred";
+  inactivityNote: string | null;
   pinned: boolean;
+  quickActions: string[];
+  suggestedQuickActions: string[];
   currentState: string;
+  readableSummary: string;
+  relevanceScore: number;
   firstMentionedAt: string;
   lastInvolvedAt: string;
   previousInvolvedAt: string | null;
@@ -105,6 +130,7 @@ export type ActivityRecord = {
   relatedEntities: string[];
   history: ActivityHistoryEntry[];
   sameDayInteractionCount: Record<string, number>;
+  isLegacy: boolean;
 };
 
 export type ResumeFact = {
@@ -152,7 +178,10 @@ export type ResumeSnapshot = {
   activityId: string;
   name: string;
   nature: ActivityNature;
+  userRelation: UserRelation;
+  eligibility: ActivityEligibility;
   lifecycle: ActivityLifecycle;
+  inactivityNote: string | null;
   currentState: string;
   pinned: boolean;
   lastInvolvedAt: string;
@@ -161,17 +190,61 @@ export type ResumeSnapshot = {
   unresolvedIssueCount: number;
   hasExplicitNextStep: boolean;
   plannedNext: string | null;
+  quickActions: string[];
+  sources: SourceRef[];
+};
+
+export type AttentionKind =
+  | "verification_pending"
+  | "unresolved_issue"
+  | "unanswered_question"
+  | "commitment_followup"
+  | "return_intention";
+
+export type AttentionStatus = "open" | "deferred" | "dismissed" | "resolved";
+
+export type AttentionItem = {
+  id: string;
+  activityId: string;
+  activityName: string;
+  kind: AttentionKind;
+  title: string;
+  summary: string;
+  why: string;
+  status: AttentionStatus;
+  deferredUntil: string | null;
+  at: string;
+  gapDays: number | null;
+  sources: SourceRef[];
+};
+
+export type PersonalDiscovery = {
+  id: string;
+  activityId: string;
+  title: string;
+  kind: "older_interest" | "evolution" | "forgotten_milestone" | "connection";
+  summary: string;
+  why: string;
+  at: string;
   sources: SourceRef[];
 };
 
 export type LifeSnapshot = {
   generatedAt: string;
+  /** Backwards-compatible combined active list: pinned + eligible ongoing activities. */
   activeActivities: ResumeSnapshot[];
+  pinnedActivities: ResumeSnapshot[];
+  ongoingActivities: ResumeSnapshot[];
+  responsibilities: ResumeSnapshot[];
+  finiteTasks: ResumeSnapshot[];
   exploring: ResumeSnapshot[];
+  attentionItems: AttentionItem[];
+  discoveries: PersonalDiscovery[];
   pausedCount: number;
   archivedCount: number;
   concludedCount: number;
   dormantCount: number;
+  universeEntityCount: number;
   pendingClarifications: number;
   recentAreas: Array<{ path: string[]; count: number; latestAt: string }>;
 };
@@ -194,6 +267,7 @@ export type RecentDevelopmentItem = {
   writtenAt: string;
   attention: boolean;
   attentionCount: number | null;
+  collapsedCount?: number;
   progress: boolean;
   outcome: boolean;
   linkedTo: string | null;
@@ -315,6 +389,74 @@ function diffDays(fromIso: string, toDate: Date): number | null {
   return Math.max(0, Math.floor((toDate.getTime() - fromMs) / MS_PER_DAY));
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function truncateClean(text: string, max = 160): string {
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (cleaned.length <= max) return cleaned;
+  const cut = cleaned.slice(0, max - 1);
+  const lastSpace = cut.lastIndexOf(" ");
+  return (lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trim() + "…";
+}
+
+function looksLikeRawFragment(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  // Detect raw machine-generated "verb (status)" fragments or tiny 1-2 word verb stubs.
+  if (/^[a-z\s]{1,28}\([a-z\s-]{1,24}\)$/i.test(trimmed)) return true;
+  if (trimmed.split(/\s+/).length <= 2 && !/[.!?]/.test(trimmed)) return true;
+  return false;
+}
+
+/**
+ * Produces a concise, human-readable, strictly source-grounded description.
+ * Never outputs raw `intent (status)` machine fragments and never invents facts.
+ */
+export function buildReadableSummary(entry: {
+  summary?: string;
+  outcomeSummary?: string;
+  progressSummary?: string;
+  futureIntention?: string;
+  openQuestion?: string;
+  reasoning?: string;
+  source: SourceRef;
+}): string {
+  if (entry.summary && !looksLikeRawFragment(entry.summary)) {
+    return truncateClean(entry.summary, 180);
+  }
+  if (entry.outcomeSummary && !looksLikeRawFragment(entry.outcomeSummary)) {
+    return truncateClean(entry.outcomeSummary, 180);
+  }
+  if (entry.progressSummary && !looksLikeRawFragment(entry.progressSummary)) {
+    return truncateClean(entry.progressSummary, 180);
+  }
+  if (entry.reasoning && !looksLikeRawFragment(entry.reasoning)) {
+    return truncateClean(entry.reasoning, 180);
+  }
+  if (entry.source.quote?.trim()) {
+    return truncateClean(entry.source.quote, 180);
+  }
+  if (entry.futureIntention?.trim()) {
+    return truncateClean(`Planned: ${entry.futureIntention}`, 180);
+  }
+  if (entry.openQuestion?.trim()) {
+    return truncateClean(`Open question: ${entry.openQuestion}`, 180);
+  }
+  return truncateClean(entry.source.intent || entry.source.status || "Recorded update", 160);
+}
+
+function inferVerificationPending(obs: Observation): boolean {
+  if (obs.verificationPending) return true;
+  const text = `${obs.intent} ${obs.status} ${obs.quote}`.toLowerCase();
+  return (
+    /\b(testing pending|verification pending|awaiting verification|needs? testing|need to test|manual testing pending|not tested yet|verify later|check if it works|agent finished)\b/.test(
+      text,
+    ) && !/\b(tested successfully|verified|confirmed working|working reliably)\b/.test(text)
+  );
+}
+
 function inferRole(obs: Observation): ActivityEventRole {
   if (obs.role) return obs.role;
   const text = `${obs.intent} ${obs.status} ${obs.quote}`.toLowerCase();
@@ -329,7 +471,7 @@ function inferRole(obs: Observation): ActivityEventRole {
   if (/\b(decided|switched to|chose|choosing|picked|faisla)\b/.test(text)) return "decision";
   if (/\b(bug|error|broken|issue|crash|failing|couldn'?t fix|still confusing|stuck|slow|problem|nhi ho raha)\b/.test(text))
     return "issue";
-  if (/\b(fixed|solved|resolved|clicked|finally understood|samajh aa gaya)\b/.test(text))
+  if (/\b(fixed|solved|resolved|clicked|finally understood|samajh aa gaya|tested successfully)\b/.test(text))
     return "resolution";
   if (/\b(tried|experiment|tested|testing|attempt|debug|debugging)\b/.test(text))
     return "experiment";
@@ -343,9 +485,113 @@ function inferRole(obs: Observation): ActivityEventRole {
   return "mention";
 }
 
+/**
+ * Context-aware relationship inference between the writer and an extracted entity.
+ * Uses linguistic & structural context rather than hardcoded noun blacklists.
+ */
+export function inferUserRelation(
+  obs: Observation,
+  hasParent: boolean,
+  hasChildren: boolean,
+): UserRelation {
+  if (obs.userRelation) return obs.userRelation;
+  if (normalizeNameToken(obs.owner) !== "self") return "other_person";
+
+  const quote = (obs.quote || "").toLowerCase();
+  const intent = (obs.intent || "").toLowerCase();
+  const combined = `${intent} ${obs.status || ""} ${quote}`;
+  const nameEsc = escapeRegExp((obs.alias || obs.name || "").toLowerCase().trim());
+
+  // 1. Reference/comparison ("developing a ChatGPT alternative", "like X", "about X")
+  if (
+    nameEsc &&
+    new RegExp(
+      `\\b(${nameEsc}\\s+(alternative|clone|competitor|style)|like\\s+${nameEsc}|similar to\\s+${nameEsc}|video about\\s+${nameEsc}|article about\\s+${nameEsc})\\b`,
+      "i",
+    ).test(quote)
+  ) {
+    return "referencing";
+  }
+
+  // 2. Active tool usage ("used X to", "with X", "asked X to", "via X", "using X")
+  if (
+    nameEsc &&
+    new RegExp(
+      `\\b(used|using|with|via|through|asked|tell|prompted)\\s+(the\\s+)?${nameEsc}\\b`,
+      "i",
+    ).test(quote) &&
+    !new RegExp(
+      `\\b(building|developing|creating|making|maintaining|shipping|launching|debugging|fixing|implemented|built)\\s+(the\\s+|a\\s+|my\\s+)?${nameEsc}\\b`,
+      "i",
+    ).test(quote)
+  ) {
+    return "using_tool";
+  }
+  if (/\b(recommending|suggested|helped me|asked to try)\b/.test(combined)) {
+    return "using_tool";
+  }
+
+  // 3. Artifact/sub-component created inside a parent activity or referenced as an unnamed generic artifact
+  if (hasParent) {
+    if (/\b(created|wrote|added|made|generated|file|script|dataset|command|module|plugin)\b/.test(combined)) {
+      return "creating_artifact";
+    }
+  }
+  if (
+    nameEsc &&
+    new RegExp(`\\b(a|an|one|some|that|the)\\s+${nameEsc}\\s+(for|to|in)\\b`, "i").test(quote) &&
+    !/\b(publish|launch|ship|own|startup|business|my own|project called)\b/i.test(quote)
+  ) {
+    return "creating_artifact";
+  }
+
+  // 4. Direct experience (watching, playing, listening, visiting)
+  if (/\b(watched|played|listened|spotted|visited|missed|read the|finished reading)\b/.test(combined)) {
+    return "experiencing";
+  }
+
+  // 5. Explicit pursuit / ownership / development / active work
+  if (
+    hasChildren ||
+    /\b(building|built|developing|developed|working on|debugging|implementing|implemented|shipping|shipped|launching|launched|publishing|competing|applying|preparing|want changes|fix|need to finish|started building|started working|intend to publish|portfolio|investing|trading)\b/.test(
+      combined,
+    ) ||
+    Boolean(obs.futureIntention)
+  ) {
+    return /\b(portfolio|investing|trading|habit|routine|diet|watchlist|monitoring)\b/.test(combined)
+      ? "maintaining"
+      : "pursuing";
+  }
+
+  // 6. Research / learning / curiosity
+  if (/\b(learning|research|studying|exploring|want to learn|curious|interested|discovered|found .* interesting|thinking of trying)\b/.test(combined)) {
+    return "exploring";
+  }
+
+  return "observing";
+}
+
+function hasIndefiniteGenericReference(item: { name: string; history: Observation[] }): boolean {
+  const name = item.name.trim();
+  if (!name) return true;
+  // Only check single-mention lowercase/unbranded artifacts introduced with an indefinite article ("a python file", "a webapp")
+  if (item.history.length > 1) return false;
+  const obs = item.history[0];
+  const quote = obs.quote || "";
+  const escaped = escapeRegExp(obs.alias || name);
+  const introducedIndefinitely = new RegExp(`\\b(a|an|some|one)\\s+${escaped}\\b`, "i").test(quote);
+  const hasExplicitStandaloneIntent =
+    obs.isStandaloneActivity === true ||
+    /\b(publish|launch|ship|called|named|my own|building a .* to publish|developing a .* that i intend)\b/i.test(
+      quote,
+    );
+  return introducedIndefinitely && !hasExplicitStandaloneIntent;
+}
+
 function inferNature(
   item: { name: string; kind: string; history: Observation[] },
   childrenCount: number,
+  dominantRelation: UserRelation,
 ): ActivityNature {
   const explicit = item.history
     .slice()
@@ -353,15 +599,21 @@ function inferNature(
     .find((h) => h.nature)?.nature;
   if (explicit) return explicit;
   if (childrenCount > 0) return "project";
+  if (dominantRelation === "using_tool" || dominantRelation === "referencing") {
+    return "entity";
+  }
+  if (dominantRelation === "creating_artifact") {
+    return "observation";
+  }
   const kind = item.kind.toLowerCase();
   const pathText = item.history
     .flatMap((h) => h.paths.flat())
     .join(" ")
     .toLowerCase();
-  if (/\b(person|place|friend|family|city|country|device|hardware|tool|book|movie|film|song|game)\b/.test(kind))
+  if (/\b(person|place|friend|family|city|country|device|hardware|book|movie|film|song|game|company)\b/.test(kind))
     return "entity";
-  if (/\b(project|app|software|website|os|system|product|tool)\b/.test(kind) || /\bprojects?\b/.test(pathText))
-    return "project";
+  if (/\b(tool|plugin|file|script|library|dataset|api)\b/.test(kind) && dominantRelation !== "pursuing")
+    return "entity";
   if (/\b(task|todo|errand|chore)\b/.test(kind)) return "finite_task";
   if (/\b(decision|choice)\b/.test(kind)) return "decision";
   if (/\b(issue|bug|error|observation)\b/.test(kind)) return "observation";
@@ -370,8 +622,197 @@ function inferNature(
     return "research";
   if (/\b(ambition|goal|dream|career)\b/.test(kind)) return "long_term_ambition";
   if (/\b(interest|hobby|craft|music|entertainment)\b/.test(kind)) return "interest";
-  if (item.history.length >= 2) return "ongoing_activity";
+  if (
+    (/\b(project|app|software|website|os|system|product|competition)\b/.test(kind) ||
+      /\bprojects?\b/.test(pathText)) &&
+    (dominantRelation === "pursuing" || dominantRelation === "maintaining")
+  ) {
+    return "project";
+  }
+  if (item.history.length >= 2 && (dominantRelation === "pursuing" || dominantRelation === "maintaining")) {
+    return "ongoing_activity";
+  }
   return "observation";
+}
+
+function computeActivityEligibility(params: {
+  item: { name: string; kind: string; history: Observation[] };
+  nature: ActivityNature;
+  userRelation: UserRelation;
+  owner: string;
+  parentId: string | null;
+  childCount: number;
+  pinned: boolean;
+  lifecycle: ActivityLifecycle;
+  eligibilityOverride?: "promote" | "demote";
+  hasProgressOrDecision: boolean;
+  hasExplicitIntention: boolean;
+  hasUnresolvedIssue: boolean;
+}): ActivityEligibility {
+  const {
+    item,
+    nature,
+    userRelation,
+    owner,
+    parentId,
+    childCount,
+    pinned,
+    lifecycle,
+    eligibilityOverride,
+    hasProgressOrDecision,
+    hasExplicitIntention,
+    hasUnresolvedIssue,
+  } = params;
+
+  // 1. Explicit user controls ALWAYS take precedence.
+  if (eligibilityOverride === "demote") {
+    return {
+      eligible: false,
+      tier: "universe_only",
+      reason: "Kept in Universe by your choice.",
+      overriddenByUser: true,
+    };
+  }
+  if (pinned) {
+    return {
+      eligible: true,
+      tier: "pinned",
+      reason: "Pinned to Home.",
+      overriddenByUser: true,
+    };
+  }
+  if (eligibilityOverride === "promote") {
+    return {
+      eligible: true,
+      tier: nature === "finite_task" ? "finite_task" : "ongoing",
+      reason: "Promoted to Home by your choice.",
+      overriddenByUser: true,
+    };
+  }
+
+  // 2. Non-self ownership stays in Universe, never promoted as user's own ongoing activity.
+  if (normalizeNameToken(owner) !== "self") {
+    return {
+      eligible: false,
+      tier: "universe_only",
+      reason: `Belongs to ${owner}; preserved in Universe.`,
+      overriddenByUser: false,
+    };
+  }
+
+  // 3. Child components live inside their parent activity rather than cluttering top-level Home.
+  if (parentId) {
+    return {
+      eligible: false,
+      tier: "universe_only",
+      reason: "Part of a parent activity.",
+      overriddenByUser: false,
+    };
+  }
+
+  // 4. Archived/concluded items stay out of active Home selection.
+  if (lifecycle === "archived" || lifecycle === "concluded") {
+    return {
+      eligible: false,
+      tier: "universe_only",
+      reason: `Activity is ${lifecycle}.`,
+      overriddenByUser: false,
+    };
+  }
+
+  // 5. Explicit model assessment (when reasoningVersion >= 2) if false AND no strong user pursuit signals.
+  const latestStandalone = item.history
+    .slice()
+    .reverse()
+    .find((h) => typeof h.isStandaloneActivity === "boolean")?.isStandaloneActivity;
+  if (
+    latestStandalone === false &&
+    childCount === 0 &&
+    !hasExplicitIntention &&
+    !hasUnresolvedIssue
+  ) {
+    return {
+      eligible: false,
+      tier: "universe_only",
+      reason: "Contextually an entity, tool, or sub-artifact rather than a standalone activity.",
+      overriddenByUser: false,
+    };
+  }
+
+  // 6. Tools being used, reference products, artifacts, passive experiences, and isolated observations stay in Universe.
+  if (
+    ["using_tool", "referencing", "creating_artifact", "experiencing", "observing"].includes(
+      userRelation,
+    ) &&
+    childCount === 0 &&
+    !hasProgressOrDecision
+  ) {
+    return {
+      eligible: false,
+      tier: "universe_only",
+      reason: `Recorded as ${userRelation.replace(/_/g, " ")}; preserved in Universe.`,
+      overriddenByUser: false,
+    };
+  }
+
+  // 7. Generic single-mention indefinite artifacts ("a python file", "a webapp") stay in Universe unless pursued independently.
+  if (
+    hasIndefiniteGenericReference(item) &&
+    childCount === 0 &&
+    !hasProgressOrDecision
+  ) {
+    return {
+      eligible: false,
+      tier: "universe_only",
+      reason: "Generic artifact mention without independent project commitment.",
+      overriddenByUser: false,
+    };
+  }
+
+  // 8. Separate ordinary finite tasks and temporary responsibilities cleanly.
+  if (nature === "finite_task") {
+    return {
+      eligible: true,
+      tier: "finite_task",
+      reason: "Finite task tracked separately from ongoing activities.",
+      overriddenByUser: false,
+    };
+  }
+  if (nature === "temporary_responsibility") {
+    return {
+      eligible: true,
+      tier: "responsibility",
+      reason: "Active responsibility requiring follow-through.",
+      overriddenByUser: false,
+    };
+  }
+
+  // 9. Ongoing activities, projects, and ambitions with pursuit/ownership evidence qualify immediately (even on first mention!).
+  if (
+    ["project", "ongoing_activity", "long_term_ambition"].includes(nature) &&
+    (userRelation === "pursuing" ||
+      userRelation === "maintaining" ||
+      childCount > 0 ||
+      hasProgressOrDecision ||
+      hasExplicitIntention ||
+      hasUnresolvedIssue ||
+      latestStandalone === true)
+  ) {
+    return {
+      eligible: true,
+      tier: "ongoing",
+      reason: "Actively pursued ongoing activity.",
+      overriddenByUser: false,
+    };
+  }
+
+  // Everything else (interests, casual research, entities, events, observations, decisions) lives cleanly in Universe.
+  return {
+    eligible: false,
+    tier: "universe_only",
+    reason: `Preserved in Universe as ${nature.replace(/_/g, " ")}.`,
+    overriddenByUser: false,
+  };
 }
 
 function inferSignals(obs: Observation, role: ActivityEventRole) {
@@ -391,10 +832,10 @@ function inferSignals(obs: Observation, role: ActivityEventRole) {
     attentionCount: obs.attentionCount ?? null,
     progress,
     progressSummary:
-      obs.progressSummary || (progress ? obs.status || obs.intent : ""),
+      obs.progressSummary || (progress && !looksLikeRawFragment(obs.status) ? obs.status : ""),
     outcome,
     outcomeSummary:
-      obs.outcomeSummary || (outcome ? obs.status || obs.intent : ""),
+      obs.outcomeSummary || (outcome && !looksLikeRawFragment(obs.status) ? obs.status : ""),
     outcomeLinkedTo: obs.outcomeLinkedTo || "",
   };
 }
@@ -433,34 +874,54 @@ function resolveLifecycle(
   lifecycleOverride: ActivityLifecycleAction | undefined,
   gapDays: number | null,
   dormantAfterDays: number,
-): { lifecycle: ActivityLifecycle; source: "user" | "inferred" } {
-  if (lifecycleOverride === "pause") return { lifecycle: "paused", source: "user" };
-  if (lifecycleOverride === "archive") return { lifecycle: "archived", source: "user" };
-  if (lifecycleOverride === "conclude") return { lifecycle: "concluded", source: "user" };
-  if (lifecycleOverride === "resume") return { lifecycle: "active", source: "user" };
+): { lifecycle: ActivityLifecycle; source: "user" | "inferred"; inactivityNote: string | null } {
+  if (lifecycleOverride === "pause")
+    return { lifecycle: "paused", source: "user", inactivityNote: "Paused intentionally by you." };
+  if (lifecycleOverride === "archive")
+    return { lifecycle: "archived", source: "user", inactivityNote: null };
+  if (lifecycleOverride === "conclude")
+    return { lifecycle: "concluded", source: "user", inactivityNote: null };
+  if (lifecycleOverride === "resume")
+    return { lifecycle: "active", source: "user", inactivityNote: null };
 
-  // Infer from chronological role events without ever auto-abandoning
   const latestLifecycleEvent = history
     .slice()
     .reverse()
     .find((h) => ["pause", "resume", "archive", "conclude"].includes(h.role));
   if (latestLifecycleEvent?.role === "pause")
-    return { lifecycle: "paused", source: "inferred" };
+    return { lifecycle: "paused", source: "inferred", inactivityNote: "Paused in your notes." };
   if (latestLifecycleEvent?.role === "archive")
-    return { lifecycle: "archived", source: "inferred" };
+    return { lifecycle: "archived", source: "inferred", inactivityNote: null };
   if (
     latestLifecycleEvent?.role === "conclude" &&
     (nature === "finite_task" || nature === "event" || nature === "decision")
   )
-    return { lifecycle: "concluded", source: "inferred" };
+    return { lifecycle: "concluded", source: "inferred", inactivityNote: null };
 
   if (gapDays !== null && gapDays >= dormantAfterDays) {
-    return { lifecycle: "dormant", source: "inferred" };
+    return {
+      lifecycle: "dormant",
+      source: "inferred",
+      inactivityNote: `No entries recorded in ${gapDays} days — status is uncertain, not abandoned.`,
+    };
   }
   if (nature === "interest" || nature === "research") {
-    return { lifecycle: "exploring", source: "inferred" };
+    return { lifecycle: "exploring", source: "inferred", inactivityNote: null };
   }
-  return { lifecycle: "active", source: "inferred" };
+  return { lifecycle: "active", source: "inferred", inactivityNote: null };
+}
+
+function defaultStarterQuickActions(nature: ActivityNature, userRelation: UserRelation): string[] {
+  if (userRelation === "maintaining") {
+    return ["Checked", "No change", "Observation recorded"];
+  }
+  if (nature === "project") {
+    return ["Progress made", "Awaiting verification", "Tested successfully", "Issue discovered"];
+  }
+  if (nature === "research" || nature === "interest") {
+    return ["Explored", "Key insight", "Saved resource"];
+  }
+  return ["Worked on it", "Decision made", "Update recorded"];
 }
 
 function dedupeSources(sources: SourceRef[]): SourceRef[] {
@@ -471,6 +932,53 @@ function dedupeSources(sources: SourceRef[]): SourceRef[] {
   return [...seen.values()];
 }
 
+/**
+ * Computes meaningful relevance for Home ranking.
+ * Prioritizes unresolved issues, verification pending, explicit intentions, decisions,
+ * real progress/outcomes, and recency — NOT raw mention count!
+ */
+function computeRelevanceScore(a: {
+  pinned: boolean;
+  unresolvedIssues: ActivityHistoryEntry[];
+  futureIntentions: ActivityHistoryEntry[];
+  openQuestions: ActivityHistoryEntry[];
+  milestones: ActivityHistoryEntry[];
+  outcomes: ActivityHistoryEntry[];
+  decisions: ActivityDecision[];
+  signals: ActivitySignals;
+  gapDays: number | null;
+  history: ActivityHistoryEntry[];
+}): number {
+  let score = 0;
+  if (a.pinned) score += 100;
+  if (a.history.some((h) => h.verificationPending)) score += 35;
+  if (a.unresolvedIssues.length > 0) score += 30;
+  if (a.futureIntentions.length > 0) score += 25;
+  if (a.openQuestions.length > 0) score += 18;
+  if (a.decisions.length > 0) score += 15;
+  if (a.milestones.length > 0 || a.outcomes.length > 0) score += 15;
+  if (a.signals.progressEvents > 0) score += 12;
+
+  // Mild recency boost (capped so 1-day-old portfolio check never beats an active project with open issues/intentions)
+  const gap = a.gapDays ?? 30;
+  if (gap <= 2) score += 10;
+  else if (gap <= 7) score += 6;
+  else if (gap <= 14) score += 3;
+
+  // Pure attention-only repetition penalty so 50 portfolio checks never dominate Home
+  if (
+    a.signals.attentionEvents >= 5 &&
+    a.signals.progressEvents === 0 &&
+    a.signals.outcomeEvents === 0 &&
+    a.unresolvedIssues.length === 0 &&
+    a.futureIntentions.length === 0
+  ) {
+    score -= 12;
+  }
+
+  return score;
+}
+
 export function buildActivities(
   world: ProjectedWorld,
   options: ActivityOptions = {},
@@ -478,7 +986,6 @@ export function buildActivities(
   const now = options.now || new Date();
   const dormantAfterDays = options.dormantAfterDays ?? 45;
 
-  // Map normalized names/aliases to subject ids for dynamic parent/child linking
   const nameToId = new Map<string, string>();
   const idSet = new Set(world.items.map((i) => i.id));
   for (const item of world.items) {
@@ -488,7 +995,6 @@ export function buildActivities(
     }
   }
 
-  // First pass: resolve parentId for each item
   const parentMap = new Map<string, string | null>();
   const childrenMap = new Map<string, string[]>();
   for (const item of world.items) {
@@ -517,7 +1023,6 @@ export function buildActivities(
     }
   }
 
-  // Group paths per item
   const pathsByItem = new Map<string, string[][]>();
   for (const g of world.groups) {
     for (const itemId of g.items) {
@@ -530,12 +1035,32 @@ export function buildActivities(
     .map((item): ActivityRecord => {
       const childIds = childrenMap.get(item.id) || [];
       const parentId = parentMap.get(item.id) || null;
-      const nature = inferNature(item, childIds.length);
+      const relations = item.history.map((obs) =>
+        inferUserRelation(obs, Boolean(parentId), childIds.length > 0),
+      );
+      // Prefer pursuing/maintaining if any observation proves active pursuit; otherwise latest relation
+      const dominantRelation: UserRelation =
+        relations.find((r) => r === "pursuing") ||
+        relations.find((r) => r === "maintaining") ||
+        relations.at(-1) ||
+        "observing";
+
+      const nature = inferNature(item, childIds.length, dominantRelation);
       const historyEntries: ActivityHistoryEntry[] = item.history
-        .map((obs) => {
+        .map((obs, idx) => {
           const source = toSourceRef(obs);
           const role = inferRole(obs);
           const sig = inferSignals(obs, role);
+          const verificationPending = inferVerificationPending(obs);
+          const summary = buildReadableSummary({
+            summary: obs.summary,
+            outcomeSummary: sig.outcomeSummary,
+            progressSummary: sig.progressSummary,
+            futureIntention: obs.futureIntention,
+            openQuestion: obs.openQuestion,
+            reasoning: obs.reasoning,
+            source,
+          });
           return {
             observationId: obs.id,
             noteId: obs.note,
@@ -545,8 +1070,11 @@ export function buildActivities(
               toDay(source.occurredAt) !== toDay(source.writtenAt),
             day: toDay(source.occurredAt),
             role,
+            userRelation: relations[idx],
             intent: obs.intent,
             status: obs.status,
+            summary,
+            verificationPending,
             attention: sig.attention,
             attentionCount: sig.attentionCount,
             progress: sig.progress,
@@ -568,7 +1096,6 @@ export function buildActivities(
             a.observationId.localeCompare(b.observationId),
         );
 
-      // Build preserved state transitions without overwriting history
       const stateChanges: ActivityStateChange[] = [];
       let prevState = "";
       for (const entry of historyEntries) {
@@ -585,7 +1112,6 @@ export function buildActivities(
         }
       }
 
-      // Compute signals (strictly factual, no productivity scores)
       const signals: ActivitySignals = {
         attentionEvents: 0,
         reportedAttentionCount: 0,
@@ -608,7 +1134,6 @@ export function buildActivities(
         if (entry.outcome) signals.outcomeEvents += 1;
       }
 
-      // Unresolved issues: issues without a subsequent resolution entry
       const lastResolutionAt =
         historyEntries
           .filter((h) => h.role === "resolution")
@@ -623,7 +1148,7 @@ export function buildActivities(
       const decisions: ActivityDecision[] = historyEntries
         .filter((h) => h.role === "decision" || Boolean(h.reasoning))
         .map((h) => ({
-          summary: h.status || h.intent,
+          summary: h.summary,
           reasoning: h.reasoning,
           at: h.occurredAt,
           source: h.source,
@@ -658,7 +1183,7 @@ export function buildActivities(
         isLifecycleOverride(item.lifecycleOverride)
           ? item.lifecycleOverride
           : undefined;
-      const { lifecycle, source: lifecycleSource } = resolveLifecycle(
+      const { lifecycle, source: lifecycleSource, inactivityNote } = resolveLifecycle(
         historyEntries,
         nature,
         lifecycleOverride,
@@ -666,17 +1191,72 @@ export function buildActivities(
         dormantAfterDays,
       );
 
+      const pinned = Boolean("pinned" in item && item.pinned);
+      const eligibilityOverride =
+        "eligibilityOverride" in item &&
+        (item.eligibilityOverride === "promote" || item.eligibilityOverride === "demote")
+          ? item.eligibilityOverride
+          : undefined;
+      const owner = item.history[0]?.owner || "self";
+
+      const eligibility = computeActivityEligibility({
+        item,
+        nature,
+        userRelation: dominantRelation,
+        owner,
+        parentId,
+        childCount: childIds.length,
+        pinned,
+        lifecycle,
+        eligibilityOverride,
+        hasProgressOrDecision:
+          signals.progressEvents > 0 || signals.outcomeEvents > 0 || decisions.length > 0,
+        hasExplicitIntention: futureIntentions.length > 0,
+        hasUnresolvedIssue: unresolvedIssues.length > 0,
+      });
+
+      const latest = historyEntries.at(-1)!;
+      const readableSummary = latest.summary;
+      const customQuickActions =
+        "quickActions" in item && Array.isArray(item.quickActions)
+          ? (item.quickActions as string[])
+          : [];
+      const suggestedQuickActions = defaultStarterQuickActions(nature, dominantRelation);
+      const isLegacy = item.history.some(
+        (h) => !h.reasoningVersion || h.reasoningVersion < 2,
+      );
+
+      const relevanceScore = computeRelevanceScore({
+        pinned,
+        unresolvedIssues,
+        futureIntentions,
+        openQuestions,
+        milestones,
+        outcomes,
+        decisions,
+        signals,
+        gapDays,
+        history: historyEntries,
+      });
+
       return {
         id: item.id,
         name: item.name,
         kind: item.kind,
         nature,
-        owner: item.history[0]?.owner || "self",
+        userRelation: dominantRelation,
+        eligibility,
+        owner,
         paths: pathsByItem.get(item.id) || item.history[0]?.paths || [],
         lifecycle,
         lifecycleSource,
-        pinned: Boolean("pinned" in item && item.pinned),
+        inactivityNote,
+        pinned,
+        quickActions: customQuickActions,
+        suggestedQuickActions,
         currentState: item.status,
+        readableSummary,
+        relevanceScore,
         firstMentionedAt,
         lastInvolvedAt,
         previousInvolvedAt,
@@ -697,6 +1277,7 @@ export function buildActivities(
         relatedEntities,
         history: historyEntries,
         sameDayInteractionCount,
+        isLegacy,
       };
     })
     .sort((a, b) => b.lastInvolvedAt.localeCompare(a.lastInvolvedAt));
@@ -724,13 +1305,13 @@ export function buildResumeContext(
   const childResources = children.flatMap((c) => c.resources);
 
   const notWorking = [...activity.unresolvedIssues, ...childIssues].map((i) => ({
-    summary: i.status || i.intent,
+    summary: i.summary,
     at: i.occurredAt,
     sources: [i.source],
   }));
 
   const alreadyTried = activity.experiments.map((e) => ({
-    summary: e.progressSummary || e.status || e.intent,
+    summary: e.summary,
     at: e.occurredAt,
     sources: [e.source],
   }));
@@ -748,26 +1329,21 @@ export function buildResumeContext(
   const facts: ResumeFact[] = [
     {
       label: "Last recorded involvement",
-      value: latest.status
-        ? `${latest.intent} (${latest.status})`
-        : latest.intent,
+      value: latest.summary,
       sources: [latest.source],
     },
   ];
   if (lastProgress) {
     facts.push({
       label: "Last recorded progress",
-      value:
-        lastProgress.progressSummary ||
-        lastProgress.status ||
-        lastProgress.intent,
+      value: lastProgress.progressSummary || lastProgress.summary,
       sources: [lastProgress.source],
     });
   }
   if (notWorking.length) {
     facts.push({
       label: "Open unresolved issues",
-      value: notWorking.map((n) => n.summary).join("; "),
+      value: notWorking.map((n) => n.summary).join(" · "),
       sources: notWorking.flatMap((n) => n.sources),
     });
   }
@@ -779,12 +1355,11 @@ export function buildResumeContext(
     });
   }
 
-  // Strictly separate confirmed facts from AI/heuristic suggestions
   const suggestions: ResumeSuggestion[] = [];
   if (notWorking.length && !lastIntention) {
     suggestions.push({
       origin: "suggestion",
-      text: `You could revisit the unresolved issue: "${notWorking.at(-1)!.summary}".`,
+      text: `You could revisit the unresolved issue: "${notWorking.at(-1)!.summary}"`,
       basis: "Derived from an unresolved issue; no explicit next step was recorded.",
       groundedIn: notWorking.at(-1)!.sources,
     });
@@ -793,7 +1368,7 @@ export function buildResumeContext(
     const q = activity.openQuestions.at(-1)!;
     suggestions.push({
       origin: "suggestion",
-      text: `Open question still unanswered: "${q.openQuestion}".`,
+      text: `Open question still unanswered: "${q.openQuestion}"`,
       basis: "Derived from an explicit question in your notes.",
       groundedIn: [q.source],
     });
@@ -815,9 +1390,7 @@ export function buildResumeContext(
     previousInvolvedAt: activity.previousInvolvedAt,
     gapDays: activity.gapDays,
     lastDoing: {
-      summary: latest.status
-        ? `${latest.intent} (${latest.status})`
-        : latest.intent,
+      summary: latest.summary,
       sources: [latest.source],
     },
     why: whyEntry
@@ -825,10 +1398,7 @@ export function buildResumeContext(
       : null,
     lastAccomplished: lastProgress
       ? {
-          summary:
-            lastProgress.progressSummary ||
-            lastProgress.status ||
-            lastProgress.intent,
+          summary: lastProgress.progressSummary || lastProgress.summary,
           at: lastProgress.occurredAt,
           sources: [lastProgress.source],
         }
@@ -881,6 +1451,7 @@ export function getActivityDetail(
       nature: c.nature,
       lifecycle: c.lifecycle,
       currentState: c.currentState,
+      readableSummary: c.readableSummary,
       lastInvolvedAt: c.lastInvolvedAt,
       signals: c.signals,
     })),
@@ -895,19 +1466,270 @@ function toResumeSnapshot(a: ActivityRecord): ResumeSnapshot {
     activityId: a.id,
     name: a.name,
     nature: a.nature,
+    userRelation: a.userRelation,
+    eligibility: a.eligibility,
     lifecycle: a.lifecycle,
+    inactivityNote: a.inactivityNote,
     currentState: a.currentState,
     pinned: a.pinned,
     lastInvolvedAt: a.lastInvolvedAt,
     gapDays: a.gapDays,
-    lastSummary: latest.status
-      ? `${latest.intent} (${latest.status})`
-      : latest.intent,
+    lastSummary: a.readableSummary,
     unresolvedIssueCount: a.unresolvedIssues.length,
     hasExplicitNextStep: Boolean(lastIntention),
     plannedNext: lastIntention?.futureIntention || null,
+    quickActions: a.quickActions.length ? a.quickActions : a.suggestedQuickActions,
     sources: [latest.source],
   };
+}
+
+function parseAttentionState(
+  raw: string | undefined,
+  now: Date,
+): { status: AttentionStatus; deferredUntil: string | null } {
+  if (!raw || raw === "open") return { status: "open", deferredUntil: null };
+  if (raw === "dismissed") return { status: "dismissed", deferredUntil: null };
+  if (raw === "resolved") return { status: "resolved", deferredUntil: null };
+  if (raw.startsWith("deferred:")) {
+    const iso = raw.slice("deferred:".length);
+    const ms = Date.parse(iso);
+    if (Number.isFinite(ms)) {
+      if (ms > now.getTime()) return { status: "deferred", deferredUntil: new Date(ms).toISOString() };
+      return { status: "open", deferredUntil: null };
+    }
+  }
+  return { status: "open", deferredUntil: null };
+}
+
+/**
+ * Source-grounded "Needs Your Attention" detection.
+ * Automatically clears items when a later observation resolves them,
+ * and supports dismiss, defer, resolve, and reopen via universe_changes.
+ */
+export function getAttentionItems(
+  world: ProjectedWorld,
+  options: ActivityOptions & { includeHidden?: boolean } = {},
+): AttentionItem[] {
+  const now = options.now || new Date();
+  const attentionStates: Record<string, string> =
+    "attentionStates" in world && world.attentionStates ? world.attentionStates : {};
+  const activities = buildActivities(world, options);
+  const items: AttentionItem[] = [];
+
+  for (const a of activities) {
+    if (normalizeNameToken(a.owner) !== "self") continue;
+    if (a.lifecycle === "paused" || a.lifecycle === "archived" || a.lifecycle === "concluded")
+      continue;
+
+    const latestResolutionAt =
+      a.history
+        .filter((h) => h.role === "resolution" || h.role === "milestone")
+        .at(-1)?.occurredAt || "";
+
+    // 1. Verification pending (e.g. "Agent finished implementation, testing pending")
+    const pendingVerify = [...a.history]
+      .reverse()
+      .find(
+        (h) =>
+          h.verificationPending &&
+          (!latestResolutionAt || h.occurredAt >= latestResolutionAt),
+      );
+    if (pendingVerify) {
+      const id = `attn:verification:${a.id}:${pendingVerify.observationId}`;
+      const state = parseAttentionState(attentionStates[id], now);
+      if (options.includeHidden || state.status === "open") {
+        items.push({
+          id,
+          activityId: a.id,
+          activityName: a.name,
+          kind: "verification_pending",
+          title: `${a.name} — verification pending`,
+          summary: pendingVerify.summary,
+          why: "Implementation was recorded as finished, with testing or verification still pending.",
+          status: state.status,
+          deferredUntil: state.deferredUntil,
+          at: pendingVerify.occurredAt,
+          gapDays: diffDays(pendingVerify.occurredAt, now),
+          sources: [pendingVerify.source],
+        });
+      }
+      continue;
+    }
+
+    // 2. Unresolved issue (disappears automatically when a subsequent resolution arrives)
+    if (a.unresolvedIssues.length) {
+      const issue = a.unresolvedIssues.at(-1)!;
+      const id = `attn:issue:${a.id}:${issue.observationId}`;
+      const state = parseAttentionState(attentionStates[id], now);
+      if (options.includeHidden || state.status === "open") {
+        items.push({
+          id,
+          activityId: a.id,
+          activityName: a.name,
+          kind: "unresolved_issue",
+          title: `${a.name} — unresolved issue`,
+          summary: issue.summary,
+          why: "You recorded an unresolved problem with no subsequent fix recorded yet.",
+          status: state.status,
+          deferredUntil: state.deferredUntil,
+          at: issue.occurredAt,
+          gapDays: diffDays(issue.occurredAt, now),
+          sources: [issue.source],
+        });
+      }
+      continue;
+    }
+
+    // 3. Unanswered open question
+    if (a.openQuestions.length) {
+      const q = a.openQuestions.at(-1)!;
+      if (!latestResolutionAt || q.occurredAt > latestResolutionAt) {
+        const id = `attn:question:${a.id}:${q.observationId}`;
+        const state = parseAttentionState(attentionStates[id], now);
+        if (options.includeHidden || state.status === "open") {
+          items.push({
+            id,
+            activityId: a.id,
+            activityName: a.name,
+            kind: "unanswered_question",
+            title: `${a.name} — open question`,
+            summary: q.openQuestion || q.summary,
+            why: "An explicit question from your notes has no recorded answer yet.",
+            status: state.status,
+            deferredUntil: state.deferredUntil,
+            at: q.occurredAt,
+            gapDays: diffDays(q.occurredAt, now),
+            sources: [q.source],
+          });
+        }
+        continue;
+      }
+    }
+
+    // 4. Explicit intention / responsibility with no follow-up
+    if (a.futureIntentions.length && a.eligibility.eligible) {
+      const intent = a.futureIntentions.at(-1)!;
+      const gap = diffDays(intent.occurredAt, now) ?? 0;
+      const isReturn = /\b(return|revisit|check back|come back|later|again)\b/i.test(
+        intent.futureIntention + " " + intent.source.quote,
+      );
+      if (gap >= 3 || a.nature === "temporary_responsibility") {
+        const kind: AttentionKind = isReturn ? "return_intention" : "commitment_followup";
+        const id = `attn:${kind}:${a.id}:${intent.observationId}`;
+        const state = parseAttentionState(attentionStates[id], now);
+        if (options.includeHidden || state.status === "open") {
+          items.push({
+            id,
+            activityId: a.id,
+            activityName: a.name,
+            kind,
+            title: `${a.name} — ${isReturn ? "intended to revisit" : "planned next step"}`,
+            summary: intent.futureIntention,
+            why: isReturn
+              ? "You noted wanting to come back to this, with no follow-up recorded yet."
+              : "You recorded an explicit plan here with no follow-up recorded yet.",
+            status: state.status,
+            deferredUntil: state.deferredUntil,
+            at: intent.occurredAt,
+            gapDays: gap,
+            sources: [intent.source],
+          });
+        }
+      }
+    }
+  }
+
+  const priority: Record<AttentionKind, number> = {
+    verification_pending: 5,
+    unresolved_issue: 4,
+    commitment_followup: 3,
+    unanswered_question: 2,
+    return_intention: 1,
+  };
+  return items
+    .sort((a, b) => priority[b.kind] - priority[a.kind] || b.at.localeCompare(a.at))
+    .slice(0, 12);
+}
+
+/** Personal discoveries from older Universe memories, evolution, and milestones. */
+export function getPersonalDiscoveries(
+  world: ProjectedWorld,
+  options: ActivityOptions = {},
+): PersonalDiscovery[] {
+  const activities = buildActivities(world, options);
+  const discoveries: PersonalDiscovery[] = [];
+
+  for (const a of activities) {
+    if (normalizeNameToken(a.owner) !== "self") continue;
+    const gap = a.gapDays ?? 0;
+
+    // 1. Meaningful evolution (state changed across multiple entries)
+    if (a.stateChanges.length >= 1 && a.history.length >= 2) {
+      const first = a.history[0];
+      const latest = a.history.at(-1)!;
+      discoveries.push({
+        id: `disc:evo:${a.id}`,
+        activityId: a.id,
+        title: `How ${a.name} evolved`,
+        kind: "evolution",
+        summary: `From "${first.status || first.summary}" to "${latest.status || latest.summary}" across ${a.history.length} notes.`,
+        why: "Tracked state progression in your own writing.",
+        at: latest.occurredAt,
+        sources: [first.source, latest.source],
+      });
+    }
+
+    // 2. Older interest / curiosity (14+ days ago) preserved in Universe
+    if (
+      (a.nature === "interest" || a.nature === "research") &&
+      a.lifecycle !== "archived" &&
+      gap >= 14
+    ) {
+      const latest = a.history.at(-1)!;
+      discoveries.push({
+        id: `disc:interest:${a.id}`,
+        activityId: a.id,
+        title: a.name,
+        kind: "older_interest",
+        summary: latest.summary,
+        why: `Something you explored ${gap} days ago.`,
+        at: latest.occurredAt,
+        sources: [latest.source],
+      });
+    }
+
+    // 3. Forgotten personal achievement / outcome (14+ days ago)
+    if ((a.milestones.length > 0 || a.outcomes.length > 0) && gap >= 14) {
+      const m = (a.outcomes.at(-1) || a.milestones.at(-1))!;
+      discoveries.push({
+        id: `disc:milestone:${a.id}`,
+        activityId: a.id,
+        title: `Milestone in ${a.name}`,
+        kind: "forgotten_milestone",
+        summary: m.summary,
+        why: `Recorded ${gap} days ago.`,
+        at: m.occurredAt,
+        sources: [m.source],
+      });
+    }
+
+    // 4. Connected Universe entities
+    if (a.relatedEntities.length >= 2 && discoveries.length < 10) {
+      const latest = a.history.at(-1)!;
+      discoveries.push({
+        id: `disc:conn:${a.id}`,
+        activityId: a.id,
+        title: `${a.name} connects to ${a.relatedEntities.slice(0, 2).join(" & ")}`,
+        kind: "connection",
+        summary: latest.summary,
+        why: "Linked across your recorded notes.",
+        at: latest.occurredAt,
+        sources: [latest.source],
+      });
+    }
+  }
+
+  return discoveries.slice(0, 8);
 }
 
 /** A. What is currently happening in my life? */
@@ -917,42 +1739,78 @@ export function getCurrentLifeSnapshot(
 ): LifeSnapshot {
   const now = options.now || new Date();
   const activities = buildActivities(world, options);
-  const active = activities
+
+  const pinnedActivities = activities
+    .filter((a) => a.eligibility.tier === "pinned")
+    .sort((a, b) => b.relevanceScore - a.relevanceScore || b.lastInvolvedAt.localeCompare(a.lastInvolvedAt))
+    .map(toResumeSnapshot);
+
+  const ongoingActivities = activities
     .filter(
       (a) =>
-        a.lifecycle === "active" &&
-        [
-          "ongoing_activity",
-          "project",
-          "long_term_ambition",
-          "temporary_responsibility",
-          "finite_task",
-        ].includes(a.nature),
+        a.eligibility.tier === "ongoing" &&
+        a.lifecycle !== "paused" &&
+        a.lifecycle !== "archived" &&
+        a.lifecycle !== "concluded",
     )
-    .sort(
-      (a, b) =>
-        Number(b.pinned) - Number(a.pinned) ||
-        b.lastInvolvedAt.localeCompare(a.lastInvolvedAt),
-    );
-  const exploring = activities.filter((a) => a.lifecycle === "exploring");
+    .sort((a, b) => b.relevanceScore - a.relevanceScore || b.lastInvolvedAt.localeCompare(a.lastInvolvedAt))
+    .slice(0, 10)
+    .map(toResumeSnapshot);
+
+  const responsibilities = activities
+    .filter(
+      (a) =>
+        a.eligibility.tier === "responsibility" &&
+        a.lifecycle !== "paused" &&
+        a.lifecycle !== "archived" &&
+        a.lifecycle !== "concluded",
+    )
+    .sort((a, b) => b.relevanceScore - a.relevanceScore)
+    .slice(0, 8)
+    .map(toResumeSnapshot);
+
+  const finiteTasks = activities
+    .filter(
+      (a) =>
+        a.eligibility.tier === "finite_task" &&
+        a.lifecycle !== "archived" &&
+        a.lifecycle !== "concluded",
+    )
+    .slice(0, 8)
+    .map(toResumeSnapshot);
+
+  const exploring = activities
+    .filter((a) => a.lifecycle === "exploring" && normalizeNameToken(a.owner) === "self")
+    .slice(0, 8)
+    .map(toResumeSnapshot);
+
+  const attentionItems = getAttentionItems(world, options);
+  const discoveries = getPersonalDiscoveries(world, options);
   const recentAreas = world.groups
     .slice(0, 8)
     .map((g) => ({ path: g.path, count: g.items.length, latestAt: g.at }));
 
   return {
     generatedAt: now.toISOString(),
-    activeActivities: active.slice(0, 12).map(toResumeSnapshot),
-    exploring: exploring.slice(0, 8).map(toResumeSnapshot),
+    activeActivities: [...pinnedActivities, ...ongoingActivities, ...responsibilities, ...finiteTasks].slice(0, 12),
+    pinnedActivities,
+    ongoingActivities,
+    responsibilities,
+    finiteTasks,
+    exploring,
+    attentionItems,
+    discoveries,
     pausedCount: activities.filter((a) => a.lifecycle === "paused").length,
     archivedCount: activities.filter((a) => a.lifecycle === "archived").length,
     concludedCount: activities.filter((a) => a.lifecycle === "concluded").length,
     dormantCount: activities.filter((a) => a.lifecycle === "dormant").length,
+    universeEntityCount: activities.filter((a) => a.eligibility.tier === "universe_only").length,
     pendingClarifications: world.pending.length,
     recentAreas,
   };
 }
 
-/** B. What did I recently accomplish, discover, or experience? */
+/** B. What did I recently accomplish, discover, or experience? Collapses repetitive attention-only logs. */
 export function getRecentDevelopments(
   world: ProjectedWorld,
   options: ActivityOptions = {},
@@ -970,6 +1828,7 @@ export function getRecentDevelopments(
     attentionOnly = 0;
 
   for (const a of activities) {
+    const attentionBucket: ActivityHistoryEntry[] = [];
     for (const h of a.history) {
       if (h.occurredAt < since && h.writtenAt < since) continue;
       let kind: RecentDevelopmentItem["kind"] = "attention_only";
@@ -992,17 +1851,15 @@ export function getRecentDevelopments(
       } else {
         attentionOnly += 1;
         if (h.attention && !h.progress) zeroProgressAttempts += 1;
+        attentionBucket.push(h);
+        continue;
       }
       items.push({
         activityId: a.id,
         activityName: a.name,
         nature: a.nature,
         kind,
-        summary:
-          h.outcomeSummary ||
-          h.progressSummary ||
-          h.status ||
-          h.intent,
+        summary: h.summary,
         at: h.occurredAt,
         writtenAt: h.writtenAt,
         attention: h.attention,
@@ -1013,13 +1870,48 @@ export function getRecentDevelopments(
         source: h.source,
       });
     }
+
+    // Collapse repeated identical attention-only entries for one activity so 50 portfolio checks become 1 clean item!
+    if (attentionBucket.length > 0) {
+      const latest = attentionBucket.at(-1)!;
+      const totalReported = attentionBucket.reduce(
+        (sum, h) => sum + (h.attentionCount ?? 1),
+        0,
+      );
+      items.push({
+        activityId: a.id,
+        activityName: a.name,
+        nature: a.nature,
+        kind: "attention_only",
+        summary:
+          attentionBucket.length > 1
+            ? `${latest.summary} (${totalReported} interactions across ${attentionBucket.length} notes)`
+            : latest.summary,
+        at: latest.occurredAt,
+        writtenAt: latest.writtenAt,
+        attention: true,
+        attentionCount: totalReported > 1 ? totalReported : latest.attentionCount,
+        collapsedCount: attentionBucket.length,
+        progress: false,
+        outcome: false,
+        linkedTo: null,
+        source: latest.source,
+      });
+    }
   }
 
-  items.sort((a, b) => b.at.localeCompare(a.at));
+  // Prioritize meaningful changes (milestones/outcomes/progress/decisions/issues) ahead of attention-only checks when close in time
+  items.sort((a, b) => {
+    const aMeaningful = a.kind !== "attention_only" ? 1 : 0;
+    const bMeaningful = b.kind !== "attention_only" ? 1 : 0;
+    if (aMeaningful !== bMeaningful) return bMeaningful - aMeaningful;
+    return b.at.localeCompare(a.at);
+  });
+
   return {
     windowDays,
     since,
-    items: items.slice(0, 50),
+    items: items.slice(0, 40),
     counts: {
       milestones,
       outcomes,
@@ -1041,14 +1933,13 @@ export function getForgottenIntentions(
   const results: ForgottenIntention[] = [];
 
   for (const a of activities) {
-    // Never surface paused, archived, or concluded activities
+    if (normalizeNameToken(a.owner) !== "self") continue;
     if (
       a.lifecycle === "paused" ||
       a.lifecycle === "archived" ||
       a.lifecycle === "concluded"
     )
       continue;
-    // Pure casual interests/entities are never obligations
     if (a.nature === "interest" || a.nature === "entity" || a.nature === "event")
       continue;
     const gapDays = a.gapDays ?? 0;
@@ -1083,7 +1974,7 @@ export function getForgottenIntentions(
         name: a.name,
         nature: a.nature,
         reason: "unresolved_issue",
-        summary: latest.status || latest.intent,
+        summary: latest.summary,
         lastInvolvedAt: a.lastInvolvedAt,
         gapDays,
         sources: [latest.source],
@@ -1102,7 +1993,7 @@ export function getForgottenIntentions(
         name: a.name,
         nature: a.nature,
         reason: "unfinished_task",
-        summary: latest.status || latest.intent,
+        summary: latest.summary,
         lastInvolvedAt: a.lastInvolvedAt,
         gapDays,
         sources: [latest.source],
@@ -1123,12 +2014,12 @@ export function getResumeSnapshots(
   return activities
     .filter(
       (a) =>
+        a.eligibility.eligible &&
         a.lifecycle !== "archived" &&
         a.lifecycle !== "concluded" &&
-        ["ongoing_activity", "project", "long_term_ambition", "research"].includes(
-          a.nature,
-        ),
+        a.eligibility.tier !== "finite_task",
     )
+    .sort((a, b) => b.relevanceScore - a.relevanceScore)
     .map(toResumeSnapshot);
 }
 
@@ -1254,6 +2145,7 @@ export function getRelevantMemories(
       a.name,
       a.kind,
       a.currentState,
+      a.readableSummary,
       ...a.paths.flat(),
       ...a.resources,
       ...a.relatedEntities,
@@ -1280,7 +2172,7 @@ export function getRelevantMemories(
       score,
       matchedOn: matchedOn.slice(0, 6),
       lastInvolvedAt: a.lastInvolvedAt,
-      excerpt: latest.source.quote.slice(0, 220),
+      excerpt: latest.summary,
       sources: [latest.source],
     });
   }
@@ -1309,7 +2201,7 @@ export function getPersonalMilestones(
           activityName: a.name,
           parentActivityId: a.parentId,
           type: "milestone",
-          summary: h.progressSummary || h.status || h.intent,
+          summary: h.progressSummary || h.summary,
           at: h.occurredAt,
           writtenAt: h.writtenAt,
           linkedTo: null,
@@ -1322,7 +2214,7 @@ export function getPersonalMilestones(
           activityName: a.name,
           parentActivityId: a.parentId,
           type: "outcome",
-          summary: h.outcomeSummary || h.status || h.intent,
+          summary: h.outcomeSummary || h.summary,
           at: h.occurredAt,
           writtenAt: h.writtenAt,
           linkedTo: h.outcomeLinkedTo || null,

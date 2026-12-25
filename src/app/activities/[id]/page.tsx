@@ -11,9 +11,15 @@ import {
   Pause,
   Pin,
   Play,
+  Plus,
+  X,
 } from "lucide-react";
 import { QuickCapture } from "@/components/QuickCapture";
-import { runUniverseAction, useActivityDetail } from "@/lib/use-activity-hub";
+import {
+  notifyUniverseUpdated,
+  runUniverseAction,
+  useActivityDetail,
+} from "@/lib/use-activity-hub";
 
 export default function ActivityDetailPage({
   params,
@@ -23,12 +29,60 @@ export default function ActivityDetailPage({
   const { id } = use(params);
   const { detail, loading, error, refresh } = useActivityDetail(decodeURIComponent(id));
   const [busy, setBusy] = useState(false);
+  const [newActionLabel, setNewActionLabel] = useState("");
+  const [quickStatus, setQuickStatus] = useState<string | null>(null);
 
-  async function act(action: "pin" | "unpin" | "pause" | "resume" | "archive" | "conclude") {
+  async function act(
+    action: "pin" | "unpin" | "pause" | "resume" | "archive" | "conclude" | "promote" | "demote",
+  ) {
     if (!detail) return;
     setBusy(true);
     try {
       await runUniverseAction(action, detail.activity.id, action);
+      refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function fireQuickAction(label: string) {
+    if (!detail || busy) return;
+    setBusy(true);
+    setQuickStatus(null);
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      // Deterministic per-minute idempotency key prevents accidental double-tap duplicates while allowing multiple logs per day.
+      const minuteBucket = new Date().toISOString().slice(0, 16);
+      const key = `qa-${detail.activity.id}-${label.toLowerCase()}-${minuteBucket}`;
+      const res = await fetch("/api/notes", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": key,
+        },
+        body: JSON.stringify({
+          content: `${detail.activity.name}: ${label}.`,
+          currentTime: new Date().toISOString(),
+          timezone: tz,
+        }),
+      });
+      if (!res.ok) throw new Error("Could not record that action right now.");
+      notifyUniverseUpdated();
+      setQuickStatus(`Recorded "${label}"`);
+      refresh();
+      setTimeout(() => setQuickStatus(null), 3000);
+    } catch (e) {
+      setQuickStatus(e instanceof Error ? e.message : "Failed to record action.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveQuickActions(next: string[]) {
+    if (!detail) return;
+    setBusy(true);
+    try {
+      await runUniverseAction("quick_actions", detail.activity.id, JSON.stringify(next));
       refresh();
     } finally {
       setBusy(false);
@@ -57,6 +111,9 @@ export default function ActivityDetailPage({
   }
 
   const { activity, parent, children, resumeContext } = detail;
+  const activeQuickActions = activity.quickActions.length
+    ? activity.quickActions
+    : activity.suggestedQuickActions;
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-6 md:px-8 md:py-10 space-y-8">
@@ -72,6 +129,14 @@ export default function ActivityDetailPage({
             className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs text-foreground hover:border-accent cursor-pointer"
           >
             <Pin size={12} /> {activity.pinned ? "Unpin" : "Pin"}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => act(activity.eligibility.eligible ? "demote" : "promote")}
+            className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs text-foreground hover:border-accent cursor-pointer"
+          >
+            {activity.eligibility.eligible ? "Keep in Universe only" : "Promote to Home"}
           </button>
           {activity.lifecycle === "paused" || activity.lifecycle === "archived" || activity.lifecycle === "dormant" ? (
             <button
@@ -131,16 +196,76 @@ export default function ActivityDetailPage({
           <span className="capitalize rounded-md bg-border/40 px-2 py-0.5">
             {activity.lifecycle}
           </span>
-          {activity.currentState && <span>State: {activity.currentState}</span>}
-          <span>· {activity.signals.attentionEvents} recorded interactions</span>
+          <span>Relation: {activity.userRelation.replace(/_/g, " ")}</span>
+          <span>· {activity.signals.attentionEvents} interactions</span>
           <span>· {activity.signals.progressEvents} progress</span>
           <span>· {activity.signals.outcomeEvents} outcomes</span>
         </div>
+        {activity.inactivityNote && (
+          <p className="text-xs text-muted">{activity.inactivityNote}</p>
+        )}
       </header>
 
-      {/* Quick interaction scoped to this activity */}
+      {/* Configurable 1-Tap Quick Actions */}
+      <section className="rounded-2xl border border-border bg-surface p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-medium text-foreground">Quick actions (1-tap log)</p>
+          {quickStatus && <span className="text-xs text-accent">{quickStatus}</span>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {activeQuickActions.map((label) => (
+            <div key={label} className="inline-flex items-center rounded-xl border border-border bg-background overflow-hidden">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => fireQuickAction(label)}
+                className="px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent/10 transition-colors cursor-pointer"
+              >
+                {label}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                aria-label={`Remove ${label}`}
+                onClick={() => saveQuickActions(activeQuickActions.filter((a) => a !== label))}
+                className="px-1.5 py-1.5 text-muted hover:text-foreground cursor-pointer"
+              >
+                <X size={11} />
+              </button>
+            </div>
+          ))}
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const label = newActionLabel.trim();
+            if (!label || activeQuickActions.includes(label)) return;
+            setNewActionLabel("");
+            void saveQuickActions([...activeQuickActions, label]);
+          }}
+          className="flex items-center gap-2 pt-1"
+        >
+          <input
+            type="text"
+            value={newActionLabel}
+            onChange={(e) => setNewActionLabel(e.target.value)}
+            placeholder="Add custom quick action…"
+            maxLength={48}
+            className="flex-1 min-w-0 rounded-xl border border-border bg-background px-3 py-1.5 text-xs text-foreground outline-none focus:border-accent"
+          />
+          <button
+            type="submit"
+            disabled={busy || !newActionLabel.trim()}
+            className="inline-flex items-center gap-1 rounded-xl border border-border px-2.5 py-1.5 text-xs text-foreground hover:border-accent cursor-pointer disabled:opacity-40"
+          >
+            <Plus size={12} /> Add
+          </button>
+        </form>
+      </section>
+
+      {/* Quick natural-language update */}
       <section className="space-y-2">
-        <p className="text-xs font-medium text-muted">Log a quick update for {activity.name}</p>
+        <p className="text-xs font-medium text-muted">Log a natural-language update for {activity.name}</p>
         <QuickCapture
           compact
           prefix={activity.name}
@@ -217,7 +342,7 @@ export default function ActivityDetailPage({
                   <span className="text-sm font-medium text-foreground truncate">{c.name}</span>
                   <span className="text-[10px] capitalize text-muted">{c.lifecycle}</span>
                 </div>
-                <p className="text-xs text-muted">{c.currentState || c.nature.replace(/_/g, " ")}</p>
+                <p className="text-xs text-muted line-clamp-2">{c.currentState || c.nature.replace(/_/g, " ")}</p>
               </Link>
             ))}
           </div>

@@ -52,6 +52,66 @@ export type ActivityLifecycle =
 
 export type ActivityLifecycleAction = "pause" | "resume" | "archive" | "conclude";
 
+export type UserRelation =
+  | "pursuing"
+  | "maintaining"
+  | "using_tool"
+  | "creating_artifact"
+  | "referencing"
+  | "exploring"
+  | "experiencing"
+  | "observing"
+  | "other_person";
+
+export type ActivityEligibilityTier =
+  | "pinned"
+  | "ongoing"
+  | "responsibility"
+  | "finite_task"
+  | "universe_only";
+
+export type ActivityEligibility = {
+  eligible: boolean;
+  tier: ActivityEligibilityTier;
+  reason: string;
+  overriddenByUser: boolean;
+};
+
+export type AttentionKind =
+  | "verification_pending"
+  | "unresolved_issue"
+  | "unanswered_question"
+  | "commitment_followup"
+  | "return_intention";
+
+export type AttentionStatus = "open" | "deferred" | "dismissed" | "resolved";
+
+export type AttentionItem = {
+  id: string;
+  activityId: string;
+  activityName: string;
+  kind: AttentionKind;
+  title: string;
+  summary: string;
+  why: string;
+  status: AttentionStatus;
+  deferredUntil: string | null;
+  at: string;
+  gapDays: number | null;
+  sources: ActivitySourceRef[];
+};
+
+export type PersonalDiscovery = {
+  id: string;
+  activityId: string;
+  title: string;
+  kind: "older_interest" | "evolution" | "forgotten_milestone" | "connection";
+  summary: string;
+  why: string;
+  at: string;
+  sources: ActivitySourceRef[];
+};
+
 export type ActivitySourceRef = {
   noteId: string;
   observationId: string;
@@ -114,12 +174,19 @@ export type ActivitySummary = {
   name: string;
   kind: string;
   nature: ActivityNature;
+  userRelation: UserRelation;
+  eligibility: ActivityEligibility;
   owner: string;
   paths: string[][];
   lifecycle: ActivityLifecycle;
   lifecycleSource: "user" | "inferred";
+  inactivityNote: string | null;
   pinned: boolean;
+  quickActions: string[];
+  suggestedQuickActions: string[];
   currentState: string;
+  readableSummary: string;
+  relevanceScore: number;
   firstMentionedAt: string;
   lastInvolvedAt: string;
   previousInvolvedAt: string | null;
@@ -129,6 +196,7 @@ export type ActivitySummary = {
   parentId: string | null;
   childIds: string[];
   relatedEntities: string[];
+  isLegacy?: boolean;
 };
 
 export type ActivityRecord = ActivitySummary & {
@@ -149,7 +217,10 @@ export type ResumeSnapshot = {
   activityId: string;
   name: string;
   nature: ActivityNature;
+  userRelation: UserRelation;
+  eligibility: ActivityEligibility;
   lifecycle: ActivityLifecycle;
+  inactivityNote: string | null;
   currentState: string;
   pinned: boolean;
   lastInvolvedAt: string;
@@ -158,6 +229,7 @@ export type ResumeSnapshot = {
   unresolvedIssueCount: number;
   hasExplicitNextStep: boolean;
   plannedNext: string | null;
+  quickActions: string[];
   sources: ActivitySourceRef[];
 };
 
@@ -207,11 +279,18 @@ export type ActivityDetailResponse = {
 export type LifeSnapshot = {
   generatedAt: string;
   activeActivities: ResumeSnapshot[];
+  pinnedActivities: ResumeSnapshot[];
+  ongoingActivities: ResumeSnapshot[];
+  responsibilities: ResumeSnapshot[];
+  finiteTasks: ResumeSnapshot[];
   exploring: ResumeSnapshot[];
+  attentionItems: AttentionItem[];
+  discoveries: PersonalDiscovery[];
   pausedCount: number;
   archivedCount: number;
   concludedCount: number;
   dormantCount: number;
+  universeEntityCount: number;
   pendingClarifications: number;
   recentAreas: Array<{ path: string[]; count: number; latestAt: string }>;
 };
@@ -350,6 +429,11 @@ export type UniverseAction =
   | "restore_suggestion"
   | "pin"
   | "unpin"
+  | "promote"
+  | "demote"
+  | "attention_state"
+  | "quick_actions"
+  | "reinterpret"
   | "undo"
   | "history"
   | "retry"

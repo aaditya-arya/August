@@ -5,6 +5,8 @@ import Link from "next/link";
 import {
   Activity,
   Archive,
+  ArrowDownCircle,
+  ArrowUpCircle,
   CheckCircle2,
   Loader2,
   Pause,
@@ -19,21 +21,27 @@ const LIFECYCLES = ["all", "active", "exploring", "paused", "dormant", "conclude
 
 export default function ActivitiesPage() {
   const [filter, setFilter] = useState<(typeof LIFECYCLES)[number]>("all");
+  const [scope, setScope] = useState<"eligible" | "universe">("eligible");
   const { activities, loading, error, refresh } = useActivities(filter === "archived" || filter === "all");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
   const visible = useMemo(() => {
     return activities
+      .filter((a) => (scope === "eligible" ? a.eligibility.eligible : true))
       .filter((a) => (filter === "all" ? a.lifecycle !== "archived" : a.lifecycle === filter))
       .sort(
         (a, b) =>
           Number(b.pinned) - Number(a.pinned) ||
+          b.relevanceScore - a.relevanceScore ||
           b.lastInvolvedAt.localeCompare(a.lastInvolvedAt),
       );
-  }, [activities, filter]);
+  }, [activities, filter, scope]);
 
-  async function act(action: "pin" | "unpin" | "pause" | "resume" | "archive" | "conclude", id: string) {
+  async function act(
+    action: "pin" | "unpin" | "pause" | "resume" | "archive" | "conclude" | "promote" | "demote",
+    id: string,
+  ) {
     setBusyId(id);
     try {
       await runUniverseAction(action, id, action);
@@ -49,7 +57,7 @@ export default function ActivitiesPage() {
         <div>
           <h1 className="text-3xl font-serif font-medium text-foreground">Activities</h1>
           <p className="text-sm text-muted mt-1">
-            Ongoing projects, interests, research, and responsibilities with persistent context.
+            Eligible ongoing activities separated cleanly from Universe entities, tools, and artifacts.
           </p>
         </div>
         <button
@@ -68,7 +76,7 @@ export default function ActivitiesPage() {
           </p>
           <QuickCapture
             compact
-            placeholder='e.g. "Started building a new photography portfolio site"'
+            placeholder='e.g. "Started developing a Python library I intend to publish"'
             onSaved={() => {
               setCreating(false);
               refresh();
@@ -77,23 +85,52 @@ export default function ActivitiesPage() {
         </div>
       )}
 
-      {/* Lifecycle filters */}
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter activities by lifecycle">
-        {LIFECYCLES.map((lc) => (
+      {/* Scope & lifecycle filters */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-1.5" role="group" aria-label="Activity scope">
           <button
-            key={lc}
             type="button"
-            aria-pressed={filter === lc}
-            onClick={() => setFilter(lc)}
-            className={`rounded-xl px-3 py-1.5 text-xs font-medium capitalize transition-colors cursor-pointer ${
-              filter === lc
+            aria-pressed={scope === "eligible"}
+            onClick={() => setScope("eligible")}
+            className={`rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
+              scope === "eligible"
                 ? "bg-accent text-white"
                 : "border border-border bg-surface text-muted hover:text-foreground"
             }`}
           >
-            {lc}
+            Ongoing Activities ({activities.filter((a) => a.eligibility.eligible).length})
           </button>
-        ))}
+          <button
+            type="button"
+            aria-pressed={scope === "universe"}
+            onClick={() => setScope("universe")}
+            className={`rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
+              scope === "universe"
+                ? "bg-accent text-white"
+                : "border border-border bg-surface text-muted hover:text-foreground"
+            }`}
+          >
+            All Universe Entities ({activities.length})
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter activities by lifecycle">
+          {LIFECYCLES.map((lc) => (
+            <button
+              key={lc}
+              type="button"
+              aria-pressed={filter === lc}
+              onClick={() => setFilter(lc)}
+              className={`rounded-xl px-2.5 py-1 text-xs font-medium capitalize transition-colors cursor-pointer ${
+                filter === lc
+                  ? "bg-accent/15 text-accent border border-accent/30"
+                  : "border border-border bg-surface text-muted hover:text-foreground"
+              }`}
+            >
+              {lc}
+            </button>
+          ))}
+        </div>
       </div>
 
       {error ? (
@@ -124,11 +161,13 @@ export default function ActivitiesPage() {
                 </span>
               </div>
 
+              <p className="text-xs text-muted line-clamp-2">{a.readableSummary}</p>
+
               <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
                 <span className="rounded-md bg-accent/10 px-1.5 py-0.5 text-accent">
                   {a.nature.replace(/_/g, " ")}
                 </span>
-                {a.currentState && <span>State: {a.currentState}</span>}
+                <span>{a.userRelation.replace(/_/g, " ")}</span>
                 <span>· {a.signals.attentionEvents} mentions</span>
                 {a.signals.progressEvents > 0 && <span>· {a.signals.progressEvents} progress</span>}
                 {a.signals.outcomeEvents > 0 && <span>· {a.signals.outcomeEvents} outcomes</span>}
@@ -142,6 +181,22 @@ export default function ActivitiesPage() {
                   className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground cursor-pointer"
                 >
                   <Pin size={11} /> {a.pinned ? "Unpin" : "Pin"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === a.id}
+                  onClick={() => act(a.eligibility.eligible ? "demote" : "promote", a.id)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground cursor-pointer"
+                >
+                  {a.eligibility.eligible ? (
+                    <>
+                      <ArrowDownCircle size={11} /> Universe only
+                    </>
+                  ) : (
+                    <>
+                      <ArrowUpCircle size={11} /> Show on Home
+                    </>
+                  )}
                 </button>
                 {a.lifecycle === "paused" || a.lifecycle === "archived" || a.lifecycle === "dormant" ? (
                   <button
@@ -189,7 +244,7 @@ export default function ActivitiesPage() {
       ) : (
         <div className="rounded-2xl border border-border bg-surface p-8 text-center text-sm text-muted flex flex-col items-center gap-2">
           <Activity size={20} />
-          <p>No activities in this view yet.</p>
+          <p>No activities match this filter. Switch to “All Universe Entities” to promote one.</p>
         </div>
       )}
     </div>

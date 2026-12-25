@@ -3,15 +3,21 @@ import {
   buildActivities,
   buildResumeContext,
   getActivityDetail,
+  getAttentionItems,
   getChangesSince,
   getCurrentLifeSnapshot,
   getEvolutionOverview,
   getForgottenIntentions,
+  getPersonalDiscoveries,
   getPersonalMilestones,
   getRecentDevelopments,
   getRelevantMemories,
   getResumeSnapshots,
 } from "@/lib/activity-memory";
+import {
+  planLegacyReinterpretation,
+  reinterpretLegacyNotes,
+} from "@/lib/memory-repair";
 import { after, NextResponse } from "next/server";
 import { withAccount } from "@/lib/auth-server";
 import { currentAccount } from "@/lib/account-context";
@@ -102,8 +108,10 @@ function respondForView(
     const nature = url.searchParams.get("nature");
     const lifecycle = url.searchParams.get("lifecycle");
     const includeArchived = url.searchParams.get("includeArchived") === "1";
+    const eligibleOnly = url.searchParams.get("eligibleOnly") === "1";
     const activities = buildActivities(world)
       .filter((a) => (includeArchived ? true : a.lifecycle !== "archived"))
+      .filter((a) => (eligibleOnly ? a.eligibility.eligible : true))
       .filter((a) => (!nature ? true : a.nature === nature))
       .filter((a) => (!lifecycle ? true : a.lifecycle === lifecycle))
       .map(
@@ -112,12 +120,19 @@ function respondForView(
           name,
           kind,
           nature: n,
+          userRelation,
+          eligibility,
           owner,
           paths,
           lifecycle: lc,
           lifecycleSource,
+          inactivityNote,
           pinned,
+          quickActions,
+          suggestedQuickActions,
           currentState,
+          readableSummary,
+          relevanceScore,
           firstMentionedAt,
           lastInvolvedAt,
           previousInvolvedAt,
@@ -127,17 +142,25 @@ function respondForView(
           parentId,
           childIds,
           relatedEntities,
+          isLegacy,
         }) => ({
           id,
           name,
           kind,
           nature: n,
+          userRelation,
+          eligibility,
           owner,
           paths,
           lifecycle: lc,
           lifecycleSource,
+          inactivityNote,
           pinned,
+          quickActions,
+          suggestedQuickActions,
           currentState,
+          readableSummary,
+          relevanceScore,
           firstMentionedAt,
           lastInvolvedAt,
           previousInvolvedAt,
@@ -147,6 +170,7 @@ function respondForView(
           parentId,
           childIds,
           relatedEntities,
+          isLegacy,
         }),
       );
     return json({ activities, ...sampleFlag });
@@ -219,6 +243,19 @@ function respondForView(
     return json({ query: q, matches: getRelevantMemories(world, q, { limit }), ...sampleFlag });
   }
 
+  if (view === "attention") {
+    const includeHidden = url.searchParams.get("includeHidden") === "1";
+    return json({ items: getAttentionItems(world, { includeHidden }), ...sampleFlag });
+  }
+
+  if (view === "discoveries") {
+    return json({ items: getPersonalDiscoveries(world), ...sampleFlag });
+  }
+
+  if (view === "reinterpret_preview") {
+    return json({ ...planLegacyReinterpretation(world), ...sampleFlag });
+  }
+
   if (view === "changes") {
     const since = url.searchParams.get("since") || "";
     if (!since || !Number.isFinite(Date.parse(since)))
@@ -246,13 +283,20 @@ async function handle(request: Request) {
     }
     if (request.method === "POST") {
       const { action, target = "", value = "" } = await request.json();
+      const maxLen = action === "quick_actions" ? 700 : 300;
       if (
         typeof value !== "string" ||
-        value.length > 300 ||
+        value.length > maxLen ||
         typeof target !== "string"
       )
         return invalid();
       const pending = world.pending.find((p) => p.id === target);
+      if (action === "reinterpret") {
+        const applyMatch = /^apply(?::(\d+))?$/.exec(value.trim());
+        const dryRun = !applyMatch;
+        const limit = applyMatch?.[1] ? Math.min(5, Math.max(1, Number(applyMatch[1]))) : 3;
+        return json(await reinterpretLegacyNotes(db, user, { dryRun, limit }));
+      }
       if (action === "research") {
         if (
           !world.lookup ||
@@ -301,6 +345,46 @@ async function handle(request: Request) {
           })
           .throwOnError();
       }
+      else if (action === "attention_state" && target.startsWith("attn:")) {
+        const v = value.trim();
+        const valid =
+          v === "open" ||
+          v === "dismissed" ||
+          v === "resolved" ||
+          (v.startsWith("deferred:") && Number.isFinite(Date.parse(v.slice("deferred:".length))));
+        if (!valid) return invalid();
+        await db
+          .from("universe_changes")
+          .insert({ target, value: v, action, note: null })
+          .throwOnError();
+      }
+      else if (action === "quick_actions") {
+        const item = world.items.find((i) => i.id === target);
+        if (!item) return invalid();
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(value);
+        } catch {
+          return invalid();
+        }
+        if (!Array.isArray(parsed) || parsed.length > 12) return invalid();
+        const clean = [
+          ...new Set(
+            parsed
+              .map((s) => (typeof s === "string" ? s.trim() : ""))
+              .filter((s) => s.length > 0 && s.length <= 48),
+          ),
+        ];
+        await db
+          .from("universe_changes")
+          .insert({
+            target,
+            value: JSON.stringify(clean),
+            action,
+            note: null,
+          })
+          .throwOnError();
+      }
       else {
         const group = world.groups.find((g) => g.id === target);
         const item = world.items.find((i) => i.id === target);
@@ -311,6 +395,8 @@ async function handle(request: Request) {
           "conclude",
           "pin",
           "unpin",
+          "promote",
+          "demote",
         ].includes(action);
         if (
           !isLifecycle &&
@@ -333,6 +419,8 @@ async function handle(request: Request) {
               "conclude",
               "pin",
               "unpin",
+              "promote",
+              "demote",
             ].includes(action)) ||
           (pending && action === "answer") ||
           (action === "lookup" && ["on", "off"].includes(value)) ||
