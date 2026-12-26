@@ -1,18 +1,29 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Award, CheckCircle2, Loader2, TrendingUp } from "lucide-react";
+import { Award, CheckCircle2, Clock, Loader2, TrendingUp } from "lucide-react";
 import type { PersonalMilestone } from "@august/shared";
 import HistoryPage from "@/app/history/page";
 import SundayReviewPage from "@/app/digest/page";
 import { useReopenOverview } from "@/lib/use-activity-hub";
 
 type JourneyTab = "timeline" | "progress" | "review";
+type JourneyRange = "today" | "week" | "month" | "year" | "all";
+
+const JOURNEY_RANGES: Array<{ key: JourneyRange; label: string; days: number }> = [
+  { key: "today", label: "Today", days: 1 },
+  { key: "week", label: "This week", days: 7 },
+  { key: "month", label: "This month", days: 30 },
+  { key: "year", label: "This year", days: 365 },
+  { key: "all", label: "All time", days: 3650 },
+];
 
 function ProgressMilestonesTab() {
-  const { data: overview, loading: loadingOverview } = useReopenOverview(30);
+  const [range, setRange] = useState<JourneyRange>("month");
+  const rangeDef = JOURNEY_RANGES.find((r) => r.key === range) || JOURNEY_RANGES[2];
+  const { data: overview, loading: loadingOverview } = useReopenOverview(rangeDef.days);
   const [milestones, setMilestones] = useState<PersonalMilestone[]>([]);
   const [loadingMilestones, setLoadingMilestones] = useState(true);
   const [openQuoteId, setOpenQuoteId] = useState<string | null>(null);
@@ -35,20 +46,57 @@ function ProgressMilestonesTab() {
     };
   }, []);
 
-  const comparisons = (overview?.snapshot?.progressHighlights || []).filter(
-    (h) => Boolean(h.comparison),
+  const [nowMs] = useState(() => Date.now());
+  const cutoffMs = useMemo(
+    () => (range === "all" ? 0 : nowMs - rangeDef.days * 86400000),
+    [nowMs, range, rangeDef.days],
   );
+
+  const filteredMilestones = useMemo(
+    () =>
+      milestones.filter((m) => {
+        if (range === "all") return true;
+        const ms = Date.parse(m.at);
+        return Number.isFinite(ms) ? ms >= cutoffMs : true;
+      }),
+    [milestones, range, cutoffMs],
+  );
+
+  const comparisons = (overview?.snapshot?.progressHighlights || []).filter((h) =>
+    Boolean(h.comparison),
+  );
+  const forgotten = (overview?.forgotten || []).slice(0, 4);
   const loading = loadingOverview && loadingMilestones;
 
   return (
     <div className="mx-auto w-full max-w-[1320px] px-6 py-7 md:px-10 md:py-9 space-y-8">
-      <header className="space-y-1">
-        <h1 className="text-3xl md:text-4xl font-serif font-medium text-foreground tracking-tight">
-          Progress &amp; Milestones
-        </h1>
-        <p className="text-sm text-muted">
-          Confirmed improvements, completed milestones, and real outcomes recorded in your history.
-        </p>
+      <header className="space-y-3">
+        <div className="space-y-1">
+          <h1 className="text-3xl md:text-4xl font-serif font-medium text-foreground tracking-tight">
+            Progress &amp; Milestones
+          </h1>
+          <p className="text-sm md:text-base text-muted">
+            Confirmed accomplishments, projects that moved forward, and intentions you may want to revisit.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Progress time range">
+          {JOURNEY_RANGES.map((r) => (
+            <button
+              key={r.key}
+              type="button"
+              aria-pressed={range === r.key}
+              onClick={() => setRange(r.key)}
+              className={`rounded-xl px-4 py-2 text-sm font-medium cursor-pointer transition-colors ${
+                range === r.key
+                  ? "bg-accent text-white dark:text-background"
+                  : "august-pill"
+              }`}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
       </header>
 
       {loading ? (
@@ -98,13 +146,13 @@ function ProgressMilestonesTab() {
             <h2 className="text-lg font-serif font-medium text-foreground flex items-center gap-2">
               <Award size={17} className="text-accent" /> Confirmed milestones &amp; outcomes
             </h2>
-            {milestones.length === 0 ? (
+            {filteredMilestones.length === 0 ? (
               <div className="august-card rounded-2xl p-6 text-sm text-muted">
-                No confirmed milestones or outcomes recorded yet. August only lists real breakthroughs and outcomes supported by your notes or one-tap logs.
+                No confirmed milestones or outcomes in this time range. August only lists real breakthroughs supported by your notes or one-tap logs.
               </div>
             ) : (
               <div className="august-card rounded-2xl divide-y divide-border/60">
-                {milestones.map((m) => (
+                {filteredMilestones.map((m) => (
                   <article key={m.id} className="p-5 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2">
@@ -160,6 +208,29 @@ function ProgressMilestonesTab() {
               </div>
             )}
           </section>
+
+          {forgotten.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-lg font-serif font-medium text-foreground flex items-center gap-2">
+                <Clock size={17} className="text-muted" /> Intentions without recorded follow-up
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {forgotten.map((f) => (
+                  <Link
+                    key={f.id}
+                    href={`/activities/${encodeURIComponent(f.activityId)}`}
+                    className="august-card august-card-interactive rounded-2xl p-5 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-foreground">{f.name}</span>
+                      <span className="text-xs text-muted">{f.gapDays}d ago</span>
+                    </div>
+                    <p className="text-sm text-muted line-clamp-2">{f.summary}</p>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
         </>
       )}
     </div>

@@ -1,7 +1,7 @@
 import { withAccount } from '@/lib/auth-server';
 import { supabase } from '@/lib/supabase';
 import { invalidateReviewData } from '@/lib/review-data';
-import { taskList, taskUpdate, toTask, TaskConflictError } from '@/lib/tasks';
+import { questionableStoredTasks, taskList, taskUpdate, toTask, TaskConflictError } from '@/lib/tasks';
 import { validTimezone } from '@/lib/time';
 import { errorMessage } from '@/lib/errors';
 import type { LedgerItem } from '@/lib/ledger';
@@ -26,7 +26,9 @@ export const POST = withAccount(async request => {
 
 export const GET = withAccount(async request => {
   try {
-    const timezone = validTimezone(new URL(request.url).searchParams.get('timezone')) || 'UTC';
+    const url = new URL(request.url);
+    const timezone = validTimezone(url.searchParams.get('timezone')) || 'UTC';
+    const includeCleanup = url.searchParams.get('cleanup') === 'preview';
     const entries: LedgerItem[] = [];
     for (let offset = 0; ; offset += 500) {
       const { data, error } = await supabase.from('extracted_items').select('id, category, content, tags, calendar_action, event_timestamp, created_at')
@@ -35,6 +37,12 @@ export const GET = withAccount(async request => {
       if (error) throw error;
       entries.push(...data as LedgerItem[]);
       if (data.length < 500) break;
+    }
+    if (includeCleanup) {
+      return Response.json({
+        tasks: taskList(entries, timezone),
+        questionable: questionableStoredTasks(entries, timezone),
+      });
     }
     return Response.json({ tasks: taskList(entries, timezone) });
   } catch (error) { return Response.json({ error: errorMessage(error) }, { status: 500 }); }

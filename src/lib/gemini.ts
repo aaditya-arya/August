@@ -410,7 +410,14 @@ export async function generateSundayReview(items: LedgerItem[], period: ReviewPe
   const completions = facts.filter((item) => item.in_period && (canonicalCategory(item.category) === "Milestone_HardWork" || item.plan?.status === "completed"));
   const experiences = facts.filter((item) => item.in_period && ["Media_Log", "Quiet_Moment"].includes(canonicalCategory(item.category) || ""));
   const reconsiderations = facts.filter(item => item.in_period && /\b(par nahi|lekin sh[ae]yad|shayad|shaayad|mere liye|I realized|I realised|on second thought|I was wrong|changed my mind)\b/i.test(item.text));
-  const prompt = `${period.days==='7'?'Include stories, one for each local day with in-period journal evidence. Choose one memorable detail, small win, change of mind, learning or surprise per day. Give its item id, an exact contiguous quote from its text, and three one-sentence retellings based ONLY on this quote: gentle, playful (warm, understated humour), factual. Mark sensitive=true and keep all versions gentle for illness, distress, grief, insecurity, loss, conflict, or any uncertainty about sensitivity. Never make fun of the writer. Do not invent gaps, jokes about pain, dialogue, feelings or outcomes.':''}
+  const distinctInPeriodDays = new Set(
+    selected.map((item) => new Date(item.event_timestamp || item.created_at).toISOString().slice(0, 10)),
+  ).size;
+  const singleDayNote =
+    distinctInPeriodDays <= 1 && period.days === "7"
+      ? "\nSINGLE-DAY HONESTY: Only ONE day of recorded history exists in this window. Keep the reflection scoped honestly to that single day — do NOT produce an exaggerated weekly narrative or pretend a full week of events occurred."
+      : "";
+  const prompt = `${period.days==='7'?'Include stories, one for each local day with in-period journal evidence. Choose one memorable detail, small win, change of mind, learning or surprise per day. Give its item id, an exact contiguous quote from its text, and three one-sentence retellings based ONLY on this quote: gentle, playful (warm, understated humour), factual. Mark sensitive=true and keep all versions gentle for illness, distress, grief, insecurity, loss, conflict, or any uncertainty about sensitivity. Never make fun of the writer. Do not invent gaps, jokes about pain, dialogue, feelings or outcomes.':''}${singleDayNote}
 You are helping someone make sense of their life on Sunday. This is a reflection with memory and follow-through, not an editorial, a category browser, or a repeated list of entries.
 TIME: ${period.end}; timezone: ${timezone}; review window: ${JSON.stringify(period)}.
 Tone: supportive but direct. Speak to the person as 'you' in familiar words. Avoid analyst language like 'your ledger reflects', 'technical execution', 'professional credentials', 'procurement' or 'financial friction'. No shame, invented motivation, literary headlines, soul/Spotify-Wrapped language, productivity scores or empty praise.

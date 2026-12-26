@@ -310,8 +310,28 @@ private val hubJson = Json { ignoreUnknownKeys = true; coerceInputValues = true 
     val outcome: Boolean = false,
     val source: SourceRefDto = SourceRefDto(),
 )
-@Serializable private data class DayHistDto(val day: String = "", val count: Int = 0, val entries: List<GlobalHistEntryDto> = emptyList())
-@Serializable private data class GlobalHistRespDto(val totalCount: Int = 0, val days: List<DayHistDto> = emptyList())
+@Serializable private data class BgNoteDto(
+    val noteId: String = "",
+    val day: String = "",
+    val occurredAt: String = "",
+    val subjectCount: Int = 0,
+    val subjectNames: List<String> = emptyList(),
+    val activityIds: List<String> = emptyList(),
+    val quote: String = "",
+)
+@Serializable private data class DayHistDto(
+    val day: String = "",
+    val count: Int = 0,
+    val eventCount: Int = 0,
+    val entries: List<GlobalHistEntryDto> = emptyList(),
+    val backgroundNotes: List<BgNoteDto> = emptyList(),
+)
+@Serializable private data class GlobalHistRespDto(
+    val totalCount: Int = 0,
+    val eventCount: Int = 0,
+    val backgroundNoteCount: Int = 0,
+    val days: List<DayHistDto> = emptyList(),
+)
 @Serializable private data class DiscoverRespDto(val items: List<DiscoveryDto> = emptyList())
 @Serializable private data class MemoryMatchDto(val activityId: String = "", val name: String = "", val nature: String = "", val lifecycle: String = "", val excerpt: String = "")
 @Serializable private data class MemoriesRespDto(val matches: List<MemoryMatchDto> = emptyList())
@@ -349,6 +369,7 @@ internal fun ActivityHubScreen(
     var searchQuery by remember { mutableStateOf("") }
     var searchMatches by remember { mutableStateOf<List<MemoryMatchDto>>(emptyList()) }
     var showAllEntities by remember { mutableStateOf(false) }
+    var historyRange by remember { mutableStateOf("week") }
 
     fun loadCurrent() {
         if (preview) return
@@ -362,7 +383,17 @@ internal fun ActivityHubScreen(
                 } else when (section) {
                     HubSection.Overview -> overview = hubJson.decodeFromString(fetchView("overview", mapOf("days" to "14")))
                     HubSection.Activities -> activities = hubJson.decodeFromString<ActivitiesRespDto>(fetchView("activities", mapOf("includeArchived" to "1"))).activities
-                    HubSection.History -> history = hubJson.decodeFromString(fetchView("activity_history", mapOf("limit" to "120")))
+                    HubSection.History -> {
+                        val params = mutableMapOf("limit" to "200")
+                        val now = Instant.now()
+                        when (historyRange) {
+                            "today" -> params["from"] = now.toString().take(10) + "T00:00:00Z"
+                            "week" -> params["from"] = now.minus(7, ChronoUnit.DAYS).toString()
+                            "month" -> params["from"] = now.minus(30, ChronoUnit.DAYS).toString()
+                            "year" -> params["from"] = now.minus(365, ChronoUnit.DAYS).toString()
+                        }
+                        history = hubJson.decodeFromString(fetchView("activity_history", params))
+                    }
                     HubSection.Discover -> discoveries = hubJson.decodeFromString<DiscoverRespDto>(fetchView("discoveries", emptyMap())).items
                     HubSection.Search -> if (searchQuery.isNotBlank()) {
                         searchMatches = hubJson.decodeFromString<MemoriesRespDto>(fetchView("memories", mapOf("q" to searchQuery.trim(), "limit" to "15"))).matches
@@ -378,7 +409,7 @@ internal fun ActivityHubScreen(
         }
     }
 
-    LaunchedEffect(section, selectedActivityId, preview) { loadCurrent() }
+    LaunchedEffect(section, selectedActivityId, preview, historyRange) { loadCurrent() }
     BackHandler(selectedActivityId != null) { selectedActivityId = null; detail = null }
 
     fun runAction(action: String, target: String, value: String, toast: String? = null) {
@@ -797,13 +828,62 @@ internal fun ActivityHubScreen(
             }
 
             HubSection.History -> {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(
+                            "today" to "Today",
+                            "week" to "This week",
+                            "month" to "This month",
+                            "year" to "This year",
+                            "all" to "All time",
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = historyRange == key,
+                                onClick = { historyRange = key },
+                                label = { Text(label, fontSize = 12.sp) },
+                                colors = GlassChipColors(),
+                                border = glassChipBorder(historyRange == key),
+                            )
+                        }
+                    }
+                }
                 val groups = history?.days.orEmpty()
                 if (groups.isEmpty()) {
-                    item { Text("No recorded activity history yet.", style = MaterialTheme.typography.bodyMedium, color = surfaceSecondaryInk()) }
+                    item { Text("No recorded activity history for this time range.", style = MaterialTheme.typography.bodyMedium, color = surfaceSecondaryInk()) }
                 } else {
                     groups.forEach { dayGroup ->
                         item(key = "hdr-${dayGroup.day}") {
-                            Text("${dayGroup.day} · ${dayGroup.count} entries", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
+                            val labelParts = buildList {
+                                add("${dayGroup.entries.size} ${if (dayGroup.entries.size == 1) "event" else "events"}")
+                                if (dayGroup.backgroundNotes.isNotEmpty()) {
+                                    add("${dayGroup.backgroundNotes.size} journal ${if (dayGroup.backgroundNotes.size == 1) "entry" else "entries"}")
+                                }
+                            }.joinToString(" · ")
+                            Text("${dayGroup.day} · $labelParts", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
+                        }
+                        items(dayGroup.backgroundNotes, key = { "bg-${it.noteId}" }) { bn ->
+                            var expanded by remember(bn.noteId) { mutableStateOf(false) }
+                            GlassCard(Modifier.fillMaxWidth(), onClick = { expanded = !expanded }) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(
+                                            "1 journal entry · ${bn.subjectCount} understood ${if (bn.subjectCount == 1) "subject" else "subjects"}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = surfacePrimaryInk(),
+                                        )
+                                        Text(if (expanded) "Hide" else "Show", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    if (expanded) {
+                                        Text(bn.subjectNames.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = surfaceSecondaryInk())
+                                        if (bn.quote.isNotBlank()) {
+                                            Text("“${bn.quote}”", style = MaterialTheme.typography.bodySmall, color = surfaceMutedInk())
+                                        }
+                                    }
+                                }
+                            }
                         }
                         items(dayGroup.entries, key = { it.id }) { e ->
                             var showSrc by remember(e.id) { mutableStateOf(false) }

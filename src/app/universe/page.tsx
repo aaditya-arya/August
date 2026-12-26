@@ -84,20 +84,38 @@ export default function Universe() {
   }
   const areas = [...new Set(world?.groups.map((g) => g.path[0]))];
   const byId = new Map(world?.items.map((i) => [i.id, i]));
-  function subject(i: Item, style: string) {
+  function subject(i: Item, style: string, sharedQuotes: Set<string>) {
     const last = i.history.at(-1)!;
+    const quoteKey = last.quote.trim().toLowerCase();
+    const isSharedSentence = sharedQuotes.has(quoteKey);
+    const subtitle = isSharedSentence
+      ? [
+          last.owner !== "self" ? last.owner : "",
+          i.history.length > 1 ? `${i.history.length} notes` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : [
+          last.owner !== "self" ? last.owner : "",
+          style === "timeline" ? date(last.at) : "",
+          style === "notes" || last.intent === i.status ? last.quote : last.intent,
+        ]
+          .filter(Boolean)
+          .join(" · ");
     return (
-      <details key={i.id} className="border-t border-border py-3.5">
-        <summary className="cursor-pointer">
-          <span className="text-base font-medium">{i.name}</span>{" "}
-          <span className="text-sm text-accent">{i.status || last.intent}</span>
-          <p className="ml-4 text-[15px] leading-relaxed text-muted mt-1">
-            {last.owner !== "self" ? last.owner + " · " : ""}
-            {style === "timeline" ? date(last.at) + " · " : ""}
-            {style === "notes" || last.intent === i.status
-              ? last.quote
-              : last.intent}
-          </p>
+      <details key={i.id} className="border-t border-border/70 py-3">
+        <summary className="cursor-pointer list-none">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-base font-medium text-foreground">{i.name}</span>
+            <span className="text-xs text-accent shrink-0">
+              {i.status || (last.intent && last.intent !== last.quote ? last.intent : "")}
+            </span>
+          </div>
+          {subtitle && (
+            <p className="text-sm leading-relaxed text-muted mt-1 line-clamp-2">
+              {subtitle}
+            </p>
+          )}
         </summary>
         <ol className="ml-4 mt-4 pl-4 border-l border-accent/40 space-y-4">
           {i.history.map((h) => (
@@ -319,31 +337,41 @@ export default function Universe() {
                   );
                 if (!list.length) return null;
                 const full = opened === g.id;
+                const quoteCounts = new Map<string, number>();
+                for (const item of list) {
+                  const q = (item.history.at(-1)?.quote || "").trim().toLowerCase();
+                  if (q) quoteCounts.set(q, (quoteCounts.get(q) || 0) + 1);
+                }
+                const sharedQuotes = new Set(
+                  [...quoteCounts.entries()].filter(([, n]) => n >= 2).map(([q]) => q),
+                );
                 return (
                   <section
                     key={g.id}
-                    className="bg-surface border border-border rounded-3xl p-6"
+                    className="august-card rounded-3xl p-6"
                   >
-                    <p className="text-sm text-muted">
-                      {g.path.slice(0, -1).join(" / ")} · {date(g.at)}
+                    <p className="text-xs uppercase tracking-wider text-muted">
+                      {g.path.slice(0, -1).join(" / ") || "Collection"} · {date(g.at)}
                     </p>
                     <button
                       aria-expanded={full}
-                      className="flex w-full items-center justify-between gap-2 mt-2 mb-4 text-left font-serif text-2xl"
+                      className="flex w-full items-center justify-between gap-2 mt-2 mb-4 text-left font-serif text-2xl cursor-pointer"
                       onClick={() => open(full ? "" : g.id)}
                     >
                       {g.path.at(-1)}
                       <ArrowUpRight size={20} />
                     </button>
                     {list
-                      .slice(0, full ? undefined : 3)
-                      .map((i) => subject(i, g.style))}
-                    <button
-                      className="mt-2 text-sm font-medium text-accent"
-                      onClick={() => open(full ? "" : g.id)}
-                    >
-                      {full ? "Show less" : "Open collection · " + list.length}
-                    </button>
+                      .slice(0, full ? undefined : 6)
+                      .map((i) => subject(i, g.style, sharedQuotes))}
+                    {list.length > 6 && (
+                      <button
+                        className="mt-2 text-sm font-medium text-accent cursor-pointer"
+                        onClick={() => open(full ? "" : g.id)}
+                      >
+                        {full ? "Show less" : "Show all · " + list.length}
+                      </button>
+                    )}
                     {full && !world.sample && (
                       <div className="flex gap-2 mt-4 flex-wrap">
                         <button

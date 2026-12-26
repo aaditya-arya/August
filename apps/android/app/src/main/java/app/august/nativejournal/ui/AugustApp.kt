@@ -285,7 +285,7 @@ fun AugustApp(model: JournalViewModel) {
                                                         }
                                                         Destination.Moments, Destination.Write -> Column(Modifier.fillMaxSize()) {
                                                             SegmentedSwitchRow(
-                                                                options = listOf("Journal", "Discover"),
+                                                                options = listOf("Journal", "Collections", "Discover"),
                                                                 selected = memoriesTab,
                                                                 onSelect = { memoriesTab = it },
                                                             )
@@ -302,6 +302,8 @@ fun AugustApp(model: JournalViewModel) {
                                                                         retryWriting = model::retryWritingSync,
                                                                         active = pageActive,
                                                                     )
+                                                                } else if (memoriesTab == 1 && pageActive) key(state.device) {
+                                                                    UniverseScreen(state.preview, model::universe)
                                                                 } else if (pageActive) key(state.device) {
                                                                     ActivityHubScreen(
                                                                         preview = state.preview,

@@ -2184,13 +2184,99 @@ export function getPersonalDiscoveries(
     discoveries.push(d);
   };
 
+  const isToolOrArtifact = (record: ActivityRecord | undefined, kindHint = "") => {
+    const k = (record?.kind || kindHint).toLowerCase();
+    if (record && ["using_tool", "creating_artifact", "referencing"].includes(record.userRelation)) {
+      return true;
+    }
+    return /^(tool|software|app|application|library|framework|language|platform|website|ide|agent|editor|file|script)$/.test(
+      k,
+    );
+  };
+
   for (const a of activities) {
     if (normalizeNameToken(a.owner) !== "self") continue;
     if (!options.includeHidden && (a.excludedFromDiscovery || excludedDiscoverySet.has(a.id))) continue;
     const gap = a.gapDays ?? 0;
-
-    // 1. Real evolution across at least 2 distinct days/notes with a genuine state shift
     const distinctDays = new Set(a.history.map((h) => h.day));
+
+    // 1. Struggle / hurdle overcome across time (e.g. struggled with SSH 3 months ago -> deploying now)
+    const earlierIssue = a.history.find(
+      (h) =>
+        (h.role === "issue" || h.eventCategory === "effort") &&
+        !isCasualComplaintOrFragment(h.source.quote),
+    );
+    if (earlierIssue) {
+      const laterBreakthrough = [...a.history]
+        .reverse()
+        .find(
+          (h) =>
+            h.observationId !== earlierIssue.observationId &&
+            h.occurredAt > earlierIssue.occurredAt &&
+            (diffDays(earlierIssue.occurredAt, new Date(h.occurredAt)) ?? 0) >= 2 &&
+            (h.role === "resolution" || h.role === "milestone" || h.progress || h.outcome),
+        );
+      if (laterBreakthrough) {
+        const spanDays = diffDays(earlierIssue.occurredAt, new Date(laterBreakthrough.occurredAt)) ?? 0;
+        push({
+          id: `disc:overcome:${a.id}:${laterBreakthrough.observationId}`,
+          activityId: a.id,
+          title: `Overcame an earlier hurdle in ${a.name}`,
+          kind: "evolution",
+          summary: `Earlier: ${truncateClean(humanizeSummary(earlierIssue.summary), 90)} → Later: ${truncateClean(humanizeSummary(laterBreakthrough.outcomeSummary || laterBreakthrough.progressSummary || laterBreakthrough.summary), 90)}.`,
+          why: `Progress across ${spanDays} days of your recorded notes.`,
+          at: laterBreakthrough.occurredAt,
+          sources: [earlierIssue.source, laterBreakthrough.source],
+        });
+      }
+    }
+
+    // 2. Previously unresolved question that later became clear
+    const earlierQuestion = a.openQuestions[0];
+    if (earlierQuestion) {
+      const laterClarity = [...a.history]
+        .reverse()
+        .find(
+          (h) =>
+            h.observationId !== earlierQuestion.observationId &&
+            h.occurredAt > earlierQuestion.occurredAt &&
+            (h.role === "decision" || h.role === "resolution" || h.progress || h.outcome),
+        );
+      if (laterClarity) {
+        push({
+          id: `disc:clarity:${a.id}:${earlierQuestion.observationId}`,
+          activityId: a.id,
+          title: `Clarity gained on ${a.name}`,
+          kind: "evolution",
+          summary: `You once wondered “${truncateClean(earlierQuestion.openQuestion, 85)}” — later noted: ${truncateClean(humanizeSummary(laterClarity.summary), 95)}.`,
+          why: "An earlier open question connected to a later development.",
+          at: laterClarity.occurredAt,
+          sources: [earlierQuestion.source, laterClarity.source],
+        });
+      }
+    }
+
+    // 3. Past decision connected to a later outcome
+    const earlierDecision = a.decisions[0];
+    if (earlierDecision) {
+      const laterOutcome = [...a.outcomes]
+        .reverse()
+        .find((o) => o.occurredAt > earlierDecision.at);
+      if (laterOutcome) {
+        push({
+          id: `disc:dec-out:${a.id}:${laterOutcome.observationId}`,
+          activityId: a.id,
+          title: `Decision and outcome in ${a.name}`,
+          kind: "evolution",
+          summary: `Decided: ${truncateClean(humanizeSummary(earlierDecision.summary), 85)} → Outcome: ${truncateClean(humanizeSummary(laterOutcome.outcomeSummary || laterOutcome.summary), 85)}.`,
+          why: "Connects your recorded decision to what happened afterward.",
+          at: laterOutcome.occurredAt,
+          sources: [earlierDecision.source, laterOutcome.source],
+        });
+      }
+    }
+
+    // 4. Real evolution / preference shift across at least 2 distinct days with a genuine state change
     if (a.stateChanges.length >= 1 && a.history.length >= 2 && distinctDays.size >= 2) {
       const first = a.history[0];
       const latest = a.history.at(-1)!;
@@ -2210,7 +2296,7 @@ export function getPersonalDiscoveries(
       }
     }
 
-    // 2. Older interest / curiosity worth revisiting
+    // 5. Older interest / curiosity worth revisiting
     if (
       (a.nature === "interest" || a.nature === "research") &&
       a.lifecycle !== "archived" &&
@@ -2222,14 +2308,14 @@ export function getPersonalDiscoveries(
         activityId: a.id,
         title: a.name,
         kind: "older_interest",
-        summary: latest.summary,
+        summary: humanizeSummary(latest.summary),
         why: `You explored this ${gap} days ago.`,
         at: latest.occurredAt,
         sources: [latest.source],
       });
     }
 
-    // 3. Genuine forgotten milestone or outcome (never a background project intro)
+    // 6. Genuine forgotten milestone or outcome (never a background project intro)
     const genuineAchievements = [...a.outcomes, ...a.milestones].filter(
       (m) => !isBackgroundIntroduction({ quote: m.source.quote, summary: m.summary, intent: m.intent }),
     );
@@ -2242,7 +2328,7 @@ export function getPersonalDiscoveries(
           activityId: a.id,
           title: `Milestone in ${a.name}`,
           kind: "forgotten_milestone",
-          summary: m.summary,
+          summary: humanizeSummary(m.outcomeSummary || m.progressSummary || m.summary),
           why: `Achieved ${mGap} days ago.`,
           at: m.occurredAt,
           sources: [m.source],
@@ -2250,20 +2336,17 @@ export function getPersonalDiscoveries(
       }
     }
 
-    // 4. Meaningful non-redundant connection (never triangle permutations from one sentence!)
-    //    - Skip tools/artifacts/references as headline subjects
-    //    - Canonicalize the entire connected set so {A, B, C} produces at most ONE card
-    //    - Require either cross-day/multi-note depth OR bridging two distinct life areas
-    if (
-      a.relatedEntities.length >= 1 &&
-      !["using_tool", "referencing", "creating_artifact"].includes(a.userRelation)
-    ) {
+    // 7. Meaningful non-redundant cross-experience connection
+    //    - Never surface tool-project pairs (e.g., GestureOS × Codex × Antigravity)
+    //    - Deduplicate equivalent entity clusters so {A, B, C} produces at most ONE card
+    //    - Require bridging genuinely different life areas across distinct notes
+    if (a.relatedEntities.length >= 1 && !isToolOrArtifact(a)) {
       const resolvedPeers = a.relatedEntities
         .map((name) => ({ name, record: byToken.get(normalizeNameToken(name)) }))
         .filter((p) => normalizeNameToken(p.name) !== normalizeNameToken(a.name));
 
       const meaningfulPeers = resolvedPeers.filter(
-        (p) => !p.record || !["using_tool", "creating_artifact"].includes(p.record.userRelation),
+        (p) => p.record && !isToolOrArtifact(p.record),
       );
 
       if (meaningfulPeers.length >= 1) {
@@ -2287,26 +2370,83 @@ export function getPersonalDiscoveries(
             }
           }
 
-          // Only surface if the connection bridges multiple notes/days OR distinct life areas
+          // Require genuinely different life areas AND multiple notes to avoid trivial co-mentions
           const spansMultipleNotes = allNotes.size >= 2;
           const spansMultipleAreas = allAreas.size >= 2;
-          if (spansMultipleNotes || spansMultipleAreas) {
+          if (spansMultipleNotes && spansMultipleAreas) {
             seenConnectionClusters.add(clusterKey);
             const latest = a.history.at(-1)!;
             push({
-              id: `disc:conn:${a.id}`,
+              id: `disc:conn:${clusterKey}`,
               activityId: a.id,
               title: `${a.name} × ${peerNames.join(" & ")}`,
               kind: "connection",
-              summary: latest.summary,
-              why: spansMultipleAreas
-                ? "Bridges different parts of your life across your notes."
-                : `Connected across ${allNotes.size} separate notes.`,
+              summary: humanizeSummary(latest.summary),
+              why: `Connects genuinely different parts of your life across ${allNotes.size} notes.`,
               at: latest.occurredAt,
               sources: [latest.source],
             });
           }
         }
+      }
+    }
+  }
+
+  // Cross-activity skill/hurdle progression (Part 15 example: struggled with SSH earlier -> deploying on cloud servers now)
+  const struggleEntries: Array<{ activity: ActivityRecord; entry: ActivityHistoryEntry; tokens: Set<string> }> = [];
+  const capabilityEntries: Array<{ activity: ActivityRecord; entry: ActivityHistoryEntry; tokens: Set<string> }> = [];
+  const techToken = (text: string) =>
+    new Set(
+      (text.toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(
+        (t) =>
+          ![
+            "the", "and", "with", "that", "this", "for", "was", "have", "from", "about", "today",
+            "into", "been", "were", "still", "some", "more", "very", "just", "now", "but", "not",
+          ].includes(t),
+      ),
+    );
+  for (const a of activities) {
+    if (normalizeNameToken(a.owner) !== "self") continue;
+    if (!options.includeHidden && (a.excludedFromDiscovery || excludedDiscoverySet.has(a.id))) continue;
+    for (const h of a.history) {
+      const txt = `${a.name} ${h.summary} ${h.progressSummary} ${h.source.quote}`;
+      if (h.role === "issue" || h.eventCategory === "effort" || /\b(struggl|stuck|failed|couldn'?t|error)\b/i.test(txt)) {
+        struggleEntries.push({ activity: a, entry: h, tokens: techToken(txt) });
+      }
+      if (h.role === "milestone" || h.role === "resolution" || h.progress || /\b(deploy|shipped|working|installed|configured|server|cloud)\b/i.test(txt)) {
+        capabilityEntries.push({ activity: a, entry: h, tokens: techToken(txt) });
+      }
+    }
+  }
+  const DOMAIN_BRIDGES: Array<[RegExp, RegExp]> = [
+    [/\b(ssh|linux|debian|ubuntu|terminal|bash|docker|nginx|dns)\b/i, /\b(cloud|server|deploy|vps|production|hosting)\b/i],
+    [/\b(voice|speech|whisper|audio|mic)\b/i, /\b(command|offline|control|prototype|assistant)\b/i],
+  ];
+  const seenCrossGrowth = new Set<string>();
+  for (const s of struggleEntries) {
+    for (const c of capabilityEntries) {
+      if (s.activity.id === c.activity.id) continue;
+      if (c.entry.occurredAt <= s.entry.occurredAt) continue;
+      const spanDays = diffDays(s.entry.occurredAt, new Date(c.entry.occurredAt)) ?? 0;
+      if (spanDays < 14) continue;
+      const sText = `${s.activity.name} ${s.entry.summary} ${s.entry.source.quote}`;
+      const cText = `${c.activity.name} ${c.entry.summary} ${c.entry.progressSummary} ${c.entry.source.quote}`;
+      const sharedTokens = [...s.tokens].filter((t) => c.tokens.has(t));
+      const bridgeMatch = DOMAIN_BRIDGES.some(([aRe, bRe]) => aRe.test(sText) && bRe.test(cText));
+      if (sharedTokens.length >= 2 || bridgeMatch) {
+        const pairKey = [s.activity.id, c.activity.id].sort().join("|");
+        if (seenCrossGrowth.has(pairKey)) continue;
+        seenCrossGrowth.add(pairKey);
+        push({
+          id: `disc:growth:${pairKey}`,
+          activityId: c.activity.id,
+          title: `Look how far you've come: ${s.activity.name} → ${c.activity.name}`,
+          kind: "evolution",
+          summary: `${spanDays} days ago: ${truncateClean(humanizeSummary(s.entry.summary), 85)}. Recently: ${truncateClean(humanizeSummary(c.entry.progressSummary || c.entry.summary), 85)}.`,
+          why: `Connects an earlier difficulty to a capability you achieved ${spanDays} days later.`,
+          at: c.entry.occurredAt,
+          sources: [s.entry.source, c.entry.source],
+        });
       }
     }
   }
@@ -2327,6 +2467,8 @@ export type GlobalHistoryEntry = {
   activityName: string;
   nature: ActivityNature;
   role: ActivityEventRole;
+  eventCategory: ProgressEventCategory;
+  isBackgroundFact: boolean;
   day: string;
   occurredAt: string;
   writtenAt: string;
@@ -2339,10 +2481,21 @@ export type GlobalHistoryEntry = {
   source: SourceRef;
 };
 
+export type JournalNoteSummary = {
+  noteId: string;
+  day: string;
+  occurredAt: string;
+  subjectCount: number;
+  subjectNames: string[];
+  activityIds: string[];
+  quote: string;
+};
+
 /**
- * Global Activity History — answers "What did I actually do today?"
- * Supports date range, activity, role/event-type, and text filters.
- * Never fabricates timestamps for single entries reporting multiple counts.
+ * Global Activity History — answers "What did I actually do today?" (Part 16)
+ * Clearly distinguishes real recorded activity events from AI-extracted background facts:
+ * if 1 introductory journal entry produces 17 extracted subjects, groups them as
+ * "1 journal entry with 17 understood subjects" instead of claiming 17 activities today.
  */
 export function getGlobalActivityHistory(
   world: ProjectedWorld,
@@ -2354,7 +2507,19 @@ export function getGlobalActivityHistory(
     q?: string;
     limit?: number;
   } = {},
-): { entries: GlobalHistoryEntry[]; totalCount: number; days: Array<{ day: string; count: number; entries: GlobalHistoryEntry[] }> } {
+): {
+  entries: GlobalHistoryEntry[];
+  totalCount: number;
+  eventCount: number;
+  backgroundNoteCount: number;
+  days: Array<{
+    day: string;
+    count: number;
+    eventCount: number;
+    entries: GlobalHistoryEntry[];
+    backgroundNotes: JournalNoteSummary[];
+  }>;
+} {
   const activities = buildActivities(world, options);
   const fromMs = options.from && Number.isFinite(Date.parse(options.from)) ? Date.parse(options.from) : null;
   const toMs = options.to && Number.isFinite(Date.parse(options.to)) ? Date.parse(options.to) : null;
@@ -2376,12 +2541,21 @@ export function getGlobalActivityHistory(
       ) {
         continue;
       }
+      const isBg =
+        h.eventCategory === "background_info" ||
+        h.eventCategory === "existing_activity" ||
+        (h.role === "mention" &&
+          !h.progress &&
+          !h.outcome &&
+          isBackgroundIntroduction({ quote: h.source.quote, summary: h.summary, intent: h.intent }));
       entries.push({
         id: h.observationId,
         activityId: a.id,
         activityName: a.name,
         nature: a.nature,
         role: h.role,
+        eventCategory: h.eventCategory,
+        isBackgroundFact: isBg,
         day: h.day,
         occurredAt: h.occurredAt,
         writtenAt: h.writtenAt,
@@ -2397,18 +2571,90 @@ export function getGlobalActivityHistory(
   }
 
   entries.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
-  const sliced = entries.slice(0, options.limit ?? 150);
+  const sliced = entries.slice(0, options.limit ?? 200);
 
-  const byDay = new Map<string, GlobalHistoryEntry[]>();
+  // Detect single notes that extracted 3+ mention/background subjects (e.g. introductory life-dump note)
+  const noteSubjects = new Map<string, GlobalHistoryEntry[]>();
   for (const e of sliced) {
-    if (!byDay.has(e.day)) byDay.set(e.day, []);
-    byDay.get(e.day)!.push(e);
+    const nid = e.source.noteId;
+    if (!nid) continue;
+    if (!noteSubjects.has(nid)) noteSubjects.set(nid, []);
+    noteSubjects.get(nid)!.push(e);
   }
+  const bulkIntroNotes = new Set<string>();
+  for (const [nid, list] of noteSubjects) {
+    const nonActionCount = list.filter(
+      (e) => e.isBackgroundFact || (e.role === "mention" && !e.progress && !e.outcome),
+    ).length;
+    if (list.length >= 3 && nonActionCount >= Math.ceil(list.length * 0.7)) {
+      bulkIntroNotes.add(nid);
+    }
+  }
+
+  const byDay = new Map<
+    string,
+    { events: GlobalHistoryEntry[]; bgByNote: Map<string, JournalNoteSummary> }
+  >();
+  for (const e of sliced) {
+    if (!byDay.has(e.day)) {
+      byDay.set(e.day, { events: [], bgByNote: new Map() });
+    }
+    const bucket = byDay.get(e.day)!;
+    const collapseIntoJournalNote =
+      !options.activityId &&
+      !options.role &&
+      (e.isBackgroundFact || (bulkIntroNotes.has(e.source.noteId) && !e.progress && !e.outcome && e.role === "mention"));
+
+    if (collapseIntoJournalNote && e.source.noteId) {
+      const existing = bucket.bgByNote.get(e.source.noteId);
+      if (existing) {
+        if (!existing.subjectNames.includes(e.activityName)) {
+          existing.subjectNames.push(e.activityName);
+          existing.activityIds.push(e.activityId);
+          existing.subjectCount = existing.subjectNames.length;
+        }
+      } else {
+        bucket.bgByNote.set(e.source.noteId, {
+          noteId: e.source.noteId,
+          day: e.day,
+          occurredAt: e.occurredAt,
+          subjectCount: 1,
+          subjectNames: [e.activityName],
+          activityIds: [e.activityId],
+          quote: e.source.quote,
+        });
+      }
+    } else {
+      bucket.events.push(e);
+    }
+  }
+
+  let totalEvents = 0;
+  let totalBgNotes = 0;
   const days = [...byDay.entries()]
     .sort(([a], [b]) => b.localeCompare(a))
-    .map(([day, list]) => ({ day, count: list.length, entries: list }));
+    .map(([day, data]) => {
+      const backgroundNotes = [...data.bgByNote.values()].sort((a, b) =>
+        b.occurredAt.localeCompare(a.occurredAt),
+      );
+      totalEvents += data.events.length;
+      totalBgNotes += backgroundNotes.length;
+      return {
+        day,
+        count: data.events.length + backgroundNotes.length,
+        eventCount: data.events.length,
+        entries: data.events,
+        backgroundNotes,
+      };
+    });
 
-  return { entries: sliced, totalCount: entries.length, days };
+  return {
+    entries: sliced,
+    totalCount: totalEvents + totalBgNotes,
+    eventCount: totalEvents,
+    backgroundNoteCount: totalBgNotes,
+    days,
+  };
 }
 
 function relativePeriodLabel(daysAgo: number | null): string {

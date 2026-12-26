@@ -11,19 +11,82 @@ export type JournalTask = {
 };
 export class TaskConflictError extends Error {}
 
+export type QuestionableTaskCandidate = {
+  id: string;
+  title: string;
+  reason: string;
+  created_at: string;
+};
+
 /**
- * Prevents open-ended ongoing activities, job roles, background bios, and broad ambitions
- * without a deadline or finite action verb from masquerading as finite task checkboxes.
+ * Evaluates whether an auto-extracted item is actually an ongoing activity,
+ * continuous interest, wish, or background bio rather than a finite task (Part 17).
+ * Preserves explicit finite responsibilities, deadlines, reminders, and user-edited tasks.
  */
-function isOngoingAmbitionOrBio(item: LedgerItem, due: string | null): boolean {
-  if (due) return false;
+export function assessQuestionableTask(
+  item: LedgerItem,
+  due: string | null,
+): { questionable: boolean; reason: string } {
+  if (due) return { questionable: false, reason: '' };
   const text = (item.content || '').trim();
-  if (!text) return false;
-  // Never filter out explicit finite actions, deliverables, or reminders
-  if (/\b(submit|finish|complete|fix|send|call|email|pay|buy|book|apply to \d|build a |create a |make a |write a |deploy|ship|test|verify|ask|search for|remind me|prepare|update)\b/i.test(text)) {
-    return false;
+  if (!text) return { questionable: false, reason: '' };
+  // Never flag explicit finite actions, deliverables, deadlines, or reminders
+  if (
+    /\b(submit|finish|complete|fix|send|call|email|pay|buy|book|apply to|build a |create a |make a |write a |deploy|ship|test|verify|ask|search for|remind me|prepare|update|before friday|before monday|tomorrow|by tonight)\b/i.test(
+      text,
+    )
+  ) {
+    return { questionable: false, reason: '' };
   }
-  return /\b((i am |i'm )?(currently )?(developing|building|working as|participating in|searching for|in my final year|studying|a developer|an intern)|i do swing trading|ongoing project|want to learn|interested in learning)\b/i.test(text);
+  if (/\b((i )?(monitor|track|watch|follow|check)\s+(my\s+)?(portfolio|markets?|stocks?|investments?)\s*(regularly|daily|often)?|i do swing trading)\b/i.test(text)) {
+    return { questionable: true, reason: 'Continuous interest or habit, not a finite one-off task.' };
+  }
+  if (/\b(i (enjoy|love|like) (researching|exploring|reading|watching|learning)|interested in (learning|researching|exploring))\b/i.test(text)) {
+    return { questionable: true, reason: 'Personal interest rather than a finite commitment.' };
+  }
+  if (/\b((i )?(might|maybe|someday|one day|want to|would like to)\s+(learn|try|explore|read|visit|check out))\b/i.test(text)) {
+    return { questionable: true, reason: 'Exploratory wish rather than a scheduled commitment.' };
+  }
+  if (
+    /\b((i am |i'm )?(currently )?(developing|building|working as|participating in|searching for|in my final year|studying|a developer|an intern)|ongoing project)\b/i.test(
+      text,
+    )
+  ) {
+    return { questionable: true, reason: 'Ongoing activity or background context, not a finite task.' };
+  }
+  return { questionable: false, reason: '' };
+}
+
+function isOngoingAmbitionOrBio(item: LedgerItem, due: string | null): boolean {
+  return assessQuestionableTask(item, due).questionable;
+}
+
+/**
+ * Produces a reversible cleanup preview for previously stored questionable auto-tasks (Part 17).
+ * Never silently deletes anything.
+ */
+export function questionableStoredTasks(items: LedgerItem[], timezone = 'UTC'): QuestionableTaskCandidate[] {
+  const results: QuestionableTaskCandidate[] = [];
+  for (const item of items) {
+    const plan = intentionState(item);
+    if (plan?.status === 'completed' || plan?.status === 'released' || plan?.status === 'paused') continue;
+    const metadata = taskMetadata(item.calendar_action?.task);
+    const category = canonicalCategory(item.category);
+    const scheduledWork = isObligation(item.category, item.calendar_action) && ['task', 'reminder'].includes(item.calendar_action?.kind || '');
+    if (!metadata && category !== 'Task' && category !== 'Reminder' && !scheduledWork) continue;
+    if (category === 'Reminder' || item.calendar_action?.kind === 'reminder') continue;
+    const due = metadata ? metadata.due_at : plan?.target_date
+      ? zonedDateTimeToUtc(`${plan.target_date}T09:00`, timezone)
+      : item.calendar_action?.is_actionable ? item.calendar_action.start_time || null : null;
+    const title = plan?.title || metadata?.title || item.memory?.title || memorySource(item.calendar_action?.memory)?.title || item.content.slice(0, 140);
+    const checkContent = assessQuestionableTask(item, due);
+    const checkTitle = assessQuestionableTask({ ...item, content: title }, due);
+    const hit = checkContent.questionable ? checkContent : checkTitle.questionable ? checkTitle : null;
+    if (hit) {
+      results.push({ id: item.id, title, reason: hit.reason, created_at: item.created_at });
+    }
+  }
+  return results;
 }
 
 export function toTask(item: LedgerItem, timezone = 'UTC'): JournalTask | null {
@@ -54,6 +117,25 @@ export function taskList(items: LedgerItem[], timezone = 'UTC'): JournalTask[] {
 }
 
 export function taskUpdate(item: LedgerItem, patch: Record<string, unknown>, timezone: string, now = new Date()) {
+  const prior = intentionState(item);
+  // Reversible release / restore for questionable task cleanup (Part 17)
+  if (patch.status === 'released' || patch.status === 'active') {
+    const metadata = taskMetadata(item.calendar_action?.task);
+    const title = prior?.title || metadata?.title || item.memory?.title || item.content.slice(0, 140);
+    const state: IntentionState = {
+      version: 1,
+      status: patch.status,
+      title,
+      next_step: prior?.next_step || '',
+      target_date: prior?.target_date ?? null,
+      target_amount: prior?.target_amount ?? null,
+      saved_amount: prior?.saved_amount ?? null,
+      currency: prior?.currency || (/Kolkata|Calcutta/.test(timezone) ? 'INR' : 'USD'),
+      updated_at: now.toISOString(),
+    };
+    const calendar = item.calendar_action || { is_actionable: false };
+    return { ...calendar, review_state: state };
+  }
   const current = toTask(item, timezone);
   if (!current) throw new Error('This entry is not an active task.');
   if (patch.expected_updated_at !== undefined && patch.expected_updated_at !== current.updated_at) throw new TaskConflictError('This task changed elsewhere. Refresh before saving your edits.');
@@ -63,7 +145,6 @@ export function taskUpdate(item: LedgerItem, patch: Record<string, unknown>, tim
     due_at: patch.due_at === undefined ? current.due_at : patch.due_at, subtasks: subtasksInput });
   if (!metadata) throw new Error('Use a title of up to 140 characters, valid subtasks, and a valid deadline (or leave the deadline empty).');
   const completed = patch.completed === undefined ? current.completed : patch.completed as boolean;
-  const prior = intentionState(item);
   const subtasksChanged = JSON.stringify(current.subtasks) !== JSON.stringify(metadata.subtasks ?? []);
   const state: IntentionState = { version: 1, status: completed ? 'completed' : 'active', title: metadata.title,
     next_step: prior?.next_step || '', target_date: metadata.due_at ? localDay(new Date(metadata.due_at), timezone) : null,
