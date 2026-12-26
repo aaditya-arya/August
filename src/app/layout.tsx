@@ -6,6 +6,7 @@ import { themeInitScript } from "@/lib/theme";
 import { AuthBoundary } from '@/components/AuthBoundary';
 import { CalendarNotice, CalendarProvider } from "@/components/CalendarConnection";
 import { CloudDraftProvider } from "@/components/CloudDraftProvider";
+import { FloatingCapture } from "@/components/FloatingCapture";
 
 const dmSans = localFont({
   src: "./fonts/dm-sans-latin-variable.woff2",
@@ -60,10 +61,11 @@ export default function RootLayout({
             <CloudDraftProvider>
               <a href="#journal-content" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-surface focus:px-4 focus:py-3 focus:text-foreground">Skip to content</a>
               <Sidebar />
-              <main id="journal-content" tabIndex={-1} className="flex-1 min-w-0 relative min-h-screen bg-background md:h-dvh md:min-h-0 md:overflow-y-auto">
+              <main id="journal-content" tabIndex={-1} className="flex-1 min-w-0 relative min-h-screen bg-background pb-20 md:pb-0 md:h-dvh md:min-h-0 md:overflow-y-auto">
                 <CalendarNotice />
                 {children}
               </main>
+              <FloatingCapture />
             </CloudDraftProvider>
           </CalendarProvider>
         </AuthBoundary>

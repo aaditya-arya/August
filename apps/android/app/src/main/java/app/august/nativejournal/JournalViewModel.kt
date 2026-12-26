@@ -19,7 +19,7 @@ enum class Destination { Moments, Write, Tasks, Review, Hub, Universe, Graph, Se
 data class JournalUiState(
     val booting: Boolean = true,
     val device: DeviceState = DeviceState(),
-    val destination: Destination = Destination.Moments,
+    val destination: Destination = Destination.Hub,
     val draft: String = "",
     val draftRevision: Long = 0,
     val draftStored: Boolean = true,

@@ -4,72 +4,117 @@ import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from "
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Activity,
-  Home,
-  Network,
-  CalendarDays,
-  CheckCircle2,
   BookOpen,
-  Sparkles,
-  Clock,
+  CheckCircle2,
+  Compass,
+  Globe2,
+  Home,
+  Plus,
   Search,
   Settings,
+  Sparkles,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { AndroidDownload } from "@/components/AndroidDownload";
 import { CalendarControl } from "@/components/CalendarConnection";
+import { openGlobalCapture } from "@/components/FloatingCapture";
 
 function cn(...inputs: (string | undefined | null | false)[]) {
   return twMerge(clsx(inputs));
 }
 
 const primaryNavItems = [
-  { name: "Home", href: "/", icon: Home },
-  { name: "Activities", href: "/activities", icon: Activity },
-  { name: "Tasks", href: "/tasks", icon: CheckCircle2 },
-  { name: "Journal", href: "/journal", icon: CalendarDays },
-  { name: "Sunday Review", href: "/digest", icon: BookOpen },
+  {
+    name: "Home",
+    href: "/",
+    icon: Home,
+    matches: (p: string) => p === "/",
+  },
+  {
+    name: "My World",
+    href: "/world",
+    icon: Globe2,
+    matches: (p: string) =>
+      p === "/world" || p.startsWith("/activities") || p.startsWith("/universe"),
+  },
+  {
+    name: "Memories",
+    href: "/memories",
+    icon: Sparkles,
+    matches: (p: string) =>
+      p === "/memories" ||
+      p.startsWith("/journal") ||
+      p.startsWith("/discover") ||
+      p.startsWith("/clusters"),
+  },
+  {
+    name: "Journey",
+    href: "/journey",
+    icon: Compass,
+    matches: (p: string) =>
+      p === "/journey" || p.startsWith("/history") || p.startsWith("/digest"),
+  },
 ];
 
-const exploreNavItems = [
-  { name: "Discover", href: "/discover", icon: Sparkles },
-  { name: "History", href: "/history", icon: Clock },
-  { name: "Universe", href: "/universe", icon: Network },
-  { name: "Search", href: "/search", icon: Search },
-];
-
-const allMobileNavItems = [
-  ...primaryNavItems,
-  ...exploreNavItems,
-  { name: "Settings", href: "/settings", icon: Settings },
+const secondaryNavItems = [
+  {
+    name: "Tasks & reminders",
+    href: "/tasks",
+    icon: CheckCircle2,
+    matches: (p: string) => p.startsWith("/tasks"),
+  },
+  {
+    name: "Search",
+    href: "/search",
+    icon: Search,
+    matches: (p: string) => p.startsWith("/search"),
+  },
+  {
+    name: "Settings",
+    href: "/settings",
+    icon: Settings,
+    matches: (p: string) => p.startsWith("/settings"),
+  },
 ];
 
 const DEFAULT_WIDTH = 240;
-const MIN_WIDTH = 180;
+const MIN_WIDTH = 188;
 const COLLAPSE_THRESHOLD = 110;
 
 function subscribePreferences(callback: () => void) {
   window.addEventListener("storage", callback);
   return () => window.removeEventListener("storage", callback);
 }
-function readOpen() { try { return localStorage.getItem("august-sidebar-open") !== "false"; } catch { return true; } }
+function readOpen() {
+  try {
+    return localStorage.getItem("august-sidebar-open") !== "false";
+  } catch {
+    return true;
+  }
+}
 function readWidth() {
-  try { const value = Number(localStorage.getItem("august-sidebar-width")); return value >= MIN_WIDTH && value <= 600 ? value : DEFAULT_WIDTH; } catch { return DEFAULT_WIDTH; }
+  try {
+    const value = Number(localStorage.getItem("august-sidebar-width"));
+    return value >= MIN_WIDTH && value <= 560 ? value : DEFAULT_WIDTH;
+  } catch {
+    return DEFAULT_WIDTH;
+  }
 }
 
 export function Sidebar() {
   const pathname = usePathname();
   const [questions, setQuestions] = useState(0);
+
   useEffect(() => {
     const controller = new AbortController();
     async function refreshQuestions() {
       if (document.hidden) return;
       try {
-        const response = await fetch("/api/universe?badge=1", {signal: controller.signal});
+        const response = await fetch("/api/universe?badge=1", { signal: controller.signal });
         if (response.ok) setQuestions((await response.json()).count);
-      } catch { /* The badge never blocks navigation or writing. */ }
+      } catch {}
     }
     void refreshQuestions();
     const timer = setInterval(refreshQuestions, 60000);
@@ -82,9 +127,7 @@ export function Sidebar() {
       window.removeEventListener("universe-updated", refreshQuestions);
     };
   }, [pathname]);
-  const label = (item: { name: string; href: string }) => item.href === "/universe" && questions ? item.name + " (" + questions + ")" : item.name;
 
-  // Sidebar Open / Width States
   const storedOpen = useSyncExternalStore(subscribePreferences, readOpen, () => true);
   const storedWidth = useSyncExternalStore(subscribePreferences, readWidth, () => DEFAULT_WIDTH);
   const [openOverride, setIsOpen] = useState<boolean | null>(null);
@@ -95,7 +138,6 @@ export function Sidebar() {
   const [isHovered, setIsHovered] = useState(false);
   const lastValidWidthRef = useRef(DEFAULT_WIDTH);
 
-  // Toggle function with persistence
   const toggleSidebar = useCallback(() => {
     setIsOpen((prev) => {
       const next = !(prev ?? readOpen());
@@ -106,7 +148,6 @@ export function Sidebar() {
     });
   }, []);
 
-  // Keyboard shortcut: Ctrl + B / Cmd + B
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
@@ -114,31 +155,24 @@ export function Sidebar() {
         toggleSidebar();
       }
     };
-
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [toggleSidebar]);
 
-  // Mouse drag handler for resizing and collapsing/expanding
   const handleDragStart = (e: React.MouseEvent) => {
-    if (e.button !== 0) return; // Left click only
+    if (e.button !== 0) return;
     e.preventDefault();
-
     const startX = e.clientX;
     let hasMoved = false;
 
     const onMouseMove = (moveEvent: MouseEvent) => {
-      const deltaX = moveEvent.clientX - startX;
-      if (Math.abs(deltaX) > 3) {
+      if (Math.abs(moveEvent.clientX - startX) > 3) {
         hasMoved = true;
         setIsDragging(true);
       }
-
       if (!hasMoved) return;
-
       const currentX = moveEvent.clientX;
       if (currentX < COLLAPSE_THRESHOLD) {
-        // Dragged close to left edge: show collapsed
         setIsOpen(false);
       } else {
         const maxW = Math.min(560, Math.floor(window.innerWidth * 0.55));
@@ -155,13 +189,10 @@ export function Sidebar() {
       setIsDragging(false);
       document.body.style.removeProperty("cursor");
       document.body.classList.remove("select-none");
-
       if (!hasMoved) {
-        // Clicked without dragging: toggle sidebar
         toggleSidebar();
         return;
       }
-
       const finalX = upEvent.clientX;
       if (finalX < COLLAPSE_THRESHOLD) {
         setIsOpen(false);
@@ -186,7 +217,6 @@ export function Sidebar() {
     window.addEventListener("mouseup", onMouseUp);
   };
 
-  // Double click resets width to default or toggles
   const handleDoubleClick = () => {
     if (!isOpen) {
       setIsOpen(true);
@@ -202,60 +232,114 @@ export function Sidebar() {
     }
   };
 
+  const primaryLabel = (item: (typeof primaryNavItems)[number]) =>
+    item.href === "/world" && questions ? `${item.name} (${questions})` : item.name;
+
   return (
     <>
-      {/* MOBILE TOP/BOTTOM NAVIGATION BAR (< md) */}
-      <div className="z-20 w-full shrink-0 bg-sidebar border-b border-border p-3 text-foreground md:hidden flex flex-col">
-        <div className="flex items-center justify-between gap-4 px-3 mb-3">
-          <Link href="/" className="inline-block group">
-            <h1 className="text-[24px] font-serif font-medium italic text-foreground tracking-tight flex items-center gap-2 group-hover:text-accent transition-colors">
-              August
-            </h1>
-            <p className="text-[11px] font-sans text-muted uppercase tracking-[.16em]">
-              Life Ledger & Mirror
-            </p>
+      {/* MOBILE TOP BAR (< md) */}
+      <div className="z-20 w-full shrink-0 bg-sidebar border-b border-border px-4 py-3 text-foreground md:hidden flex items-center justify-between gap-3">
+        <Link href="/" className="inline-flex items-baseline gap-2 group">
+          <span className="text-2xl font-serif font-medium italic text-foreground tracking-tight group-hover:text-accent transition-colors">
+            August
+          </span>
+        </Link>
+        <div className="flex items-center gap-1.5">
+          <Link
+            href="/tasks"
+            aria-label="Tasks and reminders"
+            className={cn(
+              "rounded-xl p-2 transition-colors",
+              pathname.startsWith("/tasks") ? "bg-[var(--accent-soft)] text-accent" : "text-muted hover:text-foreground",
+            )}
+          >
+            <CheckCircle2 size={18} />
           </Link>
-          <div className="flex items-center gap-2">
-            <AndroidDownload iconOnly />
-            <CalendarControl compact />
-            <ThemeToggle compact />
-          </div>
+          <Link
+            href="/search"
+            aria-label="Search"
+            className={cn(
+              "rounded-xl p-2 transition-colors",
+              pathname.startsWith("/search") ? "bg-[var(--accent-soft)] text-accent" : "text-muted hover:text-foreground",
+            )}
+          >
+            <Search size={18} />
+          </Link>
+          <Link
+            href="/settings"
+            aria-label="Settings"
+            className={cn(
+              "rounded-xl p-2 transition-colors",
+              pathname.startsWith("/settings") ? "bg-[var(--accent-soft)] text-accent" : "text-muted hover:text-foreground",
+            )}
+          >
+            <Settings size={18} />
+          </Link>
+          <ThemeToggle compact />
         </div>
-
-        <nav className="flex gap-1 overflow-x-auto pb-1" aria-label="Main navigation">
-          {allMobileNavItems.map((item) => {
-            const isActive = item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(item.href + "/");
-            const Icon = item.icon;
-
-            return (
-              <Link
-                key={item.name}
-                href={item.href}
-                aria-current={isActive ? "page" : undefined}
-                className={cn(
-                  "flex flex-col items-center justify-center gap-1 px-3 py-2 rounded-xl transition-all duration-200 text-xs font-medium text-center shrink-0 min-w-[70px]",
-                  isActive
-                    ? "bg-accent/10 text-accent font-semibold"
-                    : "text-muted hover:text-foreground hover:bg-rose-500/5"
-                )}
-              >
-                <Icon size={17} className={cn("shrink-0", isActive ? "text-accent" : "text-muted")} />
-                {label(item)}
-              </Link>
-            );
-          })}
-        </nav>
       </div>
 
-      {/* DESKTOP RESIZABLE SIDEBAR CONTAINER (md and above) */}
+      {/* MOBILE BOTTOM NAVIGATION: Home | My World | + | Memories | Journey */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-sidebar/95 backdrop-blur-md border-t border-border px-2 py-2 flex items-center justify-around"
+      >
+        {primaryNavItems.slice(0, 2).map((item) => {
+          const isActive = item.matches(pathname);
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.name}
+              href={item.href}
+              aria-current={isActive ? "page" : undefined}
+              className={cn(
+                "flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-xl text-[11px] font-medium min-w-[60px]",
+                isActive ? "text-accent font-semibold" : "text-muted",
+              )}
+            >
+              <Icon size={19} />
+              <span>{item.name}</span>
+            </Link>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={openGlobalCapture}
+          aria-label="Quick capture"
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-accent text-white dark:text-background shadow-md active:scale-95 transition-transform cursor-pointer"
+        >
+          <Plus size={22} />
+        </button>
+
+        {primaryNavItems.slice(2, 4).map((item) => {
+          const isActive = item.matches(pathname);
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.name}
+              href={item.href}
+              aria-current={isActive ? "page" : undefined}
+              className={cn(
+                "flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-xl text-[11px] font-medium min-w-[60px]",
+                isActive ? "text-accent font-semibold" : "text-muted",
+              )}
+            >
+              <Icon size={19} />
+              <span>{item.name}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
+      {/* DESKTOP COMPACT SIDEBAR (md+) */}
       <div
         className={cn(
           "relative shrink-0 hidden md:flex md:h-dvh md:sticky md:top-0 z-30",
-          isDragging ? "select-none transition-none" : "transition-[width] duration-200 ease-out"
+          isDragging ? "select-none transition-none" : "transition-[width] duration-200 ease-out",
         )}
         style={{ width: isOpen ? `${width}px` : 0 }}
       >
-        {/* Inner Sidebar Content */}
         <div
           className="h-full overflow-hidden flex flex-col"
           style={{
@@ -272,21 +356,32 @@ export function Sidebar() {
             className="w-full h-full bg-sidebar border-r border-border flex flex-col p-4 text-foreground overflow-y-auto overflow-x-hidden"
           >
             {/* Brand Header */}
-            <div className="mb-8 flex items-center justify-between gap-4 px-3 mt-3">
+            <div className="mb-5 flex items-center justify-between px-3 mt-2">
               <Link href="/" className="inline-block group">
-                <p className="text-[28px] font-serif font-medium italic text-foreground tracking-tight flex items-center gap-2 group-hover:text-accent transition-colors">
+                <p className="text-[28px] font-serif font-medium italic text-foreground tracking-tight group-hover:text-accent transition-colors">
                   August
                 </p>
               </Link>
             </div>
 
-            {/* Navigation Items */}
+            {/* Prominent Capture Action */}
+            <div className="mb-6 px-1">
+              <button
+                type="button"
+                onClick={openGlobalCapture}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-accent px-4 py-3 text-sm font-semibold text-white dark:text-background shadow-xs hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
+              >
+                <Plus size={17} />
+                <span>Capture</span>
+              </button>
+            </div>
+
+            {/* Primary Navigation: Home, My World, Memories, Journey */}
             <nav className="flex-1 space-y-6" aria-label="Main navigation">
               <div className="space-y-1">
                 {primaryNavItems.map((item) => {
-                  const isActive = item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(item.href + "/");
+                  const isActive = item.matches(pathname);
                   const Icon = item.icon;
-
                   return (
                     <Link
                       key={item.name}
@@ -296,24 +391,21 @@ export function Sidebar() {
                         "flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all duration-150 text-[15px] font-medium",
                         isActive
                           ? "bg-[var(--accent-soft)] text-accent font-semibold"
-                          : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
+                          : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]",
                       )}
                     >
-                      <Icon size={18} className={cn("shrink-0 transition-colors", isActive ? "text-accent" : "text-muted")} />
-                      <span className="truncate">{label(item)}</span>
+                      <Icon size={19} className={cn("shrink-0", isActive ? "text-accent" : "text-muted")} />
+                      <span className="truncate">{primaryLabel(item)}</span>
                     </Link>
                   );
                 })}
               </div>
 
-              <div className="space-y-1">
-                <p className="px-3.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted/75">
-                  Memory
-                </p>
-                {exploreNavItems.map((item) => {
-                  const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+              {/* Secondary Navigation: Tasks & reminders, Search, Settings */}
+              <div className="space-y-1 pt-2 border-t border-border/60">
+                {secondaryNavItems.map((item) => {
+                  const isActive = item.matches(pathname);
                   const Icon = item.icon;
-
                   return (
                     <Link
                       key={item.name}
@@ -323,44 +415,35 @@ export function Sidebar() {
                         "flex items-center gap-3 px-3.5 py-2 rounded-xl transition-all duration-150 text-sm font-medium",
                         isActive
                           ? "bg-[var(--accent-soft)] text-accent font-semibold"
-                          : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
+                          : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]",
                       )}
                     >
-                      <Icon size={17} className={cn("shrink-0 transition-colors", isActive ? "text-accent" : "text-muted")} />
-                      <span className="truncate">{label(item)}</span>
+                      <Icon size={17} className={cn("shrink-0", isActive ? "text-accent" : "text-muted")} />
+                      <span className="truncate">{item.name}</span>
                     </Link>
                   );
                 })}
               </div>
             </nav>
 
-            {/* Footer Controls */}
+            {/* Compact Footer Controls */}
             <div className="mt-auto px-1 pt-4 space-y-3 border-t border-border/70">
-              <Link
-                href="/settings"
-                aria-current={pathname === "/settings" ? "page" : undefined}
-                className={cn(
-                  "flex items-center gap-3 px-3 py-2 rounded-xl transition-colors text-sm font-medium",
-                  pathname === "/settings"
-                    ? "bg-[var(--accent-soft)] text-accent font-semibold"
-                    : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
-                )}
-              >
-                <Settings size={17} className="shrink-0" />
-                <span>Settings</span>
-              </Link>
               <ThemeToggle />
               <CalendarControl />
               <AndroidDownload compact />
-              <div className="flex items-center justify-between text-xs text-muted/80 px-1 pt-1">
-                <span>August</span>
-                <span className="font-mono text-[11px] bg-[var(--surface-subtle)] px-1.5 py-0.5 rounded text-muted">Ctrl+B</span>
+              <div className="flex items-center justify-between text-xs text-muted/80 px-1 pt-0.5">
+                <Link href="/journal" className="inline-flex items-center gap-1.5 hover:text-accent">
+                  <BookOpen size={12} /> Journal
+                </Link>
+                <span className="font-mono text-[11px] bg-[var(--surface-subtle)] px-1.5 py-0.5 rounded text-muted">
+                  Ctrl+J
+                </span>
               </div>
             </div>
           </aside>
         </div>
 
-        {/* RESIZER SLIDER BAR & TOGGLE HANDLE BUTTON */}
+        {/* RESIZER HANDLE */}
         <div
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
@@ -368,24 +451,21 @@ export function Sidebar() {
           onDoubleClick={handleDoubleClick}
           className={cn(
             "absolute top-0 bottom-0 z-40 flex items-start select-none cursor-col-resize",
-            isOpen ? "right-0 translate-x-1/2 w-4 justify-center" : "left-0 w-8 justify-start"
+            isOpen ? "right-0 translate-x-1/2 w-4 justify-center" : "left-0 w-8 justify-start",
           )}
           title="Drag to resize or collapse · Double-click to reset"
         >
-          {/* Blue Vertical Line Indicator (from user screenshot) */}
           <div
             className={cn(
               "absolute top-0 bottom-0 transition-all duration-150 pointer-events-none",
               isOpen ? "left-1/2 -translate-x-1/2" : "left-0",
               isDragging || isHovered
-                ? "w-[2.5px] bg-blue-600 dark:bg-blue-500 shadow-[0_0_8px_rgba(37,99,235,0.45)] opacity-100"
+                ? "w-[2.5px] bg-accent opacity-100"
                 : isOpen
-                ? "w-[2.5px] bg-transparent opacity-0"
-                : "w-[2.5px] bg-border opacity-70"
+                  ? "w-[2.5px] bg-transparent opacity-0"
+                  : "w-[2.5px] bg-border opacity-70",
             )}
           />
-
-          {/* Toggle Button Handle (matches user screenshot pill with vertical bar icon) */}
           <button
             type="button"
             onClick={(e) => {
@@ -396,13 +476,12 @@ export function Sidebar() {
             aria-label={isOpen ? "Collapse Sidebar" : "Expand Sidebar"}
             aria-expanded={isOpen}
             className={cn(
-              "mt-7 relative z-50 flex items-center justify-center rounded-md border-2 border-black dark:border-zinc-200 bg-white dark:bg-[#1d1e20] text-zinc-900 dark:text-zinc-100 shadow-sm transition-all duration-150 cursor-pointer hover:scale-105 active:scale-95 hover:shadow-md",
+              "mt-7 relative z-50 flex items-center justify-center rounded-md border border-border bg-surface text-foreground shadow-sm transition-all duration-150 cursor-pointer hover:scale-105 active:scale-95",
               "w-6 h-7",
-              isOpen ? "translate-x-0" : "ml-2.5"
+              isOpen ? "translate-x-0" : "ml-2.5",
             )}
           >
-            {/* The vertical bar glyph inside the rounded rectangle */}
-            <span className="w-[2px] h-3.5 bg-zinc-900 dark:bg-zinc-100 rounded-full" />
+            <span className="w-[2px] h-3.5 bg-foreground/80 rounded-full" />
           </button>
         </div>
       </div>

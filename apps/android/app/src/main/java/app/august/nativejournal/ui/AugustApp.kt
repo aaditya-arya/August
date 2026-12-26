@@ -19,11 +19,18 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import kotlinx.coroutines.launch
 import java.util.UUID
 import androidx.compose.material3.*
@@ -80,6 +87,10 @@ fun AugustApp(model: JournalViewModel) {
     val keyboard = LocalSoftwareKeyboardController.current
     var selectedMoment by remember { mutableStateOf<Moment?>(null) }
     var quickCaptureOpen by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var worldTab by rememberSaveable { mutableStateOf(0) } // 0 = Activities, 1 = Universe
+    var memoriesTab by rememberSaveable { mutableStateOf(0) } // 0 = Journal, 1 = Discover
+    var journeyTab by rememberSaveable { mutableStateOf(0) } // 0 = Timeline, 1 = Sunday Review
     val appScope = rememberCoroutineScope()
     val account = state.device.accountKey()
     LaunchedEffect(account, state.preview) { selectedMoment = null }
@@ -108,12 +119,12 @@ fun AugustApp(model: JournalViewModel) {
     AugustTheme(state.device.appearance, lightSystemBars = !darkTheme) {
         val tabs = remember {
             listOf(
-                Destination.Moments,
-                Destination.Tasks,
-                Destination.Review,
-                Destination.Hub,
-                Destination.Universe,
-                Destination.Settings,
+                Destination.Hub,      // 0: Home
+                Destination.Universe, // 1: My World (Activities + Universe)
+                Destination.Moments,  // 2: Memories (Journal + Discover)
+                Destination.Review,   // 3: Journey (Timeline + Sunday Review)
+                Destination.Tasks,    // 4: Tasks & reminders (via top bar)
+                Destination.Settings, // 5: Settings (via top bar)
             )
         }
         val pager = rememberPagerState(
@@ -123,7 +134,7 @@ fun AugustApp(model: JournalViewModel) {
         AugustBackdrop(
             blueAlpha = {
                 if (state.booting || (state.device.session == null && !state.preview)) 1f
-                else (1f - (pager.currentPage + pager.currentPageOffsetFraction)).coerceIn(0f, 1f)
+                else 0f
             },
         ) {
             Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
@@ -146,8 +157,8 @@ fun AugustApp(model: JournalViewModel) {
                     }
                     else -> key(account, state.preview) {
                         val stateHolder = rememberSaveableStateHolder()
-                        // Disable outer pager swipe on Tasks tab so horizontal card-deck drags stay responsive.
-                        val canSwipe by remember { derivedStateOf { pager.currentPage != 1 } }
+                        // Disable outer pager swipe on Tasks so horizontal card-deck drags stay responsive.
+                        val canSwipe by remember { derivedStateOf { pager.currentPage < 4 } }
                         var arrivedTab by remember { mutableStateOf<Destination?>(null) }
                         val updateReady = updateState.phase == UpdatePhase.Available || updateState.phase == UpdatePhase.Ready
                         LaunchedEffect(state.destination) {
@@ -164,10 +175,10 @@ fun AugustApp(model: JournalViewModel) {
                                 if (tabs[index] != destination) model.navigate(tabs[index])
                             }
                         }
-                        BackHandler(state.destination != Destination.Moments) {
+                        BackHandler(state.destination != Destination.Hub) {
                             focus.clearFocus(force = true)
                             keyboard?.hide()
-                            model.navigate(Destination.Moments)
+                            model.navigate(Destination.Hub)
                         }
                         Box(Modifier.fillMaxSize()) {
                             Scaffold(
@@ -177,38 +188,42 @@ fun AugustApp(model: JournalViewModel) {
                                     CompositionLocalProvider(LocalAugustBlueSurface provides false) {
                                         AugustTopBar(
                                             state = state,
-                                            pagerOffset = { pager.currentPage + pager.currentPageOffsetFraction },
-                                            arrivedTab = arrivedTab,
                                             updateReady = updateReady,
                                             onRefreshMoments = {
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 model.refreshMoments(force = true)
                                             },
+                                            onOpenSearch = { searchOpen = true },
                                             navigate = model::navigate,
                                         )
                                     }
                                 },
-                                floatingActionButton = {
-                                    if (!state.preview && state.destination != Destination.Moments) {
-                                        FloatingActionButton(
-                                            onClick = { quickCaptureOpen = true },
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                                            shape = androidx.compose.foundation.shape.CircleShape,
-                                            modifier = Modifier.navigationBarsPadding(),
-                                        ) {
-                                            Icon(Icons.Default.Add, contentDescription = "Quick capture")
-                                        }
+                                bottomBar = {
+                                    CompositionLocalProvider(LocalAugustBlueSurface provides false) {
+                                        AugustBottomBar(
+                                            current = state.destination,
+                                            onSelect = { dest ->
+                                                if (dest != state.destination) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                                model.navigate(dest)
+                                            },
+                                            onCapture = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                if (state.preview) model.navigate(Destination.Moments)
+                                                else quickCaptureOpen = true
+                                            },
+                                        )
                                     }
                                 },
                                 snackbarHost = {
-                                    SnackbarHost(snackbar, modifier = Modifier.navigationBarsPadding()) { data ->
+                                    SnackbarHost(snackbar) { data ->
                                         Snackbar(
                                             snackbarData = data,
                                             shape = RoundedCornerShape(18.dp),
                                             containerColor = Color(0xFF141720),
                                             contentColor = Color.White,
-                                            actionColor = Color(0xFF7CB4FF),
+                                            actionColor = Color(0xFFF08AB0),
                                         )
                                     }
                                 },
@@ -226,14 +241,6 @@ fun AugustApp(model: JournalViewModel) {
                                         Box(
                                             Modifier
                                                 .fillMaxSize()
-                                                .graphicsLayer {
-                                                    val offset = ((pager.currentPage - index) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
-                                                    val absOffset = abs(offset)
-                                                    val s = 1f - absOffset * 0.035f
-                                                    scaleX = s
-                                                    scaleY = s
-                                                    alpha = 1f - absOffset * 0.28f
-                                                }
                                                 .focusProperties {
                                                     canFocus = pageActive
                                                     onEnter = { if (!pageActive) cancelFocusChange() }
@@ -243,22 +250,95 @@ fun AugustApp(model: JournalViewModel) {
                                             stateHolder.SaveableStateProvider(destination.name) {
                                                 CompositionLocalProvider(LocalAugustBlueSurface provides false) {
                                                     when (destination) {
-                                                        Destination.Moments, Destination.Write -> MomentsScreen(
-                                                            state = state,
-                                                            selected = { selectedMoment = it },
-                                                            edit = model::edit,
-                                                            save = model::save,
-                                                            retry = { model.refreshMoments(force = true) },
-                                                            dismissReceipt = model::dismissSaveReceipt,
-                                                            openTasks = model::openTasks,
-                                                            retryWriting = model::retryWritingSync,
-                                                            active = pageActive,
-                                                        )
-                                                        Destination.Review -> ReviewScreen(
-                                                            state = state,
-                                                            load = model::loadReview,
-                                                            selected = { selectedMoment = it },
-                                                        )
+                                                        Destination.Hub -> if (pageActive) key(state.device) {
+                                                            ActivityHubScreen(
+                                                                preview = state.preview,
+                                                                fetchView = model::universeView,
+                                                                mutate = model::universe,
+                                                                quickLog = { text, key -> model.quickNote(text, key) },
+                                                                initialSection = HubSection.Overview,
+                                                                showSectionTabs = false,
+                                                            )
+                                                        }
+                                                        Destination.Universe -> Column(Modifier.fillMaxSize()) {
+                                                            SegmentedSwitchRow(
+                                                                options = listOf("Activities", "Universe"),
+                                                                selected = worldTab,
+                                                                onSelect = { worldTab = it },
+                                                            )
+                                                            Box(Modifier.weight(1f)) {
+                                                                if (pageActive) key(state.device, worldTab) {
+                                                                    if (worldTab == 0) {
+                                                                        ActivityHubScreen(
+                                                                            preview = state.preview,
+                                                                            fetchView = model::universeView,
+                                                                            mutate = model::universe,
+                                                                            quickLog = { text, key -> model.quickNote(text, key) },
+                                                                            initialSection = HubSection.Activities,
+                                                                            showSectionTabs = false,
+                                                                        )
+                                                                    } else {
+                                                                        UniverseScreen(state.preview, model::universe)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                        Destination.Moments, Destination.Write -> Column(Modifier.fillMaxSize()) {
+                                                            SegmentedSwitchRow(
+                                                                options = listOf("Journal", "Discover"),
+                                                                selected = memoriesTab,
+                                                                onSelect = { memoriesTab = it },
+                                                            )
+                                                            Box(Modifier.weight(1f)) {
+                                                                if (memoriesTab == 0) {
+                                                                    MomentsScreen(
+                                                                        state = state,
+                                                                        selected = { selectedMoment = it },
+                                                                        edit = model::edit,
+                                                                        save = model::save,
+                                                                        retry = { model.refreshMoments(force = true) },
+                                                                        dismissReceipt = model::dismissSaveReceipt,
+                                                                        openTasks = model::openTasks,
+                                                                        retryWriting = model::retryWritingSync,
+                                                                        active = pageActive,
+                                                                    )
+                                                                } else if (pageActive) key(state.device) {
+                                                                    ActivityHubScreen(
+                                                                        preview = state.preview,
+                                                                        fetchView = model::universeView,
+                                                                        mutate = model::universe,
+                                                                        quickLog = { text, key -> model.quickNote(text, key) },
+                                                                        initialSection = HubSection.Discover,
+                                                                        showSectionTabs = false,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                        Destination.Review -> Column(Modifier.fillMaxSize()) {
+                                                            SegmentedSwitchRow(
+                                                                options = listOf("Timeline", "Sunday Review"),
+                                                                selected = journeyTab,
+                                                                onSelect = { journeyTab = it },
+                                                            )
+                                                            Box(Modifier.weight(1f)) {
+                                                                if (journeyTab == 0 && pageActive) key(state.device) {
+                                                                    ActivityHubScreen(
+                                                                        preview = state.preview,
+                                                                        fetchView = model::universeView,
+                                                                        mutate = model::universe,
+                                                                        quickLog = { text, key -> model.quickNote(text, key) },
+                                                                        initialSection = HubSection.History,
+                                                                        showSectionTabs = false,
+                                                                    )
+                                                                } else if (journeyTab == 1) {
+                                                                    ReviewScreen(
+                                                                        state = state,
+                                                                        load = model::loadReview,
+                                                                        selected = { selectedMoment = it },
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
                                                         Destination.Tasks -> TasksScreen(
                                                             state = state,
                                                             refresh = { model.refreshTasks(restart = true) },
@@ -270,15 +350,6 @@ fun AugustApp(model: JournalViewModel) {
                                                             write = { model.navigate(Destination.Moments) },
                                                             active = pageActive,
                                                         )
-                                                        Destination.Hub -> if (pageActive) key(state.device) {
-                                                            ActivityHubScreen(
-                                                                preview = state.preview,
-                                                                fetchView = model::universeView,
-                                                                mutate = model::universe,
-                                                                quickLog = { text, key -> model.quickNote(text, key) },
-                                                            )
-                                                        }
-                                                        Destination.Universe -> if (pageActive) key(state.device) { UniverseScreen(state.preview, model::universe) }
                                                         Destination.Graph -> Unit
                                                         Destination.Settings -> SettingsScreen(
                                                             state = state,
@@ -298,6 +369,25 @@ fun AugustApp(model: JournalViewModel) {
                                 savedNote = state.savedNote,
                                 savedWriting = state.savedWriting,
                                 onArrive = { arrivedTab = it },
+                            )
+                        }
+                    }
+                }
+                if (searchOpen && !state.preview) {
+                    ModalBottomSheet(
+                        onDismissRequest = { searchOpen = false },
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        Box(Modifier.fillMaxWidth().heightIn(min = 380.dp, max = 560.dp)) {
+                            ActivityHubScreen(
+                                preview = state.preview,
+                                fetchView = model::universeView,
+                                mutate = model::universe,
+                                quickLog = { text, key -> model.quickNote(text, key) },
+                                initialSection = HubSection.Search,
+                                showSectionTabs = false,
                             )
                         }
                     }
@@ -414,37 +504,138 @@ fun AugustApp(model: JournalViewModel) {
 }
 
 @Composable
+private fun SegmentedSwitchRow(
+    options: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEachIndexed { idx, label ->
+            FilterChip(
+                selected = selected == idx,
+                onClick = { onSelect(idx) },
+                label = { Text(label, fontSize = 13.sp) },
+                colors = GlassChipColors(),
+                border = glassChipBorder(selected == idx),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AugustBottomBar(
+    current: Destination,
+    onSelect: (Destination) -> Unit,
+    onCapture: () -> Unit,
+) {
+    val dark = LocalAugustDark.current
+    val barBg = if (dark) Color(0xFF0A0D13) else Color(0xFFF3F1ED)
+    val items = listOf(
+        Triple(Destination.Hub, "Home", Icons.Default.Home),
+        Triple(Destination.Universe, "My World", Icons.Default.Place),
+        Triple(Destination.Moments, "Memories", Icons.Default.Star),
+        Triple(Destination.Review, "Journey", Icons.Default.DateRange),
+    )
+    Surface(
+        color = barBg,
+        tonalElevation = 2.dp,
+        shadowElevation = 6.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            HorizontalDivider(thickness = 1.dp, color = surfaceDividerColor())
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceAround,
+            ) {
+                items.take(2).forEach { (dest, label, icon) ->
+                    val selected = current == dest
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(dest) })
+                            .padding(vertical = 6.dp),
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = label,
+                            modifier = Modifier.size(22.dp),
+                            tint = if (selected) MaterialTheme.colorScheme.primary else surfaceSecondaryInk(),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            label,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) MaterialTheme.colorScheme.primary else surfaceSecondaryInk(),
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                // Central + Quick Capture button
+                FilledIconButton(
+                    onClick = onCapture,
+                    modifier = Modifier.size(48.dp),
+                    shape = CircleShape,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Quick capture", modifier = Modifier.size(26.dp))
+                }
+
+                items.drop(2).forEach { (dest, label, icon) ->
+                    val selected = current == dest
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(dest) })
+                            .padding(vertical = 6.dp),
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = label,
+                            modifier = Modifier.size(22.dp),
+                            tint = if (selected) MaterialTheme.colorScheme.primary else surfaceSecondaryInk(),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            label,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) MaterialTheme.colorScheme.primary else surfaceSecondaryInk(),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AugustTopBar(
     state: JournalUiState,
-    pagerOffset: () -> Float,
-    arrivedTab: Destination?,
     updateReady: Boolean,
     onRefreshMoments: () -> Unit,
+    onOpenSearch: () -> Unit,
     navigate: (Destination) -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
     val dark = LocalAugustDark.current
-    val blueChrome = LocalAugustBlueSurface.current || dark
     val primaryInk = surfacePrimaryInk()
-    val secondaryInk = surfaceSecondaryInk()
-    val pillBg = when {
-        LocalAugustBlueSurface.current -> Color.White.copy(alpha = 0.16f)
-        dark -> Color(0xFF1F2435)
-        else -> Color.White
-    }
-    val pillBorder = when {
-        LocalAugustBlueSurface.current -> Color.White.copy(alpha = 0.34f)
-        dark -> StudioBorderDark
-        else -> StudioBorderLight
-    }
-    val greetingName = remember(state.device.session?.user?.email, state.preview) {
-        if (state.preview) "Explorer"
-        else state.device.session?.user?.email
-            ?.substringBefore('@')
-            ?.split('.', '_', '-')
-            ?.firstOrNull { it.isNotBlank() }
-            ?.replaceFirstChar { it.uppercase() }
-    }
+    val pillBg = if (dark) Color(0xFF1C2333) else Color.White
+    val pillBorder = if (dark) StudioBorderDark else StudioBorderLight
+    val openTaskCount = remember(state.tasks) { state.tasks.count { !it.completed } }
+
     Column(Modifier.fillMaxWidth().statusBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
@@ -458,8 +649,8 @@ private fun AugustTopBar(
             ) {
                 AugustCrestMark(Modifier.size(26.dp), tint = primaryInk)
                 Text(
-                    text = if (greetingName != null) "Hi, $greetingName" else "August",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "August",
+                    style = MaterialTheme.typography.titleLarge,
                     color = primaryInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -473,7 +664,7 @@ private fun AugustTopBar(
                     border = BorderStroke(1.dp, pillBorder),
                 ) {
                     Text(
-                        "Sample journal",
+                        "Preview",
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                         style = MaterialTheme.typography.labelMedium,
                         color = primaryInk,
@@ -482,19 +673,19 @@ private fun AugustTopBar(
             } else {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (updateReady) {
                         Surface(
                             onClick = { navigate(Destination.Settings) },
                             shape = RoundedCornerShape(999.dp),
-                            color = if (blueChrome) Color.White else StudioBlueAccent,
+                            color = MaterialTheme.colorScheme.primary,
                         ) {
                             Text(
                                 "Update",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (blueChrome) GlassInkDark else Color.White,
+                                color = MaterialTheme.colorScheme.onPrimary,
                             )
                         }
                     }
@@ -513,122 +704,38 @@ private fun AugustTopBar(
                                     enabled = !state.loadingMoments,
                                     modifier = Modifier.size(36.dp),
                                 ) {
-                                    Icon(Icons.Default.Refresh, "Refresh moments", Modifier.size(18.dp), tint = primaryInk)
+                                    Icon(Icons.Default.Refresh, "Refresh", Modifier.size(18.dp), tint = primaryInk)
                                 }
+                            }
+                            IconButton(
+                                onClick = { navigate(Destination.Tasks) },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = if (openTaskCount > 0) "Tasks ($openTaskCount open)" else "Tasks",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = if (state.destination == Destination.Tasks) MaterialTheme.colorScheme.primary else primaryInk,
+                                )
+                            }
+                            IconButton(
+                                onClick = onOpenSearch,
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(Icons.Default.Search, "Search", Modifier.size(18.dp), tint = primaryInk)
                             }
                             IconButton(
                                 onClick = { navigate(Destination.Settings) },
                                 modifier = Modifier.size(36.dp),
                             ) {
-                                Icon(Icons.Default.Settings, "Open settings", Modifier.size(18.dp), tint = primaryInk)
+                                Icon(
+                                    Icons.Default.Settings,
+                                    "Settings",
+                                    Modifier.size(18.dp),
+                                    tint = if (state.destination == Destination.Settings) MaterialTheme.colorScheme.primary else primaryInk,
+                                )
                             }
                         }
-                    }
-                }
-            }
-        }
-        val tabs = remember {
-            listOf(
-                Destination.Moments to "Journal",
-                Destination.Tasks to "Tasks",
-                Destination.Review to "Review",
-                Destination.Hub to "Hub",
-                Destination.Universe to "Universe",
-                Destination.Settings to "Settings",
-            )
-        }
-        BoxWithConstraints(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 8.dp)
-        ) {
-            val tabWidth = maxWidth / tabs.size
-            val tabWidthPx = with(LocalDensity.current) { tabWidth.toPx() }
-            val maxTabIndex = (tabs.size - 1).toFloat()
-
-            // Zero-recomposition sliding indicator pill + crisp bottom accent
-            Box(
-                Modifier
-                    .width(tabWidth)
-                    .height(34.dp)
-                    .graphicsLayer {
-                        translationX = pagerOffset().coerceIn(0f, maxTabIndex) * tabWidthPx
-                    }
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(
-                        when {
-                            LocalAugustBlueSurface.current -> Color.White.copy(alpha = 0.22f)
-                            dark -> Color(0xFF23283A)
-                            else -> Color.White
-                        }
-                    )
-                    .border(
-                        BorderStroke(
-                            1.dp,
-                            when {
-                                LocalAugustBlueSurface.current -> Color.White.copy(alpha = 0.48f)
-                                dark -> StudioBorderDark
-                                else -> StudioBorderLight
-                            },
-                        ),
-                        RoundedCornerShape(999.dp),
-                    ),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                Box(
-                    Modifier
-                        .padding(bottom = 3.dp)
-                        .width(22.dp)
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(if (LocalAugustBlueSurface.current) Color.White else MaterialTheme.colorScheme.primary)
-                )
-            }
-
-            Row(
-                Modifier.fillMaxWidth().height(34.dp).selectableGroup(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                tabs.forEach { (target, label) ->
-                    val selected = target == state.destination
-                    val arriving = arrivedTab == target
-                    val arrivalScale = remember { Animatable(1f) }
-                    LaunchedEffect(arriving) {
-                        if (arriving) {
-                            arrivalScale.animateTo(1.10f, tween(140))
-                            arrivalScale.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
-                        } else {
-                            arrivalScale.animateTo(1f, tween(140))
-                        }
-                    }
-                    val interaction = remember { MutableInteractionSource() }
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .graphicsLayer { scaleX = arrivalScale.value; scaleY = arrivalScale.value }
-                            .selectable(
-                                selected = selected,
-                                role = Role.Tab,
-                                interactionSource = interaction,
-                                indication = null,
-                                onClick = {
-                                    if (!selected) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    navigate(target)
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 11.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = when {
-                                selected || arriving -> if (LocalAugustBlueSurface.current) Color.White else MaterialTheme.colorScheme.primary
-                                LocalAugustBlueSurface.current -> Color.White.copy(alpha = 0.74f)
-                                else -> secondaryInk
-                            },
-                            maxLines = 1,
-                            softWrap = false,
-                        )
                     }
                 }
             }

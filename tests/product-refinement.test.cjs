@@ -5,6 +5,7 @@ const {
   buildReadableSummary,
   humanizeSummary,
   isBackgroundIntroduction,
+  getMeaningfulProgress,
   getPersonalDiscoveries,
   getPersonalMilestones,
   getRecentDevelopments,
@@ -212,4 +213,56 @@ test("Ongoing projects, ambitions, and roles are NOT converted into finite tasks
   assert.ok(toTask({ ...base, content: "I want to build a portfolio website." }));
   assert.ok(toTask({ ...base, content: "Submit the NEST 3.0 clinical schema proposal." }));
   assert.ok(toTask({ ...base, content: "Apply to 3 companies today." }));
+});
+
+test("Meaningful Progress builds grounded before/after comparisons and never manufactures wins", () => {
+  const rows = [
+    obs("g1", "2026-12-18T10:00:00Z", {
+      name: "GestureOS",
+      kind: "project",
+      nature: "project",
+      userRelation: "pursuing",
+      role: "milestone",
+      progress: true,
+      quote: "Installing Debian for GestureOS base.",
+      summary: "Installing Debian for GestureOS base.",
+      paths: [["Projects", "GestureOS"]],
+    }),
+    obs("g2", "2026-12-26T08:00:00Z", {
+      name: "GestureOS",
+      kind: "project",
+      nature: "project",
+      userRelation: "pursuing",
+      role: "resolution",
+      progress: true,
+      quote: "Firefox finally opened through voice commands.",
+      summary: "Firefox finally opened through voice commands.",
+      paths: [["Projects", "GestureOS"]],
+    }),
+    obs("m1", "2026-12-26T08:30:00Z", {
+      name: "Markets",
+      kind: "investing",
+      nature: "ongoing_activity",
+      userRelation: "maintaining",
+      role: "observation",
+      attention: true,
+      progress: false,
+      quote: "Checked portfolio, nothing interesting.",
+      summary: "Checked portfolio, nothing interesting.",
+      paths: [["Finance", "Markets"]],
+    }),
+  ];
+
+  const world = project(rows, []);
+  const progress = getMeaningfulProgress(world, { now: NOW, recentDays: 14 });
+  assert.equal(progress.length, 1);
+  assert.equal(progress[0].activityName, "GestureOS");
+  assert.equal(progress[0].kind, "comparison");
+  assert.equal(progress[0].comparison.earlierLabel, "Last week");
+  assert.equal(progress[0].comparison.nowLabel, "Today");
+  assert.match(progress[0].comparison.nowText, /Firefox finally opened/i);
+
+  // Attention-only world never manufactures fake accomplishments
+  const emptyProg = getMeaningfulProgress(project([rows[2]], []), { now: NOW });
+  assert.equal(emptyProg.length, 0);
 });

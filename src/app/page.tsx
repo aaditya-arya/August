@@ -8,11 +8,10 @@ import {
   ArrowRight,
   Bell,
   Check,
-  CheckCircle2,
-  Clock,
   Loader2,
   Pin,
   Sparkles,
+  TrendingUp,
   X,
   Zap,
 } from "lucide-react";
@@ -36,6 +35,23 @@ function formatGap(days: number | null) {
   return `${days}d ago`;
 }
 
+const IDENTITY_TONES = [
+  "bg-rose-500/12 text-rose-700 dark:text-rose-300",
+  "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+  "bg-sky-500/12 text-sky-700 dark:text-sky-300",
+  "bg-amber-500/12 text-amber-700 dark:text-amber-300",
+  "bg-violet-500/12 text-violet-700 dark:text-violet-300",
+  "bg-teal-500/12 text-teal-700 dark:text-teal-300",
+];
+
+function identityTone(name: string) {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  }
+  return IDENTITY_TONES[Math.abs(hash) % IDENTITY_TONES.length];
+}
+
 const STARTER_CHIPS = [
   "Finished an update on ",
   "Still stuck on ",
@@ -51,22 +67,12 @@ export default function HomePage() {
   const [tapReward, setTapReward] = useState<string | null>(null);
   const [today] = useState(() => new Date());
 
-  async function handleDismissForgotten(id: string) {
-    setBusyId(id);
-    try {
-      await runUniverseAction("dismiss_suggestion", id, "dismissed");
-      refresh();
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleAttention(id: string, value: string, label?: string) {
+  async function handleAttention(id: string, value: string, toast?: string) {
     setBusyId(id);
     try {
       await runUniverseAction("attention_state", id, value);
-      if (value === "resolved" && label) {
-        setTapReward(`Marked “${label}” resolved.`);
+      if (toast) {
+        setTapReward(toast);
         setTimeout(() => setTapReward(null), 3500);
       }
       refresh();
@@ -117,35 +123,23 @@ export default function HomePage() {
   const focusActivities = useMemo(() => {
     if (!snap) return [];
     const seen = new Set<string>();
-    const combined = [...snap.pinnedActivities, ...snap.ongoingActivities];
-    return combined.filter((a) => {
+    return [...snap.pinnedActivities, ...snap.ongoingActivities].filter((a) => {
       if (seen.has(a.activityId)) return false;
       seen.add(a.activityId);
       return true;
     });
   }, [snap]);
 
-  const momentumText = useMemo(() => {
-    if (!data) return null;
-    const todayKey = new Date().toISOString().slice(0, 10);
-    const todayCount = data.developments.items.filter(
-      (i) => i.at.slice(0, 10) === todayKey || i.writtenAt.slice(0, 10) === todayKey,
-    ).length;
-    const winsCount =
-      data.developments.counts.milestones +
-      data.developments.counts.outcomes +
-      data.developments.counts.progressEvents;
-    const parts: string[] = [];
-    if (todayCount > 0) parts.push(`${todayCount} ${todayCount === 1 ? "update" : "updates"} today`);
-    if (winsCount > 0) parts.push(`${winsCount} ${winsCount === 1 ? "step forward" : "steps forward"} recently`);
-    return parts.length ? parts.join(" · ") : null;
-  }, [data]);
+  const progressHighlights = useMemo(() => {
+    if (!snap) return [];
+    return (snap.progressHighlights || []).slice(0, 3);
+  }, [snap]);
 
   const isBrandNew =
     Boolean(snap) &&
     focusActivities.length === 0 &&
     (snap?.attentionItems.length ?? 0) === 0 &&
-    (data?.developments.items.length ?? 0) === 0 &&
+    progressHighlights.length === 0 &&
     (snap?.discoveries.length ?? 0) === 0;
 
   const visibleAttention = snap
@@ -155,39 +149,26 @@ export default function HomePage() {
     : [];
 
   return (
-    <div className="mx-auto w-full max-w-[1320px] px-6 py-8 md:px-10 md:py-10 space-y-10">
-      {/* Header */}
-      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div className="space-y-1.5">
+    <div className="mx-auto w-full max-w-[1320px] px-6 py-7 md:px-10 md:py-9 space-y-9">
+      {/* A. Personal Greeting — compact, no filler */}
+      <header className="flex flex-wrap items-baseline justify-between gap-3">
+        <div>
           <p className="text-sm font-medium text-muted">
             {format(today, "EEEE, MMMM d")}
           </p>
-          <h1 className="text-4xl md:text-5xl font-serif font-medium text-foreground tracking-tight">
+          <h1 className="text-3xl md:text-4xl font-serif font-medium text-foreground tracking-tight mt-0.5">
             {greetingForHour(today.getHours())}
           </h1>
-          {momentumText && (
-            <p className="text-sm font-medium text-[var(--sage-ink)] inline-flex items-center gap-1.5 pt-1">
-              <CheckCircle2 size={15} /> {momentumText}
-            </p>
-          )}
         </div>
-        <div className="flex items-center gap-2.5 text-sm">
-          <Link
-            href="/journal"
-            className="august-pill rounded-xl px-4 py-2.5 font-medium"
-          >
-            Write in Journal
-          </Link>
-          <Link
-            href="/tasks"
-            className="august-pill rounded-xl px-4 py-2.5 font-medium"
-          >
-            Tasks
-          </Link>
-        </div>
+        <Link
+          href="/journey"
+          className="text-sm text-muted hover:text-accent transition-colors inline-flex items-center gap-1"
+        >
+          Journey <ArrowRight size={14} />
+        </Link>
       </header>
 
-      {/* Capture + Instant 1-tap reward */}
+      {/* F. Contextual Quick Capture */}
       <section aria-label="Quick capture" className="space-y-3">
         <QuickCapture
           value={captureDraft}
@@ -230,32 +211,21 @@ export default function HomePage() {
         </div>
       ) : loading ? (
         <p className="flex items-center gap-2.5 text-base text-muted py-10" role="status">
-          <Loader2 size={18} className="animate-spin text-accent" /> Gathering where you left off…
+          <Loader2 size={18} className="animate-spin text-accent" /> Loading…
         </p>
       ) : data && snap ? (
         <>
-          {data.sample && (
-            <div className="august-card rounded-2xl px-5 py-4 text-sm text-muted">
-              Memory indexing is still initializing. Your notes remain safe in{" "}
-              <Link href="/journal" className="underline text-accent font-medium">
-                Journal
-              </Link>
-              .
-            </div>
-          )}
-
-          {/* Brand-new frictionless onboarding — never asks for personal disclosure */}
           {isBrandNew ? (
-            <section className="august-card rounded-3xl p-8 md:p-10 space-y-6">
-              <div className="max-w-2xl space-y-2.5">
-                <h2 className="text-2xl md:text-3xl font-serif font-medium text-foreground">
+            <section className="august-card rounded-3xl p-8 space-y-5">
+              <div className="max-w-xl space-y-2">
+                <h2 className="text-2xl font-serif font-medium text-foreground">
                   Start with a single sentence.
                 </h2>
                 <p className="text-base leading-relaxed text-muted">
-                  You don’t need to set up folders, projects, or a profile. Just drop one quick update, decision, or thought above — August keeps the thread so you can pick it back up anytime.
+                  Drop an update, decision, or thought above — August remembers where you left off so you don’t have to.
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2.5">
+              <div className="flex flex-wrap gap-2">
                 {STARTER_CHIPS.map((chip) => (
                   <button
                     key={chip}
@@ -270,15 +240,70 @@ export default function HomePage() {
             </section>
           ) : (
             <>
-              {/* 1. Needs Your Attention — calm, concise, max 3 */}
+              {/* B. Meaningful Progress — grounded wins & before/after comparisons */}
+              {progressHighlights.length > 0 && (
+                <section aria-labelledby="progress-heading" className="space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2
+                      id="progress-heading"
+                      className="text-lg font-serif font-medium text-foreground flex items-center gap-2"
+                    >
+                      <TrendingUp size={17} className="text-[var(--sage-ink)]" /> Meaningful progress
+                    </h2>
+                    <Link
+                      href="/journey"
+                      className="text-sm text-muted hover:text-accent inline-flex items-center gap-1"
+                    >
+                      Timeline <ArrowRight size={14} />
+                    </Link>
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    {progressHighlights.map((item) => (
+                      <Link
+                        key={item.id}
+                        href={`/activities/${encodeURIComponent(item.activityId)}`}
+                        className="august-card august-card-interactive rounded-2xl p-5 flex flex-col justify-between gap-3"
+                      >
+                        <div className="space-y-2">
+                          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--sage-ink)]">
+                            {item.activityName}
+                          </span>
+                          {item.comparison ? (
+                            <div className="space-y-2 text-sm">
+                              <p className="text-muted leading-snug">
+                                <span className="font-medium text-foreground/70">
+                                  {item.comparison.earlierLabel}:
+                                </span>{" "}
+                                {item.comparison.earlierText}
+                              </p>
+                              <p className="text-foreground font-medium leading-snug">
+                                <span className="text-[var(--sage-ink)]">
+                                  {item.comparison.nowLabel}:
+                                </span>{" "}
+                                {item.comparison.nowText}
+                              </p>
+                            </div>
+                          ) : (
+                            <p className="text-[15px] font-medium leading-snug text-foreground">
+                              {item.headline}
+                            </p>
+                          )}
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* C. Needs Your Attention — 2–3 crisp actionable items */}
               {visibleAttention.length > 0 && (
-                <section aria-labelledby="attention-heading" className="space-y-4">
+                <section aria-labelledby="attention-heading" className="space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <h2
                       id="attention-heading"
-                      className="text-xl font-serif font-medium text-foreground flex items-center gap-2.5"
+                      className="text-lg font-serif font-medium text-foreground flex items-center gap-2"
                     >
-                      <Bell size={18} className="text-accent" /> Needs your attention
+                      <Bell size={17} className="text-accent" /> Needs your attention
                     </h2>
                     {snap.attentionItems.length > 3 && (
                       <button
@@ -286,153 +311,183 @@ export default function HomePage() {
                         onClick={() => setShowAllAttention((v) => !v)}
                         className="text-sm text-muted hover:text-accent cursor-pointer"
                       >
-                        {showAllAttention ? "Show fewer" : `Show all (${snap.attentionItems.length})`}
+                        {showAllAttention ? "Show fewer" : `View all (${snap.attentionItems.length})`}
                       </button>
                     )}
                   </div>
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                    {visibleAttention.map((item) => (
-                      <div
-                        key={item.id}
-                        className="august-card rounded-2xl p-5 flex flex-col justify-between gap-4"
-                      >
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <Link
-                              href={`/activities/${encodeURIComponent(item.activityId)}`}
-                              className="text-base font-semibold text-foreground hover:text-accent transition-colors truncate"
-                            >
-                              {item.activityName}
-                            </Link>
-                            {item.gapDays !== null && (
-                              <span className="text-xs text-muted shrink-0">
-                                {formatGap(item.gapDays)}
+                    {visibleAttention.map((item) => {
+                      const isVerify = item.kind === "verification_pending";
+                      const isPlan =
+                        item.kind === "commitment_followup" || item.kind === "return_intention";
+                      return (
+                        <div
+                          key={item.id}
+                          className="august-card rounded-2xl p-5 flex flex-col justify-between gap-4"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-base font-semibold text-foreground truncate">
+                                {item.activityName}
                               </span>
+                              {item.gapDays !== null && (
+                                <span className="text-xs text-muted shrink-0">
+                                  {formatGap(item.gapDays)}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[15px] leading-snug text-foreground/90 line-clamp-2">
+                              {item.summary}
+                            </p>
+                            {openAttentionSource === item.id && (
+                              <div className="pt-2 space-y-1.5">
+                                {item.sources.map((s) => (
+                                  <blockquote
+                                    key={s.observationId}
+                                    className="text-xs text-muted border-l-2 border-accent pl-2.5"
+                                  >
+                                    {s.quote}
+                                  </blockquote>
+                                ))}
+                              </div>
                             )}
                           </div>
-                          <p className="text-[15px] leading-relaxed text-foreground/90 line-clamp-3">
-                            {item.summary}
-                          </p>
-                          {openAttentionSource === item.id && (
-                            <div className="pt-2 space-y-2">
-                              {item.sources.map((s) => (
-                                <blockquote
-                                  key={s.observationId}
-                                  className="text-sm text-muted border-l-2 border-accent pl-3"
-                                >
-                                  {s.quote}
-                                </blockquote>
-                              ))}
-                            </div>
-                          )}
+
+                          <div className="flex items-center gap-2 pt-2 border-t border-border/60">
+                            {isPlan ? (
+                              <Link
+                                href={`/activities/${encodeURIComponent(item.activityId)}`}
+                                className="august-pill rounded-lg px-3 py-1.5 text-xs font-semibold"
+                              >
+                                Continue
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busyId === item.id}
+                                onClick={() =>
+                                  handleAttention(
+                                    item.id,
+                                    "resolved",
+                                    isVerify
+                                      ? `Marked ${item.activityName} tested.`
+                                      : `Resolved for ${item.activityName}.`,
+                                  )
+                                }
+                                className="august-pill rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                              >
+                                {isVerify ? "Mark tested" : "Resolve"}
+                              </button>
+                            )}
+                            {!isPlan && (
+                              <Link
+                                href={`/activities/${encodeURIComponent(item.activityId)}`}
+                                className="rounded-lg px-2.5 py-1.5 text-xs text-muted hover:text-foreground"
+                              >
+                                Open
+                              </Link>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busyId === item.id}
+                              onClick={() =>
+                                handleAttention(
+                                  item.id,
+                                  `deferred:${new Date(Date.now() + 3 * 86400000).toISOString()}`,
+                                )
+                              }
+                              className="rounded-lg px-2 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
+                            >
+                              {isPlan ? "Defer" : "Later"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenAttentionSource(
+                                  openAttentionSource === item.id ? null : item.id,
+                                )
+                              }
+                              className="rounded-lg px-2 py-1.5 text-xs text-muted hover:text-accent cursor-pointer"
+                            >
+                              {openAttentionSource === item.id ? "Hide" : "Source"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === item.id}
+                              onClick={() => handleAttention(item.id, "dismissed")}
+                              aria-label={`Dismiss ${item.title}`}
+                              className="ml-auto rounded-lg p-1 text-muted hover:text-foreground cursor-pointer"
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2 pt-3 border-t border-border/60">
-                          <button
-                            type="button"
-                            disabled={busyId === item.id}
-                            onClick={() => handleAttention(item.id, "resolved", item.activityName)}
-                            className="august-pill rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer"
-                          >
-                            Done
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === item.id}
-                            onClick={() =>
-                              handleAttention(
-                                item.id,
-                                `deferred:${new Date(Date.now() + 3 * 86400000).toISOString()}`,
-                              )
-                            }
-                            className="rounded-lg px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
-                          >
-                            Later
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOpenAttentionSource(
-                                openAttentionSource === item.id ? null : item.id,
-                              )
-                            }
-                            className="rounded-lg px-2.5 py-1.5 text-xs text-muted hover:text-accent cursor-pointer"
-                          >
-                            {openAttentionSource === item.id ? "Hide" : "Source"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === item.id}
-                            onClick={() => handleAttention(item.id, "dismissed")}
-                            aria-label={`Dismiss ${item.title}`}
-                            className="ml-auto rounded-lg p-1.5 text-muted hover:text-foreground cursor-pointer"
-                          >
-                            <X size={15} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               )}
 
-              {/* 2. Where You Left Off — Pinned + Active Ongoing with 1-tap actions */}
+              {/* D. My Current Activities — recognizable, compact, 1–3 quick actions, zero technical metadata */}
               {focusActivities.length > 0 && (
-                <section aria-labelledby="ongoing-heading" className="space-y-4">
+                <section aria-labelledby="activities-heading" className="space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <h2
-                      id="ongoing-heading"
-                      className="text-xl font-serif font-medium text-foreground"
+                      id="activities-heading"
+                      className="text-lg font-serif font-medium text-foreground"
                     >
-                      Where you left off
+                      My current activities
                     </h2>
                     <Link
-                      href="/activities"
+                      href="/world"
                       className="text-sm text-muted hover:text-accent inline-flex items-center gap-1"
                     >
-                      All activities <ArrowRight size={14} />
+                      My World <ArrowRight size={14} />
                     </Link>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                     {focusActivities.slice(0, 6).map((act) => {
-                      const quickPills = (act.quickActions || []).slice(0, 2);
+                      const quickPills = (act.quickActions || []).slice(0, 3);
+                      const initial = act.name.trim().charAt(0).toUpperCase() || "A";
                       return (
                         <Link
                           key={act.activityId}
                           href={`/activities/${encodeURIComponent(act.activityId)}`}
-                          className="august-card august-card-interactive group rounded-2xl p-6 flex flex-col gap-3"
+                          className="august-card august-card-interactive group rounded-2xl p-5 flex flex-col gap-3"
                         >
-                          <div className="flex items-start justify-between gap-3">
-                            <h3 className="text-lg font-semibold text-foreground group-hover:text-accent transition-colors flex items-center gap-2 min-w-0">
-                              {act.pinned && <Pin size={14} className="text-accent shrink-0" />}
-                              <span className="truncate">{act.name}</span>
-                            </h3>
-                            <span className="text-xs text-muted shrink-0">
-                              {formatGap(act.gapDays)}
+                          <div className="flex items-center gap-3">
+                            <span
+                              aria-hidden="true"
+                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-semibold ${identityTone(
+                                act.name,
+                              )}`}
+                            >
+                              {initial}
                             </span>
-                          </div>
-
-                          <p className="text-[15px] leading-relaxed text-muted line-clamp-2">
-                            {act.lastSummary}
-                          </p>
-
-                          {(act.plannedNext || act.unresolvedIssueCount > 0) && (
-                            <div className="text-xs text-muted/90 space-y-1">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-base font-semibold text-foreground group-hover:text-accent transition-colors flex items-center gap-1.5 min-w-0">
+                                  {act.pinned && <Pin size={12} className="text-accent shrink-0" />}
+                                  <span className="truncate">{act.name}</span>
+                                </h3>
+                                <span className="text-xs text-muted shrink-0">
+                                  {formatGap(act.gapDays)}
+                                </span>
+                              </div>
                               {act.unresolvedIssueCount > 0 && (
-                                <p className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
-                                  <AlertCircle size={13} /> {act.unresolvedIssueCount} open{" "}
-                                  {act.unresolvedIssueCount === 1 ? "issue" : "issues"}
-                                </p>
-                              )}
-                              {act.plannedNext && (
-                                <p className="truncate text-foreground/80">
-                                  Next: {act.plannedNext}
+                                <p className="inline-flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400 font-medium">
+                                  <AlertCircle size={12} /> {act.unresolvedIssueCount} open
                                 </p>
                               )}
                             </div>
-                          )}
+                          </div>
+
+                          <p className="text-sm leading-relaxed text-muted line-clamp-2">
+                            {act.lastSummary}
+                          </p>
 
                           {quickPills.length > 0 && (
-                            <div className="mt-auto pt-3 flex flex-wrap items-center gap-2">
+                            <div className="mt-auto pt-1 flex flex-wrap items-center gap-1.5">
                               {quickPills.map((label) => {
                                 const tapKey = `${act.activityId}:${label}`;
                                 return (
@@ -448,7 +503,7 @@ export default function HomePage() {
                                     {busyId === tapKey ? (
                                       <Loader2 size={11} className="animate-spin" />
                                     ) : (
-                                      <Zap size={11} className="opacity-70" />
+                                      <Zap size={11} className="opacity-65" />
                                     )}
                                     {label}
                                   </button>
@@ -463,126 +518,42 @@ export default function HomePage() {
                 </section>
               )}
 
-              {/* 3. Quiet Progress & One Meaningful Rediscovery */}
-              <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
-                <section aria-labelledby="devs-heading" className="xl:col-span-7 space-y-4">
-                  <div className="flex items-center justify-between">
+              {/* E. Personal Discovery — 1–2 genuine memories only; omitted completely when empty */}
+              {snap.discoveries.length > 0 && (
+                <section aria-labelledby="discovery-heading" className="space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
                     <h2
-                      id="devs-heading"
-                      className="text-xl font-serif font-medium text-foreground"
+                      id="discovery-heading"
+                      className="text-lg font-serif font-medium text-foreground flex items-center gap-2"
                     >
-                      Recent progress &amp; updates
+                      <Sparkles size={17} className="text-accent" /> From your memory
                     </h2>
                     <Link
-                      href="/history"
+                      href="/memories?tab=discover"
                       className="text-sm text-muted hover:text-accent inline-flex items-center gap-1"
                     >
-                      Timeline <ArrowRight size={14} />
+                      Explore <ArrowRight size={14} />
                     </Link>
                   </div>
-                  {data.developments.items.length ? (
-                    <div className="august-card rounded-2xl divide-y divide-border/60">
-                      {data.developments.items.slice(0, 5).map((dev, idx) => (
-                        <Link
-                          key={`${dev.activityId}-${idx}`}
-                          href={`/activities/${encodeURIComponent(dev.activityId)}`}
-                          className="block px-5 py-4 hover:bg-[var(--surface-subtle)]/60 first:rounded-t-2xl last:rounded-b-2xl transition-colors"
-                        >
-                          <div className="flex items-baseline justify-between gap-3">
-                            <span className="text-base font-medium text-foreground truncate">
-                              {dev.activityName}
-                            </span>
-                            <span className="text-xs text-muted shrink-0">
-                              {new Date(dev.at).toLocaleDateString(undefined, {
-                                month: "short",
-                                day: "numeric",
-                              })}
-                            </span>
-                          </div>
-                          <p className="text-[15px] leading-relaxed text-muted mt-1 line-clamp-2">
-                            {dev.summary}
-                          </p>
-                        </Link>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="august-card rounded-2xl p-6 text-sm text-muted">
-                      Concrete progress, decisions, and sessions appear here as you log updates.
-                    </p>
-                  )}
-                </section>
-
-                <section aria-labelledby="disc-heading" className="xl:col-span-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2
-                      id="disc-heading"
-                      className="text-xl font-serif font-medium text-foreground flex items-center gap-2"
-                    >
-                      <Sparkles size={17} className="text-accent" /> Worth revisiting
-                    </h2>
-                    <Link
-                      href="/discover"
-                      className="text-sm text-muted hover:text-accent inline-flex items-center gap-1"
-                    >
-                      Discover <ArrowRight size={14} />
-                    </Link>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {snap.discoveries.slice(0, 2).map((d) => (
+                      <Link
+                        key={d.id}
+                        href={`/activities/${encodeURIComponent(d.activityId)}`}
+                        className="august-card august-card-interactive rounded-2xl p-5 space-y-1.5"
+                      >
+                        <span className="text-base font-semibold text-foreground block truncate">
+                          {d.title}
+                        </span>
+                        <p className="text-sm leading-relaxed text-muted line-clamp-2">
+                          {d.summary}
+                        </p>
+                        <p className="text-xs text-muted/80">{d.why}</p>
+                      </Link>
+                    ))}
                   </div>
-                  {snap.discoveries.length ? (
-                    <div className="space-y-3">
-                      {snap.discoveries.slice(0, 3).map((d) => (
-                        <Link
-                          key={d.id}
-                          href={`/activities/${encodeURIComponent(d.activityId)}`}
-                          className="august-card august-card-interactive block rounded-2xl p-5 space-y-1.5"
-                        >
-                          <span className="text-base font-semibold text-foreground block truncate">
-                            {d.title}
-                          </span>
-                          <p className="text-sm leading-relaxed text-muted line-clamp-2">
-                            {d.summary}
-                          </p>
-                          <p className="text-xs text-muted/80">{d.why}</p>
-                        </Link>
-                      ))}
-                    </div>
-                  ) : data.forgotten.length ? (
-                    <div className="space-y-3">
-                      {data.forgotten.slice(0, 3).map((item) => (
-                        <div
-                          key={item.id}
-                          className="august-card rounded-2xl p-5 flex items-start justify-between gap-3"
-                        >
-                          <div className="min-w-0 space-y-1">
-                            <Link
-                              href={`/activities/${encodeURIComponent(item.activityId)}`}
-                              className="text-base font-semibold text-foreground hover:text-accent transition-colors block truncate"
-                            >
-                              {item.name}
-                            </Link>
-                            <p className="text-sm text-muted line-clamp-2">{item.summary}</p>
-                            <p className="text-xs text-muted/80 flex items-center gap-1.5 pt-0.5">
-                              <Clock size={12} /> Last touched {item.gapDays}d ago
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleDismissForgotten(item.id)}
-                            disabled={busyId === item.id}
-                            aria-label={`Dismiss ${item.name}`}
-                            className="rounded-lg p-1.5 text-muted hover:text-foreground cursor-pointer shrink-0"
-                          >
-                            <X size={15} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="august-card rounded-2xl p-6 text-sm text-muted">
-                      Older interests, milestones, and cross-project connections appear here once your history grows.
-                    </p>
-                  )}
                 </section>
-              </div>
+              )}
             </>
           )}
         </>

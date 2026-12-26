@@ -112,6 +112,22 @@ export type PersonalDiscovery = {
   sources: ActivitySourceRef[];
 };
 
+export type ProgressHighlight = {
+  id: string;
+  activityId: string;
+  activityName: string;
+  kind: "comparison" | "milestone" | "outcome" | "resolution" | "decision" | "progress";
+  headline: string;
+  comparison?: {
+    earlierLabel: string;
+    earlierText: string;
+    nowLabel: string;
+    nowText: string;
+  };
+  at: string;
+  sources: ActivitySourceRef[];
+};
+
 export type ActivitySourceRef = {
   noteId: string;
   observationId: string;
@@ -288,6 +304,7 @@ export type LifeSnapshot = {
   exploring: ResumeSnapshot[];
   attentionItems: AttentionItem[];
   discoveries: PersonalDiscovery[];
+  progressHighlights?: ProgressHighlight[];
   pausedCount: number;
   archivedCount: number;
   concludedCount: number;

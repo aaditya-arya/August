@@ -229,6 +229,22 @@ export type PersonalDiscovery = {
   sources: SourceRef[];
 };
 
+export type ProgressHighlight = {
+  id: string;
+  activityId: string;
+  activityName: string;
+  kind: "comparison" | "milestone" | "outcome" | "resolution" | "decision" | "progress";
+  headline: string;
+  comparison?: {
+    earlierLabel: string;
+    earlierText: string;
+    nowLabel: string;
+    nowText: string;
+  };
+  at: string;
+  sources: SourceRef[];
+};
+
 export type LifeSnapshot = {
   generatedAt: string;
   /** Backwards-compatible combined active list: pinned + eligible ongoing activities. */
@@ -240,6 +256,7 @@ export type LifeSnapshot = {
   exploring: ResumeSnapshot[];
   attentionItems: AttentionItem[];
   discoveries: PersonalDiscovery[];
+  progressHighlights: ProgressHighlight[];
   pausedCount: number;
   archivedCount: number;
   concludedCount: number;
@@ -2038,6 +2055,120 @@ export function getGlobalActivityHistory(
   return { entries: sliced, totalCount: entries.length, days };
 }
 
+function relativePeriodLabel(daysAgo: number | null): string {
+  if (daysAgo === null || daysAgo <= 0) return "Today";
+  if (daysAgo === 1) return "Yesterday";
+  if (daysAgo <= 4) return `${daysAgo} days ago`;
+  if (daysAgo <= 10) return "Last week";
+  if (daysAgo <= 24) return `${Math.round(daysAgo / 7)} weeks ago`;
+  return "Earlier";
+}
+
+/**
+ * Grounded Meaningful Progress highlights for Home (Part 5B).
+ * Surfaces concrete milestones, outcomes, resolved issues, decisions, and
+ * concise historical before/after comparisons when supported by evidence.
+ * Never invents percentages or manufactures accomplishments.
+ */
+export function getMeaningfulProgress(
+  world: ProjectedWorld,
+  options: ActivityOptions = {},
+): ProgressHighlight[] {
+  const now = options.now || new Date();
+  const windowDays = options.recentDays ?? 14;
+  const sinceMs = now.getTime() - windowDays * MS_PER_DAY;
+  const activities = buildActivities(world, options);
+  const highlights: ProgressHighlight[] = [];
+
+  for (const a of activities) {
+    if (normalizeNameToken(a.owner) !== "self") continue;
+
+    const concreteEntries = a.history.filter(
+      (h) =>
+        !isBackgroundIntroduction({ quote: h.source.quote, summary: h.summary, intent: h.intent }) &&
+        (h.outcome ||
+          h.role === "milestone" ||
+          h.role === "resolution" ||
+          h.role === "decision" ||
+          h.progress),
+    );
+    if (!concreteEntries.length) continue;
+
+    const recentConcrete = concreteEntries.filter((h) => {
+      const ms = Date.parse(h.occurredAt);
+      return Number.isFinite(ms) ? ms >= sinceMs : true;
+    });
+    const latest = recentConcrete.at(-1);
+    if (!latest) continue;
+
+    // Look for an earlier distinct entry (>= 2 days before latest) for a grounded comparison
+    const latestMs = Date.parse(latest.occurredAt);
+    const earlier = a.history.find((h) => {
+      if (h.observationId === latest.observationId) return false;
+      const ms = Date.parse(h.occurredAt);
+      if (!Number.isFinite(ms) || !Number.isFinite(latestMs)) return false;
+      if (latestMs - ms < 2 * MS_PER_DAY) return false;
+      return h.summary.toLowerCase() !== latest.summary.toLowerCase();
+    });
+
+    const latestText = humanizeSummary(
+      latest.outcomeSummary || latest.progressSummary || latest.summary,
+    );
+    if (earlier) {
+      const earlierText = humanizeSummary(earlier.summary);
+      const earlierDays = diffDays(earlier.occurredAt, now);
+      const nowDays = diffDays(latest.occurredAt, now);
+      highlights.push({
+        id: `prog:cmp:${a.id}:${latest.observationId}`,
+        activityId: a.id,
+        activityName: a.name,
+        kind: "comparison",
+        headline: latestText,
+        comparison: {
+          earlierLabel: relativePeriodLabel(earlierDays),
+          earlierText: truncateClean(earlierText, 110),
+          nowLabel: relativePeriodLabel(nowDays),
+          nowText: truncateClean(latestText, 110),
+        },
+        at: latest.occurredAt,
+        sources: [earlier.source, latest.source],
+      });
+    } else {
+      const kind: ProgressHighlight["kind"] = latest.outcome
+        ? "outcome"
+        : latest.role === "milestone"
+          ? "milestone"
+          : latest.role === "resolution"
+            ? "resolution"
+            : latest.role === "decision"
+              ? "decision"
+              : "progress";
+      highlights.push({
+        id: `prog:${kind}:${a.id}:${latest.observationId}`,
+        activityId: a.id,
+        activityName: a.name,
+        kind,
+        headline: truncateClean(latestText, 140),
+        at: latest.occurredAt,
+        sources: [latest.source],
+      });
+    }
+  }
+
+  // Prefer grounded comparisons, outcomes, and milestones, then recency
+  const rank: Record<ProgressHighlight["kind"], number> = {
+    comparison: 5,
+    outcome: 4,
+    milestone: 3,
+    resolution: 3,
+    decision: 2,
+    progress: 1,
+  };
+  return highlights
+    .sort((a, b) => rank[b.kind] - rank[a.kind] || b.at.localeCompare(a.at))
+    .slice(0, 6);
+}
+
 /** A. What is currently happening in my life? */
 export function getCurrentLifeSnapshot(
   world: ProjectedWorld,
@@ -2092,6 +2223,7 @@ export function getCurrentLifeSnapshot(
 
   const attentionItems = getAttentionItems(world, options);
   const discoveries = getPersonalDiscoveries(world, options);
+  const progressHighlights = getMeaningfulProgress(world, options);
   const recentAreas = world.groups
     .slice(0, 8)
     .map((g) => ({ path: g.path, count: g.items.length, latestAt: g.at }));
@@ -2106,6 +2238,7 @@ export function getCurrentLifeSnapshot(
     exploring,
     attentionItems,
     discoveries,
+    progressHighlights,
     pausedCount: activities.filter((a) => a.lifecycle === "paused").length,
     archivedCount: activities.filter((a) => a.lifecycle === "archived").length,
     concludedCount: activities.filter((a) => a.lifecycle === "concluded").length,

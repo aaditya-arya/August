@@ -102,6 +102,23 @@ private val hubJson = Json { ignoreUnknownKeys = true; coerceInputValues = true 
 
 @Serializable private data class DevsDto(val items: List<DevItemDto> = emptyList())
 
+@Serializable private data class ProgressComparisonDto(
+    val earlierLabel: String = "",
+    val earlierText: String = "",
+    val nowLabel: String = "",
+    val nowText: String = "",
+)
+
+@Serializable private data class ProgressHighlightDto(
+    val id: String = "",
+    val activityId: String = "",
+    val activityName: String = "",
+    val kind: String = "",
+    val headline: String = "",
+    val comparison: ProgressComparisonDto? = null,
+    val at: String = "",
+)
+
 @Serializable private data class LifeSnapDto(
     val pinnedActivities: List<ResumeSnapDto> = emptyList(),
     val ongoingActivities: List<ResumeSnapDto> = emptyList(),
@@ -109,6 +126,7 @@ private val hubJson = Json { ignoreUnknownKeys = true; coerceInputValues = true 
     val finiteTasks: List<ResumeSnapDto> = emptyList(),
     val attentionItems: List<AttentionDto> = emptyList(),
     val discoveries: List<DiscoveryDto> = emptyList(),
+    val progressHighlights: List<ProgressHighlightDto> = emptyList(),
     val universeEntityCount: Int = 0,
 )
 
@@ -207,10 +225,10 @@ private val hubJson = Json { ignoreUnknownKeys = true; coerceInputValues = true 
 @Serializable private data class MemoryMatchDto(val activityId: String = "", val name: String = "", val nature: String = "", val lifecycle: String = "", val excerpt: String = "")
 @Serializable private data class MemoriesRespDto(val matches: List<MemoryMatchDto> = emptyList())
 
-private enum class HubSection(val label: String) {
+internal enum class HubSection(val label: String) {
     Overview("Home"),
     Activities("Activities"),
-    History("History"),
+    History("Timeline"),
     Discover("Discover"),
     Search("Search"),
 }
@@ -221,13 +239,16 @@ internal fun ActivityHubScreen(
     fetchView: suspend (String, Map<String, String>) -> String,
     mutate: suspend (String, String, String) -> String,
     quickLog: suspend (String, String) -> Unit,
+    initialSection: HubSection = HubSection.Overview,
+    showSectionTabs: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
-    var section by remember { mutableStateOf(HubSection.Overview) }
+    var section by remember(initialSection) { mutableStateOf(initialSection) }
     var selectedActivityId by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var showAllAttention by remember { mutableStateOf(false) }
 
     var overview by remember { mutableStateOf<OverviewRespDto?>(null) }
     var activities by remember { mutableStateOf<List<ActivityItemDto>>(emptyList()) }
@@ -370,19 +391,21 @@ internal fun ActivityHubScreen(
                 }
             }
         }
-        item {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                HubSection.entries.forEach { tab ->
-                    FilterChip(
-                        selected = section == tab,
-                        onClick = { section = tab; notice = null },
-                        label = { Text(tab.label, fontSize = 12.sp) },
-                        colors = GlassChipColors(),
-                        border = glassChipBorder(section == tab),
-                    )
+        if (showSectionTabs) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    HubSection.entries.forEach { tab ->
+                        FilterChip(
+                            selected = section == tab,
+                            onClick = { section = tab; notice = null },
+                            label = { Text(tab.label, fontSize = 12.sp) },
+                            colors = GlassChipColors(),
+                            border = glassChipBorder(section == tab),
+                        )
+                    }
                 }
             }
         }
@@ -409,49 +432,83 @@ internal fun ActivityHubScreen(
             HubSection.Overview -> {
                 val snap = overview?.snapshot
                 if (snap != null) {
-                    if (snap.attentionItems.isNotEmpty()) {
-                        item { Text("Needs your attention (${snap.attentionItems.size})", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk()) }
-                        items(snap.attentionItems, key = { it.id }) { attn ->
-                            var showSrc by remember(attn.id) { mutableStateOf(false) }
-                            GlassCard(Modifier.fillMaxWidth()) {
+                    // B. Meaningful Progress (grounded wins + before/after comparisons)
+                    if (snap.progressHighlights.isNotEmpty()) {
+                        item {
+                            Text("Meaningful progress", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
+                        }
+                        items(snap.progressHighlights.take(3), key = { it.id }) { prog ->
+                            GlassCard(Modifier.fillMaxWidth(), onClick = { selectedActivityId = prog.activityId }) {
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(attn.title, style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
-                                    Text(attn.summary, style = MaterialTheme.typography.bodyMedium, color = surfacePrimaryInk())
-                                    Text(attn.why, style = MaterialTheme.typography.bodySmall, color = surfaceSecondaryInk())
-                                    if (showSrc) {
-                                        attn.sources.forEach { src ->
-                                            Text("“${src.quote}”", style = MaterialTheme.typography.bodySmall, color = surfaceMutedInk())
-                                        }
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        TextButton({ showSrc = !showSrc }) { Text(if (showSrc) "Hide source" else "Show source", fontSize = 11.sp) }
-                                        TextButton({ runAction("attention_state", attn.id, "resolved", "Marked resolved") }) { Text("Resolve", fontSize = 11.sp) }
-                                        TextButton({
-                                            val defer = Instant.now().plus(3, ChronoUnit.DAYS).toString()
-                                            runAction("attention_state", attn.id, "deferred:$defer", "Deferred 3 days")
-                                        }) { Text("Defer 3d", fontSize = 11.sp) }
-                                        TextButton({ runAction("attention_state", attn.id, "dismissed", "Dismissed") }) { Text("Dismiss", fontSize = 11.sp) }
+                                    Text(prog.activityName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                    val cmp = prog.comparison
+                                    if (cmp != null) {
+                                        Text("${cmp.earlierLabel}: ${cmp.earlierText}", style = MaterialTheme.typography.bodySmall, color = surfaceSecondaryInk())
+                                        Text("${cmp.nowLabel}: ${cmp.nowText}", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = surfacePrimaryInk())
+                                    } else {
+                                        Text(prog.headline, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = surfacePrimaryInk())
                                     }
                                 }
                             }
                         }
                     }
 
-                    val featured = snap.pinnedActivities + snap.ongoingActivities
-                    item {
-                        Text(
-                            "Ongoing activities (${featured.size} · ${snap.universeEntityCount} in Universe)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = surfacePrimaryInk(),
-                        )
+                    // C. Needs Your Attention (max 3 initially with View all)
+                    if (snap.attentionItems.isNotEmpty()) {
+                        val visibleAttn = if (showAllAttention) snap.attentionItems else snap.attentionItems.take(3)
+                        item {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Needs your attention", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
+                                if (snap.attentionItems.size > 3) {
+                                    TextButton({ showAllAttention = !showAllAttention }) {
+                                        Text(if (showAllAttention) "Show fewer" else "View all (${snap.attentionItems.size})", fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                        items(visibleAttn, key = { it.id }) { attn ->
+                            var showSrc by remember(attn.id) { mutableStateOf(false) }
+                            val isVerify = attn.kind == "verification_pending"
+                            val isPlan = attn.kind == "commitment_followup" || attn.kind == "return_intention"
+                            GlassCard(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(attn.activityName, style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
+                                    Text(attn.summary, style = MaterialTheme.typography.bodyMedium, color = surfacePrimaryInk(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    if (showSrc) {
+                                        attn.sources.forEach { src ->
+                                            Text("“${src.quote}”", style = MaterialTheme.typography.bodySmall, color = surfaceMutedInk())
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (isPlan) {
+                                            TextButton({ selectedActivityId = attn.activityId }) { Text("Continue", fontSize = 12.sp) }
+                                        } else {
+                                            TextButton({ runAction("attention_state", attn.id, "resolved", if (isVerify) "Marked tested" else "Resolved") }) {
+                                                Text(if (isVerify) "Mark tested" else "Resolve", fontSize = 12.sp)
+                                            }
+                                            TextButton({ selectedActivityId = attn.activityId }) { Text("Open", fontSize = 12.sp) }
+                                        }
+                                        TextButton({
+                                            val defer = Instant.now().plus(3, ChronoUnit.DAYS).toString()
+                                            runAction("attention_state", attn.id, "deferred:$defer", "Deferred")
+                                        }) { Text(if (isPlan) "Defer" else "Later", fontSize = 12.sp) }
+                                        TextButton({ showSrc = !showSrc }) { Text(if (showSrc) "Hide" else "Source", fontSize = 12.sp) }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    if (featured.isEmpty()) {
-                        item { Text("No eligible ongoing activities yet. Tap Activities → New or write in Journal.", style = MaterialTheme.typography.bodyMedium, color = surfaceSecondaryInk()) }
-                    } else {
-                        items(featured.take(8), key = { it.activityId }) { act ->
+
+                    // D. My Current Activities (compact, 1-3 quick actions, zero technical metadata)
+                    val featured = (snap.pinnedActivities + snap.ongoingActivities).distinctBy { it.activityId }
+                    if (featured.isNotEmpty()) {
+                        item {
+                            Text("My current activities", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
+                        }
+                        items(featured.take(6), key = { it.activityId }) { act ->
                             GlassCard(Modifier.fillMaxWidth(), onClick = { selectedActivityId = act.activityId }) {
-                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             (if (act.pinned) "★ " else "") + act.name,
                                             style = MaterialTheme.typography.titleMedium,
@@ -461,26 +518,63 @@ internal fun ActivityHubScreen(
                                             modifier = Modifier.weight(1f),
                                         )
                                         act.gapDays?.let { g ->
-                                            Text(if (g == 0) "today" else "${g}d ago", style = MaterialTheme.typography.bodySmall, color = surfaceMutedInk())
+                                            Text(if (g == 0) "Today" else if (g == 1) "Yesterday" else "${g}d ago", style = MaterialTheme.typography.bodySmall, color = surfaceMutedInk())
                                         }
                                     }
                                     Text(act.lastSummary, style = MaterialTheme.typography.bodyMedium, color = surfaceSecondaryInk(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    if (act.quickActions.isNotEmpty()) {
+                                        Row(
+                                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            act.quickActions.take(3).forEach { label ->
+                                                AssistChip(
+                                                    onClick = {
+                                                        scope.launch {
+                                                            busy = true
+                                                            try {
+                                                                val bucket = Instant.now().toString().take(16)
+                                                                quickLog("${act.name}: $label.", "android-home-qa-${act.activityId}-${label.lowercase()}-$bucket")
+                                                                notice = "Logged \"$label\" for ${act.name}"
+                                                                loadCurrent()
+                                                            } catch (e: CancellationException) {
+                                                                throw e
+                                                            } catch (e: Exception) {
+                                                                error = e.message ?: "Could not log action."
+                                                                busy = false
+                                                            }
+                                                        }
+                                                    },
+                                                    label = { Text(label, fontSize = 12.sp) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (snap.attentionItems.isEmpty() && snap.progressHighlights.isEmpty()) {
+                        item {
+                            GlassCard(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Start with a single sentence.", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
+                                    Text("Tap + below to drop an update, decision, or thought — August keeps track so you don't have to.", style = MaterialTheme.typography.bodyMedium, color = surfaceSecondaryInk())
                                 }
                             }
                         }
                     }
 
-                    val devs = overview?.developments?.items.orEmpty()
-                    if (devs.isNotEmpty()) {
-                        item { Text("Recent developments", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk()) }
-                        items(devs.take(6)) { dev ->
-                            GlassCard(Modifier.fillMaxWidth(), onClick = { selectedActivityId = dev.activityId }) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(dev.activityName, style = MaterialTheme.typography.titleSmall, color = surfacePrimaryInk())
-                                        Text(dev.kind.replace("_", " "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                    }
-                                    Text(dev.summary, style = MaterialTheme.typography.bodySmall, color = surfaceSecondaryInk(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // E. Personal Discovery (1-2 meaningful memories only; omitted if empty)
+                    if (snap.discoveries.isNotEmpty()) {
+                        item {
+                            Text("From your memory", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
+                        }
+                        items(snap.discoveries.take(2), key = { it.id }) { d ->
+                            GlassCard(Modifier.fillMaxWidth(), onClick = { selectedActivityId = d.activityId }) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(d.title, style = MaterialTheme.typography.titleSmall, color = surfacePrimaryInk())
+                                    Text(d.summary, style = MaterialTheme.typography.bodySmall, color = surfaceSecondaryInk(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(d.why, style = MaterialTheme.typography.labelSmall, color = surfaceMutedInk())
                                 }
                             }
                         }

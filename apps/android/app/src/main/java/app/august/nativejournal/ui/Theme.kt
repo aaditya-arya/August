@@ -20,25 +20,25 @@ import androidx.core.view.WindowCompat
 val LocalAugustDark = compositionLocalOf { false }
 val LocalAugustBlueSurface = compositionLocalOf { false }
 
-val StudioCanvasLight = Color(0xFFF5F0E8)
-val StudioCardLight = Color(0xFFFCF9F4)
-val StudioBorderLight = Color(0xFFE3DACB)
-val StudioInkPrimary = Color(0xFF23181C)
-val StudioInkSecondary = Color(0xFF635356)
-val StudioInkMuted = Color(0xFF8C7B7E)
-val StudioBlueAccent = Color(0xFF5C1D35)
-val StudioBlueSoft = Color(0xFFF4E1E7)
-val StudioSageSoft = Color(0xFFDFEBE4)
-val StudioSageInk = Color(0xFF264736)
-val StudioSandSoft = Color(0xFFEDE5D8)
+val StudioCanvasLight = Color(0xFFF8F7F4)
+val StudioCardLight = Color(0xFFFFFFFF)
+val StudioBorderLight = Color(0xFFE8E5DF)
+val StudioInkPrimary = Color(0xFF18181B)
+val StudioInkSecondary = Color(0xFF64626C)
+val StudioInkMuted = Color(0xFF8C8994)
+val StudioBlueAccent = Color(0xFF7C2D4A)
+val StudioBlueSoft = Color(0xFFF9EEF2)
+val StudioSageSoft = Color(0xFFE6F4EC)
+val StudioSageInk = Color(0xFF166534)
+val StudioSandSoft = Color(0xFFF2F0EC)
 val StudioErrorSoft = Color(0xFFFCE6EA)
 val StudioErrorInk = Color(0xFF9E2138)
 
-val StudioCanvasDark = Color(0xFF171315)
-val StudioCardDark = Color(0xFF211B1E)
-val StudioBorderDark = Color(0xFF362C31)
-val StudioInkPrimaryDark = Color(0xFFF5EFE6)
-val StudioInkSecondaryDark = Color(0xFFC2B3B7)
+val StudioCanvasDark = Color(0xFF0C0F16)
+val StudioCardDark = Color(0xFF141925)
+val StudioBorderDark = Color(0xFF222A3A)
+val StudioInkPrimaryDark = Color(0xFFF1F5F9)
+val StudioInkSecondaryDark = Color(0xFF94A3B8)
 
 private val LightColors = lightColorScheme(
     primary = StudioBlueAccent,
@@ -70,32 +70,32 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFE6B5C6),
-    onPrimary = Color(0xFF3B0E21),
-    primaryContainer = Color(0xFF4A1D2F),
-    onPrimaryContainer = Color(0xFFF9E2EA),
-    secondary = Color(0xFFA7C7B4),
-    onSecondary = Color(0xFF13261C),
-    secondaryContainer = Color(0xFF292125),
+    primary = Color(0xFFF08AB0),
+    onPrimary = Color(0xFF280B18),
+    primaryContainer = Color(0xFF2C1927),
+    onPrimaryContainer = Color(0xFFFCE4EE),
+    secondary = Color(0xFF86EFAC),
+    onSecondary = Color(0xFF0B2418),
+    secondaryContainer = Color(0xFF1C2333),
     onSecondaryContainer = StudioInkPrimaryDark,
-    tertiary = Color(0xFFD9B2BF),
-    onTertiary = Color(0xFF351322),
-    tertiaryContainer = Color(0xFF26332B),
-    onTertiaryContainer = Color(0xFFD6EADF),
+    tertiary = Color(0xFFCBD5E1),
+    onTertiary = Color(0xFF0F172A),
+    tertiaryContainer = Color(0xFF132A21),
+    onTertiaryContainer = Color(0xFF86EFAC),
     error = Color(0xFFFF9AAD),
     onError = Color(0xFF470B16),
-    errorContainer = Color(0xFF4F1D29),
+    errorContainer = Color(0xFF3F1622),
     onErrorContainer = Color(0xFFFFDCE1),
     background = StudioCanvasDark,
     onBackground = StudioInkPrimaryDark,
     surface = StudioCardDark,
     onSurface = StudioInkPrimaryDark,
-    surfaceContainerLow = Color(0xFF1B1618),
+    surfaceContainerLow = Color(0xFF0F131D),
     surfaceContainer = StudioCanvasDark,
-    surfaceContainerHigh = Color(0xFF2B2327),
+    surfaceContainerHigh = Color(0xFF1C2333),
     onSurfaceVariant = StudioInkSecondaryDark,
     outline = StudioBorderDark,
-    outlineVariant = Color(0xFF2B2327),
+    outlineVariant = Color(0xFF1C2333),
 )
 
 @Composable
