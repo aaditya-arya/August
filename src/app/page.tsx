@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { QuickCapture } from "@/components/QuickCapture";
 import { ZeroPressureOnboarding } from "@/components/ZeroPressureOnboarding";
+import { ActivityBadge, SectionHeading } from "@/components/ActivityIdentity";
 import {
   notifyUniverseUpdated,
   runUniverseAction,
@@ -36,33 +37,6 @@ function formatGap(days: number | null) {
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
   return `${days}d ago`;
-}
-
-const IDENTITY_TONES = [
-  "bg-rose-500/12 text-rose-700 dark:text-rose-300",
-  "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
-  "bg-sky-500/12 text-sky-700 dark:text-sky-300",
-  "bg-amber-500/12 text-amber-700 dark:text-amber-300",
-  "bg-violet-500/12 text-violet-700 dark:text-violet-300",
-  "bg-teal-500/12 text-teal-700 dark:text-teal-300",
-];
-
-const NAMED_TONES: Record<string, string> = {
-  rose: "bg-rose-500/12 text-rose-700 dark:text-rose-300",
-  emerald: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
-  sky: "bg-sky-500/12 text-sky-700 dark:text-sky-300",
-  amber: "bg-amber-500/12 text-amber-700 dark:text-amber-300",
-  violet: "bg-violet-500/12 text-violet-700 dark:text-violet-300",
-  teal: "bg-teal-500/12 text-teal-700 dark:text-teal-300",
-};
-
-function identityTone(name: string, color?: string) {
-  if (color && NAMED_TONES[color]) return NAMED_TONES[color];
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = (hash * 31 + name.charCodeAt(i)) | 0;
-  }
-  return IDENTITY_TONES[Math.abs(hash) % IDENTITY_TONES.length];
 }
 
 const ONBOARDING_SKIP_KEY = "august-onboarding-skipped";
@@ -307,82 +281,72 @@ export default function HomePage() {
             </section>
           ) : (
             <>
-              {/* B. Meaningful Progress — grounded wins & before/after comparisons */}
+              {/* B. Meaningful Progress — open editorial strip (fewer bordered rectangles) */}
               {progressHighlights.length > 0 && (
-                <section aria-labelledby="progress-heading" className="space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2
-                      id="progress-heading"
-                      className="text-lg font-serif font-medium text-foreground flex items-center gap-2"
-                    >
-                      <TrendingUp size={17} className="text-[var(--sage-ink)]" /> Meaningful progress
-                    </h2>
-                    <Link
-                      href="/journey"
-                      className="text-sm text-muted hover:text-accent inline-flex items-center gap-1"
-                    >
-                      Timeline <ArrowRight size={14} />
-                    </Link>
-                  </div>
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <section aria-labelledby="progress-heading" className="space-y-4">
+                  <SectionHeading
+                    id="progress-heading"
+                    title="Meaningful progress"
+                    icon={<TrendingUp size={17} className="text-[var(--sage-ink)]" />}
+                    actionHref="/journey?tab=progress"
+                    actionLabel="All progress"
+                  />
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                     {progressHighlights.map((item) => (
                       <Link
                         key={item.id}
                         href={`/activities/${encodeURIComponent(item.activityId)}`}
-                        className="august-card august-card-interactive rounded-2xl p-5 flex flex-col justify-between gap-3"
+                        className="august-band group rounded-2xl border-l-2 border-[var(--sage-ink)]/55 px-4 py-3.5 space-y-1.5"
                       >
-                        <div className="space-y-2">
-                          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--sage-ink)]">
-                            {item.activityName}
-                          </span>
-                          {item.comparison ? (
-                            <div className="space-y-2 text-sm">
-                              <p className="text-muted leading-snug">
-                                <span className="font-medium text-foreground/70">
-                                  {item.comparison.earlierLabel}:
-                                </span>{" "}
-                                {item.comparison.earlierText}
-                              </p>
-                              <p className="text-foreground font-medium leading-snug">
-                                <span className="text-[var(--sage-ink)]">
-                                  {item.comparison.nowLabel}:
-                                </span>{" "}
-                                {item.comparison.nowText}
-                              </p>
-                            </div>
-                          ) : (
-                            <p className="text-[15px] font-medium leading-snug text-foreground">
-                              {item.headline}
+                        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--sage-ink)]">
+                          {item.activityName}
+                        </span>
+                        {item.comparison ? (
+                          <div className="space-y-1.5 text-sm">
+                            <p className="text-muted leading-snug">
+                              <span className="font-medium text-foreground/75">
+                                {item.comparison.earlierLabel}:
+                              </span>{" "}
+                              {item.comparison.earlierText}
                             </p>
-                          )}
-                        </div>
+                            <p className="text-foreground font-medium leading-snug group-hover:text-accent transition-colors">
+                              <span className="text-[var(--sage-ink)]">
+                                {item.comparison.nowLabel}:
+                              </span>{" "}
+                              {item.comparison.nowText}
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="text-[15px] font-medium leading-snug text-foreground group-hover:text-accent transition-colors">
+                            {item.headline}
+                          </p>
+                        )}
                       </Link>
                     ))}
                   </div>
                 </section>
               )}
 
-              {/* C. Needs Your Attention — 2–3 crisp actionable items */}
+              {/* C. Needs Your Attention — single calm surface instead of boxed card walls */}
               {visibleAttention.length > 0 && (
                 <section aria-labelledby="attention-heading" className="space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2
-                      id="attention-heading"
-                      className="text-lg font-serif font-medium text-foreground flex items-center gap-2"
-                    >
-                      <Bell size={17} className="text-accent" /> Needs your attention
-                    </h2>
-                    {snap.attentionItems.length > 3 && (
-                      <button
-                        type="button"
-                        onClick={() => setShowAllAttention((v) => !v)}
-                        className="text-sm text-muted hover:text-accent cursor-pointer"
-                      >
-                        {showAllAttention ? "Show fewer" : `View all (${snap.attentionItems.length})`}
-                      </button>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  <SectionHeading
+                    id="attention-heading"
+                    title="Needs your attention"
+                    icon={<Bell size={17} className="text-accent" />}
+                    rightSlot={
+                      snap.attentionItems.length > 3 ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllAttention((v) => !v)}
+                          className="text-sm text-muted hover:text-accent cursor-pointer"
+                        >
+                          {showAllAttention ? "Show fewer" : `View all (${snap.attentionItems.length})`}
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                  <div className="august-card rounded-2xl divide-y divide-border/50">
                     {visibleAttention.map((item) => {
                       const isVerify = item.kind === "verification_pending";
                       const isPlan =
@@ -390,10 +354,10 @@ export default function HomePage() {
                       return (
                         <div
                           key={item.id}
-                          className="august-card rounded-2xl p-5 flex flex-col justify-between gap-4"
+                          className="p-4 md:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
                         >
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between gap-2">
+                          <div className="space-y-1 min-w-0 flex-1">
+                            <div className="flex items-center gap-2.5">
                               <span className="text-base font-semibold text-foreground truncate">
                                 {item.activityName}
                               </span>
@@ -403,7 +367,7 @@ export default function HomePage() {
                                 </span>
                               )}
                             </div>
-                            <p className="text-[15px] leading-snug text-foreground/90 line-clamp-2">
+                            <p className="text-[15px] leading-snug text-foreground/85 line-clamp-2">
                               {item.summary}
                             </p>
                             {openAttentionSource === item.id && (
@@ -420,11 +384,11 @@ export default function HomePage() {
                             )}
                           </div>
 
-                          <div className="flex items-center gap-2 pt-2 border-t border-border/60">
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
                             {isPlan ? (
                               <Link
                                 href={`/activities/${encodeURIComponent(item.activityId)}`}
-                                className="august-pill rounded-lg px-3 py-1.5 text-xs font-semibold"
+                                className="august-pill inline-flex items-center min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-semibold"
                               >
                                 Continue
                               </Link>
@@ -441,7 +405,7 @@ export default function HomePage() {
                                       : `Resolved for ${item.activityName}.`,
                                   )
                                 }
-                                className="august-pill rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                                className="august-pill inline-flex items-center min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
                               >
                                 {isVerify ? "Mark tested" : "Resolve"}
                               </button>
@@ -449,7 +413,7 @@ export default function HomePage() {
                             {!isPlan && (
                               <Link
                                 href={`/activities/${encodeURIComponent(item.activityId)}`}
-                                className="rounded-lg px-2.5 py-1.5 text-xs text-muted hover:text-foreground"
+                                className="inline-flex items-center min-h-[38px] rounded-xl px-2.5 py-1.5 text-xs text-muted hover:text-foreground"
                               >
                                 Open
                               </Link>
@@ -463,7 +427,7 @@ export default function HomePage() {
                                   `deferred:${new Date(Date.now() + 3 * 86400000).toISOString()}`,
                                 )
                               }
-                              className="rounded-lg px-2 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
+                              className="inline-flex items-center min-h-[38px] rounded-xl px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
                             >
                               {isPlan ? "Defer" : "Later"}
                             </button>
@@ -474,7 +438,7 @@ export default function HomePage() {
                                   openAttentionSource === item.id ? null : item.id,
                                 )
                               }
-                              className="rounded-lg px-2 py-1.5 text-xs text-muted hover:text-accent cursor-pointer"
+                              className="inline-flex items-center min-h-[38px] rounded-xl px-2 py-1.5 text-xs text-muted hover:text-accent cursor-pointer"
                             >
                               {openAttentionSource === item.id ? "Hide" : "Source"}
                             </button>
@@ -483,9 +447,9 @@ export default function HomePage() {
                               disabled={busyId === item.id}
                               onClick={() => handleAttention(item.id, "dismissed")}
                               aria-label={`Dismiss ${item.title}`}
-                              className="ml-auto rounded-lg p-1 text-muted hover:text-foreground cursor-pointer"
+                              className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] rounded-xl text-muted hover:text-foreground cursor-pointer"
                             >
-                              <X size={14} />
+                              <X size={15} />
                             </button>
                           </div>
                         </div>
@@ -495,23 +459,15 @@ export default function HomePage() {
                 </section>
               )}
 
-              {/* D. My Current Activities — recognizable, compact, 1–3 quick actions, zero technical metadata */}
+              {/* D. My Current Activities — distinct visual identities & comfortable 1-tap actions */}
               {focusActivities.length > 0 && (
-                <section aria-labelledby="activities-heading" className="space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2
-                      id="activities-heading"
-                      className="text-lg font-serif font-medium text-foreground"
-                    >
-                      My current activities
-                    </h2>
-                    <Link
-                      href="/world"
-                      className="text-sm text-muted hover:text-accent inline-flex items-center gap-1"
-                    >
-                      My World <ArrowRight size={14} />
-                    </Link>
-                  </div>
+                <section aria-labelledby="activities-heading" className="space-y-4">
+                  <SectionHeading
+                    id="activities-heading"
+                    title="My current activities"
+                    actionHref="/world"
+                    actionLabel="My World"
+                  />
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                     {focusActivities.slice(0, 6).map((act) => {
                       const quickPills: ActivityQuickAction[] = (
@@ -519,7 +475,6 @@ export default function HomePage() {
                           ? act.quickActionDefs
                           : (act.quickActions || []).map(inferQuickActionFromLabel)
                       ).slice(0, 3);
-                      const initial = act.icon || act.name.trim().charAt(0).toUpperCase() || "A";
                       return (
                         <Link
                           key={act.activityId}
@@ -527,15 +482,7 @@ export default function HomePage() {
                           className="august-card august-card-interactive group rounded-2xl p-5 flex flex-col gap-3"
                         >
                           <div className="flex items-center gap-3">
-                            <span
-                              aria-hidden="true"
-                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-semibold ${identityTone(
-                                act.name,
-                                act.color,
-                              )}`}
-                            >
-                              {initial}
-                            </span>
+                            <ActivityBadge name={act.name} icon={act.icon} color={act.color} />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between gap-2">
                                 <h3 className="text-base font-semibold text-foreground group-hover:text-accent transition-colors flex items-center gap-1.5 min-w-0">
@@ -570,7 +517,7 @@ export default function HomePage() {
                                     onClick={(e) =>
                                       void handleOneTapLog(e, act.activityId, act.name, def)
                                     }
-                                    className="august-pill inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium cursor-pointer"
+                                    className="august-pill inline-flex items-center gap-1.5 min-h-[34px] rounded-full px-3.5 py-1 text-xs font-medium cursor-pointer"
                                   >
                                     {busyId === tapKey ? (
                                       <Loader2 size={11} className="animate-spin" />

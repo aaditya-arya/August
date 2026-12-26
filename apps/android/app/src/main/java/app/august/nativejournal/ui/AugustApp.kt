@@ -409,7 +409,7 @@ fun AugustApp(model: JournalViewModel) {
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     ) {
                         Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).navigationBarsPadding(),
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).imePadding().navigationBarsPadding(),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Text("Quick capture", style = MaterialTheme.typography.titleLarge)

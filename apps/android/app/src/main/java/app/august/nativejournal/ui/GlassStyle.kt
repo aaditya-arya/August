@@ -93,16 +93,14 @@ fun AugustBackdrop(
             .fillMaxSize()
             .drawWithCache {
                 val studioBg = if (dark) StudioCanvasDark else StudioCanvasLight
-                val blush = Brush.radialGradient(
-                    listOf(if (dark) Color(0x40421F2D) else Color(0x70EED9DF), Color.Transparent),
-                    center = Offset(size.width * .12f, size.height * .16f), radius = size.maxDimension * .72f)
-                val sage = Brush.radialGradient(
-                    listOf(if (dark) Color(0x36203026) else Color(0x66DDE6DF), Color.Transparent),
-                    center = Offset(size.width * .88f, size.height * .82f), radius = size.maxDimension * .7f)
+                val topGlow = Brush.verticalGradient(
+                    listOf(
+                        if (dark) Color(0xFF151928) else Color(0xFFF6F1EA),
+                        studioBg,
+                    ),
+                )
                 onDrawBehind {
-                    drawRect(studioBg)
-                    drawRect(blush)
-                    drawRect(sage)
+                    drawRect(topGlow)
                 }
             },
         content = content,
@@ -112,7 +110,7 @@ fun AugustBackdrop(
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(22.dp),
     tintColor: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -129,26 +127,25 @@ fun GlassCard(
                 Brush.verticalGradient(listOf(Color.White.copy(alpha = topAlpha), Color.White.copy(alpha = bottomAlpha)))
             }
         } else if (dark) {
-            val base = tintColor?.copy(alpha = 0.22f) ?: StudioCardDark.copy(alpha = .82f)
+            val base = tintColor?.copy(alpha = 0.22f) ?: StudioCardDark
             Brush.verticalGradient(listOf(base, base))
         } else {
-            val top = tintColor?.copy(alpha = 0.14f) ?: StudioCardLight.copy(alpha = .96f)
-            val bottom = tintColor?.copy(alpha = 0.08f) ?: StudioCardLight.copy(alpha = .90f)
-            Brush.verticalGradient(listOf(top, bottom))
+            val base = tintColor?.copy(alpha = 0.12f) ?: StudioCardLight
+            Brush.verticalGradient(listOf(base, base))
         }
     }
     val borderBrush = remember(dark, blue, tintColor) {
         when {
-            blue -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.14f)))
-            dark -> Brush.linearGradient(listOf(Color.White.copy(alpha = .14f), StudioBorderDark))
-            else -> Brush.linearGradient(listOf(Color(0xFFECE4D8), StudioBorderLight))
+            blue -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f)))
+            dark -> Brush.linearGradient(listOf(Color.White.copy(alpha = .08f), StudioBorderDark.copy(alpha = 0.45f)))
+            else -> Brush.linearGradient(listOf(StudioBorderLight.copy(alpha = 0.55f), StudioBorderLight.copy(alpha = 0.35f)))
         }
     }
     if (onClick != null) {
         val interaction = remember { MutableInteractionSource() }
         val pressed by interaction.collectIsPressedAsState()
         val scale by animateFloatAsState(
-            targetValue = if (pressed) 0.975f else 1f,
+            targetValue = if (pressed) 0.98f else 1f,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioMediumBouncy,
                 stiffness = Spring.StiffnessMediumLow,
@@ -160,7 +157,7 @@ fun GlassCard(
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .clip(shape)
                 .background(fillBrush, shape)
-                .border(BorderStroke(1.dp, borderBrush), shape)
+                .border(BorderStroke(0.75.dp, borderBrush), shape)
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick),
             content = content,
         )
@@ -169,7 +166,7 @@ fun GlassCard(
             modifier = modifier
                 .clip(shape)
                 .background(fillBrush, shape)
-                .border(BorderStroke(1.dp, borderBrush), shape),
+                .border(BorderStroke(0.75.dp, borderBrush), shape),
             content = content,
         )
     }

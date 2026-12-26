@@ -15,67 +15,79 @@
   --font-sans: var(--font-dm-sans), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
+/* Studio Desk — warm linen light surface */
 :root {
   color-scheme: light;
-  --background: #f8f7f4;
-  --foreground: #18181b;
-  --surface: #ffffff;
-  --surface-subtle: #f2f0ec;
-  --sidebar: #f3f1ed;
-  --muted: #64626c;
-  --border: #e8e5df;
-  --paper: #ffffff;
-  --accent: #7c2d4a;
-  --accent-soft: #f9eef2;
-  --sage-soft: #e6f4ec;
-  --sage-ink: #166534;
-  --horizon-background: #f2efe9;
-  --media-background: #f9eef2;
-  --cost-background: #f2efe9;
-  --paper-shadow: 0 1px 2px rgb(24 24 27 / 4%), 0 10px 28px -16px rgb(24 24 27 / 10%);
+  --background: #faf8f5;
+  --foreground: #231d20;
+  --surface: #fffefd;
+  --surface-subtle: #f3efea;
+  --sidebar: #f4f0eb;
+  --muted: #6b6367;
+  --border: #e6dfd7;
+  --paper: #fffefd;
+  --accent: #8b3252;
+  --accent-soft: #f7eaef;
+  --sage-soft: #e6f3ec;
+  --sage-ink: #1f5438;
+  --horizon-background: #f3eee8;
+  --media-background: #f7eaef;
+  --cost-background: #f5f0e8;
+  --paper-shadow: 0 1px 2px rgb(35 29 32 / 3%), 0 10px 30px -18px rgb(35 29 32 / 9%);
 }
 
+/* Restored preferred neutral graphite dark surface (from pre-brownish theme) */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #0c0f16;
-  --foreground: #f1f5f9;
-  --surface: #141925;
-  --surface-subtle: #1c2333;
-  --sidebar: #0a0d13;
-  --muted: #94a3b8;
-  --border: #222a3a;
-  --paper: #141925;
-  --accent: #f08ab0;
-  --accent-soft: #2c1927;
-  --sage-soft: #132a21;
-  --sage-ink: #86efac;
-  --horizon-background: #171e2c;
-  --media-background: #231926;
-  --cost-background: #1b202b;
-  --paper-shadow: 0 1px 2px rgb(0 0 0 / 35%), 0 14px 32px -18px rgb(0 0 0 / 60%);
+  --background: #121314;
+  --foreground: #eee8e0;
+  --surface: #1b1c1f;
+  --surface-subtle: #24262a;
+  --sidebar: #161719;
+  --muted: #a8a29b;
+  --border: #2c2d31;
+  --paper: #1b1c1f;
+  --accent: #e5a0b5;
+  --accent-soft: #2d2027;
+  --sage-soft: #182921;
+  --sage-ink: #9ad8b4;
+  --horizon-background: #202124;
+  --media-background: #231f26;
+  --cost-background: #22201e;
+  --paper-shadow: 0 2px 10px rgb(0 0 0 / 24%), 0 14px 32px -20px rgb(0 0 0 / 48%);
 }
 
+/* Soft tonal elevation with whisper-quiet borders (fewer harsh rectangles) */
 .august-card {
   background: var(--surface);
   box-shadow: var(--paper-shadow);
-  border: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
-  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+  border: 1px solid color-mix(in srgb, var(--border) 42%, transparent);
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease, background-color 160ms ease;
 }
 
 .august-card-interactive:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  box-shadow: 0 4px 14px -4px rgb(0 0 0 / 12%), var(--paper-shadow);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 16%), var(--paper-shadow);
 }
 
 .august-pill {
   background: var(--surface-subtle);
   color: var(--foreground);
-  transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
+  transition: background-color 140ms ease, color 140ms ease, transform 110ms ease;
 }
 
 .august-pill:hover {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.august-band {
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  transition: background-color 140ms ease;
+}
+
+.august-band:hover {
+  background: var(--surface);
 }
 
 body {
@@ -101,7 +113,7 @@ button:not(:disabled), [role="button"] {
 
 :where(button, a, input):focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 4px;
+  outline-offset: 3px;
 }
 
 .entry-copy {
@@ -153,12 +165,14 @@ button:not(:disabled), [role="button"] {
 
 @media (prefers-reduced-motion: reduce) {
   .theme-toggle,
-  .theme-toggle-thumb {
+  .theme-toggle-thumb,
+  .august-card,
+  .august-pill {
     transition: none;
   }
 }
 
-/* Custom Scrollbars */
+/* Clean scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -167,11 +181,9 @@ button:not(:disabled), [role="button"] {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--muted) 25%, transparent);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 52%, transparent);
 }
-
-

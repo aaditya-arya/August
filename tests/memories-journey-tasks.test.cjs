@@ -4,6 +4,7 @@ const { project, key } = require("../.test-build/universe");
 const {
   getGlobalActivityHistory,
   getPersonalDiscoveries,
+  humanizeSummary,
 } = require("../.test-build/activity-memory");
 const {
   questionableStoredTasks,
@@ -192,4 +193,17 @@ test("Part 17: Prevents ongoing activities, habits, interests, and wishes from b
   assert.equal(toTask({ ...legacyWithPlan, calendar_action: releasedCal }, "UTC"), null);
   const restoredCal = taskUpdate({ ...legacyWithPlan, calendar_action: releasedCal }, { status: "active" }, "UTC", NOW);
   assert.ok(toTask({ ...legacyWithPlan, calendar_action: restoredCal }, "UTC"));
+});
+
+test("Part 19: Never outputs robotic third-person summaries starting with The writer / The user / The individual", () => {
+  for (const input of [
+    "The writer is developing GestureOS.",
+    "The user is currently in their final year of B.Tech.",
+    "The individual decided to switch speech recognition models.",
+    "The individual recorded that Firefox works now.",
+  ]) {
+    const out = humanizeSummary(input);
+    assert.equal(/^(the\s+(writer|user|individual|author|person))\b/i.test(out), false, `Robotic prefix remained: ${out}`);
+    assert.ok(out.length > 5);
+  }
 });

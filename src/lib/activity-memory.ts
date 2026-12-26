@@ -508,27 +508,29 @@ function looksLikeRawFragment(text: string): boolean {
 
 /**
  * Rewrites robotic third-person AI phrasing ("The writer is developing GestureOS.",
- * "The user is currently in their final year...") into direct, human-readable text.
+ * "The user is currently in their final year...", "The individual decided to...")
+ * into direct, concise contextual text (Part 19).
  */
 export function humanizeSummary(raw: string): string {
   let text = raw.replace(/\s+/g, " ").trim();
   if (!text) return "";
 
-  const hadThirdPersonSubject = /^(the\s+(writer|user|author))\b/i.test(text);
+  const hadThirdPersonSubject = /^(the\s+(writer|user|author|individual|person))\b/i.test(text);
   if (hadThirdPersonSubject) {
     text = text
-      .replace(/^the\s+(writer|user|author)\s+is\s+currently\s+/i, "Currently ")
-      .replace(/^the\s+(writer|user|author)\s+is\s+/i, "")
-      .replace(/^the\s+(writer|user|author)\s+was\s+/i, "Was ")
-      .replace(/^the\s+(writer|user|author)\s+has\s+been\s+/i, "Been ")
-      .replace(/^the\s+(writer|user|author)\s+has\s+/i, "")
-      .replace(/^the\s+(writer|user|author)\s+wants?\s+to\s+/i, "Planning to ")
-      .replace(/^the\s+(writer|user|author)\s+needs?\s+to\s+/i, "Needs to ")
-      .replace(/^the\s+(writer|user|author)\s+plans?\s+to\s+/i, "Planning to ")
-      .replace(/^the\s+(writer|user|author)\s+decided\s+to\s+/i, "Decided to ")
-      .replace(/^the\s+(writer|user|author)\s+mentioned\s+(that\s+)?/i, "")
-      .replace(/^the\s+(writer|user|author)\s+noted\s+(that\s+)?/i, "")
-      .replace(/^the\s+(writer|user|author)\s+/i, "");
+      .replace(/^the\s+(writer|user|author|individual|person)\s+is\s+currently\s+/i, "Currently ")
+      .replace(/^the\s+(writer|user|author|individual|person)\s+is\s+/i, "")
+      .replace(/^the\s+(writer|user|author|individual|person)\s+was\s+/i, "Was ")
+      .replace(/^the\s+(writer|user|author|individual|person)\s+has\s+been\s+/i, "Been ")
+      .replace(/^the\s+(writer|user|author|individual|person)\s+has\s+/i, "")
+      .replace(/^the\s+(writer|user|author|individual|person)\s+wants?\s+to\s+/i, "Planning to ")
+      .replace(/^the\s+(writer|user|author|individual|person)\s+needs?\s+to\s+/i, "Needs to ")
+      .replace(/^the\s+(writer|user|author|individual|person)\s+plans?\s+to\s+/i, "Planning to ")
+      .replace(/^the\s+(writer|user|author|individual|person)\s+decided\s+to\s+/i, "Decided to ")
+      .replace(/^the\s+(writer|user|author|individual|person)\s+mentioned\s+(that\s+)?/i, "")
+      .replace(/^the\s+(writer|user|author|individual|person)\s+noted\s+(that\s+)?/i, "")
+      .replace(/^the\s+(writer|user|author|individual|person)\s+recorded\s+(that\s+)?/i, "")
+      .replace(/^the\s+(writer|user|author|individual|person)\s+/i, "");
 
     text = text
       .replace(/\btheir\b/gi, "your")
@@ -566,7 +568,7 @@ export function isBackgroundIntroduction(obs: {
   if (hasConcreteEventOrAchievement) return false;
 
   const looksLikeIntro =
-    /\b(i am (currently )?(developing|building|working on|working as|participating in|searching for|looking for|in my final year|a developer|an intern|studying|pursuing)|i'm (currently )?(developing|building|working on|working as|participating in|in my final year|interested in)|my (projects?|interests?|hobbies|goals?) include|is an ongoing project|is an? (intelligent|personal|ai-powered|open-source)|also (into|interested in)|i (do|enjoy|like) (swing trading|trading|investing|coding|reading|gaming)|the (writer|user) is (currently )?(developing|building|participating in|working as|in their final year|interested in))\b/i.test(
+    /\b(i am (currently )?(developing|building|working on|working as|participating in|searching for|looking for|in my final year|a developer|an intern|studying|pursuing)|i'm (currently )?(developing|building|working on|working as|participating in|in my final year|interested in)|my (projects?|interests?|hobbies|goals?) include|is an ongoing project|is an? (intelligent|personal|ai-powered|open-source)|also (into|interested in)|i (do|enjoy|like) (swing trading|trading|investing|coding|reading|gaming)|the (writer|user|individual) is (currently )?(developing|building|participating in|working as|in their final year|interested in))\b/i.test(
       combined,
     );
   return looksLikeIntro;

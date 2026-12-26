@@ -16,6 +16,7 @@ import {
   Plus,
 } from "lucide-react";
 import { runUniverseAction, useActivities } from "@/lib/use-activity-hub";
+import { ActivityBadge } from "@/components/ActivityIdentity";
 
 const VIEWS = [
   ["active", "Active"],
@@ -199,14 +200,16 @@ export default function ActivitiesPage() {
               key={a.id}
               className="august-card august-card-interactive relative rounded-2xl p-6 flex flex-col gap-3"
             >
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center justify-between gap-3">
                 <Link
                   href={`/activities/${encodeURIComponent(a.id)}`}
-                  className="text-lg font-semibold text-foreground hover:text-accent transition-colors flex items-center gap-2 min-w-0"
+                  className="text-base font-semibold text-foreground hover:text-accent transition-colors flex items-center gap-3 min-w-0"
                 >
-                  {a.icon && <span aria-hidden="true">{a.icon}</span>}
-                  {a.pinned && <Pin size={14} className="text-accent shrink-0" />}
-                  <span className="truncate">{a.name}</span>
+                  <ActivityBadge name={a.name} icon={a.icon} color={a.color} />
+                  <span className="min-w-0 flex items-center gap-1.5">
+                    {a.pinned && <Pin size={13} className="text-accent shrink-0" />}
+                    <span className="truncate">{a.name}</span>
+                  </span>
                 </Link>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="text-xs text-muted">{formatGap(a.gapDays)}</span>
@@ -215,7 +218,7 @@ export default function ActivitiesPage() {
                     aria-label={`Manage ${a.name}`}
                     disabled={busyId === a.id}
                     onClick={() => setOpenMenuId(openMenuId === a.id ? null : a.id)}
-                    className="rounded-lg p-1.5 text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                    className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] rounded-xl text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
                   >
                     <MoreHorizontal size={16} />
                   </button>
@@ -224,8 +227,9 @@ export default function ActivitiesPage() {
 
               <Link
                 href={`/activities/${encodeURIComponent(a.id)}`}
-                className="text-[15px] leading-relaxed text-muted line-clamp-3 flex-1"
+                className="text-sm leading-relaxed text-muted line-clamp-2 flex-1"
               >
+                {a.todayActionSummary ? `${a.todayActionSummary} · ` : ""}
                 {a.readableSummary}
               </Link>
 
