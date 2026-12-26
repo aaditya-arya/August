@@ -17,6 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import { QuickCapture } from "@/components/QuickCapture";
+import { ZeroPressureOnboarding } from "@/components/ZeroPressureOnboarding";
 import {
   notifyUniverseUpdated,
   runUniverseAction,
@@ -64,11 +65,7 @@ function identityTone(name: string, color?: string) {
   return IDENTITY_TONES[Math.abs(hash) % IDENTITY_TONES.length];
 }
 
-const STARTER_CHIPS = [
-  "Finished an update on ",
-  "Still stuck on ",
-  "Decided to ",
-];
+const ONBOARDING_SKIP_KEY = "august-onboarding-skipped";
 
 export default function HomePage() {
   const { data, loading, error, refresh } = useReopenOverview(14);
@@ -76,6 +73,14 @@ export default function HomePage() {
   const [openAttentionSource, setOpenAttentionSource] = useState<string | null>(null);
   const [showAllAttention, setShowAllAttention] = useState(false);
   const [captureDraft, setCaptureDraft] = useState("");
+  const [onboardingSkipped, setOnboardingSkipped] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return localStorage.getItem(ONBOARDING_SKIP_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
   const [tapReward, setTapReward] = useState<{
     text: string;
     noteId?: string;
@@ -273,28 +278,32 @@ export default function HomePage() {
         </p>
       ) : data && snap ? (
         <>
-          {isBrandNew ? (
-            <section className="august-card rounded-3xl p-8 space-y-5">
-              <div className="max-w-xl space-y-2">
-                <h2 className="text-2xl font-serif font-medium text-foreground">
-                  Start with a single sentence.
-                </h2>
-                <p className="text-base leading-relaxed text-muted">
-                  Drop an update, decision, or thought above — August remembers where you left off so you don’t have to.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {STARTER_CHIPS.map((chip) => (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => setCaptureDraft(chip)}
-                    className="august-pill rounded-full px-4 py-2 text-sm font-medium cursor-pointer"
-                  >
-                    “{chip}…”
-                  </button>
-                ))}
-              </div>
+          {isBrandNew && !onboardingSkipped ? (
+            <ZeroPressureOnboarding
+              onCreated={refresh}
+              onSkip={() => {
+                setOnboardingSkipped(true);
+                try {
+                  localStorage.setItem(ONBOARDING_SKIP_KEY, "1");
+                } catch {}
+              }}
+              onStartQuickCapture={() => {
+                setCaptureDraft("Today I ");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            />
+          ) : isBrandNew ? (
+            <section className="august-card rounded-3xl p-7 space-y-3">
+              <p className="text-base text-foreground font-medium">
+                Ready whenever you are.
+              </p>
+              <p className="text-sm text-muted">
+                Drop a quick note above, or head to{" "}
+                <Link href="/world" className="text-accent hover:underline">
+                  My World
+                </Link>{" "}
+                whenever you want to track an activity.
+              </p>
             </section>
           ) : (
             <>

@@ -396,7 +396,10 @@ fun AugustApp(model: JournalViewModel) {
                     var captureText by remember { mutableStateOf("") }
                     var captureBusy by remember { mutableStateOf(false) }
                     var captureErr by remember { mutableStateOf<String?>(null) }
-                    var captureReceipt by remember { mutableStateOf<String?>(null) }
+                    var captureResult by remember { mutableStateOf<SaveResponse?>(null) }
+                    var skipAi by remember { mutableStateOf(false) }
+                    var hideFromHome by remember { mutableStateOf(false) }
+                    var excludeDiscovery by remember { mutableStateOf(false) }
                     ModalBottomSheet(
                         onDismissRequest = { if (!captureBusy) quickCaptureOpen = false },
                         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -416,8 +419,121 @@ fun AugustApp(model: JournalViewModel) {
                                 label = { Text("Capture a thought, update, or interaction…") },
                                 colors = GlassFieldColors(),
                             )
+                            // Part 12: Per-note privacy controls
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FilterChip(
+                                    selected = skipAi,
+                                    onClick = { skipAi = !skipAi },
+                                    label = { Text("No AI", fontSize = 11.sp) },
+                                    colors = GlassChipColors(),
+                                    border = glassChipBorder(skipAi),
+                                )
+                                FilterChip(
+                                    selected = hideFromHome,
+                                    onClick = { hideFromHome = !hideFromHome },
+                                    label = { Text("Hide from Home", fontSize = 11.sp) },
+                                    colors = GlassChipColors(),
+                                    border = glassChipBorder(hideFromHome),
+                                )
+                                FilterChip(
+                                    selected = excludeDiscovery,
+                                    onClick = { excludeDiscovery = !excludeDiscovery },
+                                    label = { Text("No Discover", fontSize = 11.sp) },
+                                    colors = GlassChipColors(),
+                                    border = glassChipBorder(excludeDiscovery),
+                                )
+                            }
                             captureErr?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                            captureReceipt?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                            captureResult?.let { saved ->
+                                val statusTitle = when (saved.organizationStatus) {
+                                    "saved_no_ai" -> "Saved privately (not sent to AI)"
+                                    "saved_pending_ai" -> "Saved safely — pending AI organization"
+                                    else -> "Saved & organized"
+                                }
+                                GlassCard(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            statusTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        if (saved.organizedUpdates.isNotEmpty()) {
+                                            saved.organizedUpdates.forEach { u ->
+                                                Text(
+                                                    "${u.activityName}: ${u.summary}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = surfacePrimaryInk(),
+                                                )
+                                            }
+                                        } else if (saved.organizationStatus == "saved_pending_ai") {
+                                            Text(
+                                                "Your words are stored safely and queued for AI organization when available.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = surfaceSecondaryInk(),
+                                            )
+                                        } else if (saved.organizationStatus == "saved_no_ai") {
+                                            Text(
+                                                "Stored directly in your account without calling Gemini.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = surfaceSecondaryInk(),
+                                            )
+                                        } else {
+                                            Text(
+                                                "Saved ${saved.extractedCount} memories" +
+                                                    (if (saved.tasks.isNotEmpty()) " · ${saved.tasks.size} task(s)" else "") +
+                                                    (if (saved.events.isNotEmpty()) " · ${saved.events.size} event(s)" else ""),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = surfaceSecondaryInk(),
+                                            )
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (saved.organizationStatus == "saved_pending_ai") {
+                                                TextButton(
+                                                    enabled = !captureBusy,
+                                                    onClick = {
+                                                        captureBusy = true
+                                                        appScope.launch {
+                                                            try {
+                                                                model.universe("retry_pending", "", "retry")
+                                                                captureResult = saved.copy(organizationStatus = "organized")
+                                                            } catch (e: Exception) {
+                                                                captureErr = e.message
+                                                            } finally {
+                                                                captureBusy = false
+                                                            }
+                                                        }
+                                                    },
+                                                ) { Text("Organize now", fontSize = 12.sp) }
+                                            }
+                                            TextButton(
+                                                enabled = !captureBusy,
+                                                onClick = {
+                                                    captureBusy = true
+                                                    appScope.launch {
+                                                        try {
+                                                            model.deleteNote(saved.noteId)
+                                                            captureResult = null
+                                                        } catch (e: Exception) {
+                                                            captureErr = e.message ?: "Could not undo."
+                                                        } finally {
+                                                            captureBusy = false
+                                                        }
+                                                    }
+                                                },
+                                            ) { Text("Undo", fontSize = 12.sp) }
+                                            TextButton(
+                                                onClick = {
+                                                    quickCaptureOpen = false
+                                                    model.navigate(Destination.Review)
+                                                },
+                                            ) { Text("View", fontSize = 12.sp) }
+                                        }
+                                    }
+                                }
+                            }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 TextButton(onClick = { quickCaptureOpen = false }, enabled = !captureBusy) { Text("Close") }
                                 Spacer(Modifier.width(8.dp))
@@ -428,14 +544,18 @@ fun AugustApp(model: JournalViewModel) {
                                         val note = captureText.trim()
                                         captureBusy = true
                                         captureErr = null
-                                        captureReceipt = null
+                                        captureResult = null
                                         appScope.launch {
                                             try {
-                                                val saved = model.quickNote(note, "android-qc-${UUID.randomUUID()}")
+                                                val saved = model.quickNote(
+                                                    content = note,
+                                                    retryKey = "android-qc-${UUID.randomUUID()}",
+                                                    skipAi = skipAi,
+                                                    hideFromHome = hideFromHome,
+                                                    excludeFromDiscovery = excludeDiscovery,
+                                                )
                                                 captureText = ""
-                                                captureReceipt = "Saved ${saved.extractedCount} memories" +
-                                                    (if (saved.tasks.isNotEmpty()) " · ${saved.tasks.size} task(s)" else "") +
-                                                    (if (saved.events.isNotEmpty()) " · ${saved.events.size} event(s)" else "")
+                                                captureResult = saved
                                             } catch (e: Exception) {
                                                 captureErr = e.message ?: "Could not save right now."
                                             } finally {
@@ -443,7 +563,7 @@ fun AugustApp(model: JournalViewModel) {
                                             }
                                         }
                                     },
-                                ) { Text(if (captureBusy) "Organizing…" else "Save thought") }
+                                ) { Text(if (captureBusy) (if (skipAi) "Saving…" else "Organizing…") else "Save thought") }
                             }
                         }
                     }

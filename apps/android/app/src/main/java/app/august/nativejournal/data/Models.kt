@@ -48,9 +48,19 @@ data class Moment(
 @Serializable
 data class ItemsResponse(val items: List<Moment>)
 @Serializable
+data class OrganizedCaptureUpdateDto(
+    val activityId: String? = null,
+    val activityName: String = "",
+    val summary: String = "",
+    val ambiguous: Boolean = false,
+)
+@Serializable
 data class SaveResponse(
     val success: Boolean, val noteId: String, val extractedCount: Int,
     val tasks: List<JournalTask> = emptyList(), val events: List<DetectedEvent> = emptyList(),
+    val organizationStatus: String? = null,
+    val organizedUpdates: List<OrganizedCaptureUpdateDto> = emptyList(),
+    val aiError: String? = null,
 )
 @Serializable
 data class DetectedEvent(

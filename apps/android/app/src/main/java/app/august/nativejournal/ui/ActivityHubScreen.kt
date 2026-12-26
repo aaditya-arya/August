@@ -86,6 +86,8 @@ private val hubJson = Json { ignoreUnknownKeys = true; coerceInputValues = true 
     val userRelation: String = "pursuing",
     val lifecycle: String = "active",
     val pinned: Boolean = false,
+    val hiddenFromHome: Boolean = false,
+    val excludedFromDiscovery: Boolean = false,
     val icon: String? = null,
     val color: String? = null,
     val todayActionSummary: String? = null,
@@ -256,6 +258,8 @@ private val hubJson = Json { ignoreUnknownKeys = true; coerceInputValues = true 
     val lifecycle: String = "active",
     val inactivityNote: String? = null,
     val pinned: Boolean = false,
+    val hiddenFromHome: Boolean = false,
+    val excludedFromDiscovery: Boolean = false,
     val icon: String? = null,
     val color: String? = null,
     val todayActionSummary: String? = null,
@@ -648,10 +652,85 @@ internal fun ActivityHubScreen(
                         }
                     } else if (snap.attentionItems.isEmpty() && snap.progressHighlights.isEmpty()) {
                         item {
-                            GlassCard(Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Start with a single sentence.", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
-                                    Text("Tap + below to drop an update, decision, or thought — August keeps track so you don't have to.", style = MaterialTheme.typography.bodyMedium, color = surfaceSecondaryInk())
+                            var onboardInput by remember { mutableStateOf("") }
+                            var proposedName by remember { mutableStateOf<String?>(null) }
+                            var skipped by remember { mutableStateOf(false) }
+                            if (!skipped) {
+                                GlassCard(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Text("What are you working on?", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
+                                            TextButton({ skipped = true }) { Text("Skip", fontSize = 12.sp) }
+                                        }
+                                        Text(
+                                            "Optional — share one thing, or continue without personalization. August never asks for your background.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = surfaceSecondaryInk(),
+                                        )
+                                        val suggested = proposedName
+                                        if (suggested == null) {
+                                            OutlinedTextField(
+                                                value = onboardInput,
+                                                onValueChange = { onboardInput = it },
+                                                placeholder = { Text("e.g. Building an operating system…", fontSize = 13.sp) },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = GlassFieldColors(),
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button(
+                                                    enabled = onboardInput.isNotBlank() && !busy,
+                                                    onClick = {
+                                                        val raw = onboardInput.trim().trimEnd('.', '!', '?')
+                                                        val stripped = raw.replace(Regex("^(?i)(i'm|i am)?\\s*(building|developing|creating|working on|learning|making)\\s+(a|an|the|my)?\\s*"), "").trim()
+                                                        val titled = stripped.split(Regex("\\s+")).filter { it.isNotBlank() }
+                                                            .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+                                                        proposedName = if (raw.contains(Regex("(?i)\\b(building|developing)\\s+(a|an)\\b")) && !titled.endsWith("Project", true)) {
+                                                            "$titled Project"
+                                                        } else {
+                                                            titled.ifBlank { "New Activity" }
+                                                        }
+                                                    },
+                                                ) { Text("Continue", fontSize = 12.sp) }
+                                                TextButton({ skipped = true }) { Text("Continue without personalization", fontSize = 12.sp) }
+                                            }
+                                        } else {
+                                            Text("Would you like to track this?", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                            OutlinedTextField(
+                                                value = suggested,
+                                                onValueChange = { proposedName = it },
+                                                label = { Text("Activity name") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = GlassFieldColors(),
+                                            )
+                                            Text("Actions: Worked on it · Progress · Issue", style = MaterialTheme.typography.bodySmall, color = surfaceMutedInk())
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button(
+                                                    enabled = suggested.isNotBlank() && !busy,
+                                                    onClick = {
+                                                        val payload = buildJsonObject {
+                                                            put("name", suggested.trim())
+                                                            put("description", onboardInput.trim())
+                                                            put("nature", "project")
+                                                        }.toString()
+                                                        proposedName = null
+                                                        onboardInput = ""
+                                                        runAction("create_activity", "", payload, "Started tracking ${suggested.trim()}")
+                                                    },
+                                                ) { Text("Start tracking", fontSize = 12.sp) }
+                                                TextButton({ proposedName = null }) { Text("Back", fontSize = 12.sp) }
+                                                TextButton({ skipped = true }) { Text("Skip", fontSize = 12.sp) }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                GlassCard(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("Ready whenever you are.", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
+                                        Text("Tap + below to capture a thought, or add an activity in My World.", style = MaterialTheme.typography.bodyMedium, color = surfaceSecondaryInk())
+                                    }
                                 }
                             }
                         }
@@ -874,6 +953,30 @@ private fun ActivityDetailPane(
                                 DropdownMenuItem(
                                     text = { Text(if (act.pinned) "Unpin from Home" else "Pin to Home") },
                                     onClick = { manageOpen = false; onAction(if (act.pinned) "unpin" else "pin", act.id, "pin", null) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (act.hiddenFromHome) "Show on Home again" else "Hide from Home (sensitive)") },
+                                    onClick = {
+                                        manageOpen = false
+                                        onAction(
+                                            "hide_from_home",
+                                            act.id,
+                                            if (act.hiddenFromHome) "off" else "on",
+                                            if (act.hiddenFromHome) "Visible on Home again" else "Hidden from Home",
+                                        )
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (act.excludedFromDiscovery) "Include in Discover" else "Exclude from Discover") },
+                                    onClick = {
+                                        manageOpen = false
+                                        onAction(
+                                            "exclude_discovery",
+                                            act.id,
+                                            if (act.excludedFromDiscovery) "off" else "on",
+                                            if (act.excludedFromDiscovery) "Included in Discover" else "Excluded from Discover",
+                                        )
+                                    },
                                 )
                                 DropdownMenuItem(
                                     text = { Text(if (act.lifecycle == "paused") "Resume" else "Pause for now") },

@@ -5,13 +5,20 @@ import Link from "next/link";
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
+  EyeOff,
   Loader2,
+  Lock,
   Mic,
   MicOff,
+  Pencil,
+  RefreshCw,
   Send,
+  Shield,
   Undo2,
 } from "lucide-react";
-import { notifyUniverseUpdated } from "@/lib/use-activity-hub";
+import type { OrganizationStatus, OrganizedCaptureUpdate } from "@august/shared";
+import { notifyUniverseUpdated, runUniverseAction } from "@/lib/use-activity-hub";
 
 type QuickCaptureProps = {
   placeholder?: string;
@@ -24,10 +31,14 @@ type QuickCaptureProps = {
 
 type SaveSummary = {
   noteId?: string;
+  originalText: string;
+  organizationStatus: OrganizationStatus;
+  organizedUpdates: OrganizedCaptureUpdate[];
   extractedCount: number;
   categories: string[];
   taskTitles: string[];
   eventTitles: string[];
+  aiError?: string;
 };
 
 type SpeechRecognitionLike = {
@@ -67,9 +78,17 @@ export function QuickCapture({
   };
   const [saving, setSaving] = useState(false);
   const [undoing, setUndoing] = useState(false);
+  const [retryingAi, setRetryingAi] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<SaveSummary | null>(null);
   const [listening, setListening] = useState(false);
+
+  // Part 12 — Optional per-note privacy controls (collapsed by default)
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [skipAi, setSkipAi] = useState(false);
+  const [hideFromHome, setHideFromHome] = useState(false);
+  const [excludeFromDiscovery, setExcludeFromDiscovery] = useState(false);
+
   const speechSupported = useSyncExternalStore(noopSubscribe, getSpeechSupported, () => false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -152,6 +171,11 @@ export function QuickCapture({
           content,
           currentTime: new Date().toISOString(),
           timezone: tz,
+          skipAi,
+          hideFromHome,
+          excludeFromDiscovery,
+          preserveOnAiFailure: true,
+          quickCapture: !skipAi,
         }),
       });
       if (!res.ok) {
@@ -162,13 +186,25 @@ export function QuickCapture({
       const items = Array.isArray(json.items) ? json.items : [];
       const tasks = Array.isArray(json.tasks) ? json.tasks : [];
       const events = Array.isArray(json.events) ? json.events : [];
+      const organizedUpdates: OrganizedCaptureUpdate[] = Array.isArray(json.organizedUpdates)
+        ? json.organizedUpdates
+        : [];
+      const organizationStatus: OrganizationStatus =
+        json.organizationStatus === "saved_no_ai" || json.organizationStatus === "saved_pending_ai"
+          ? json.organizationStatus
+          : "organized";
+
       setText("");
       setSummary({
-        noteId: typeof json.note?.id === "string" ? json.note.id : undefined,
+        noteId: typeof json.noteId === "string" ? json.noteId : typeof json.note?.id === "string" ? json.note.id : undefined,
+        originalText: raw,
+        organizationStatus,
+        organizedUpdates,
         extractedCount: Number(json.extractedCount || items.length),
         categories: [...new Set<string>(items.map((i: { category?: string }) => i.category || "Moment"))],
         taskTitles: tasks.map((t: { title: string }) => t.title).slice(0, 3),
         eventTitles: events.map((ev: { title: string }) => ev.title).slice(0, 2),
+        aiError: typeof json.aiError === "string" ? json.aiError : undefined,
       });
       notifyUniverseUpdated();
       onSaved?.();
@@ -198,10 +234,31 @@ export function QuickCapture({
     }
   }
 
+  async function handleRetryOrganize() {
+    if (retryingAi) return;
+    setRetryingAi(true);
+    try {
+      const res = await runUniverseAction("retry_pending", "", "retry");
+      if (res?.organized) {
+        setSummary((prev) =>
+          prev ? { ...prev, organizationStatus: "organized", aiError: undefined } : prev,
+        );
+        notifyUniverseUpdated();
+        onSaved?.();
+      }
+    } finally {
+      setRetryingAi(false);
+    }
+  }
+
+  const activePrivacyCount =
+    Number(skipAi) + Number(hideFromHome) + Number(excludeFromDiscovery);
+  const primaryActivity = summary?.organizedUpdates.find((u) => u.activityId);
+
   return (
-    <form onSubmit={handleSubmit} className="w-full space-y-3">
+    <form onSubmit={handleSubmit} className="w-full space-y-2.5">
       <div
-        className={`august-card flex items-center gap-2.5 rounded-2xl px-4 ${
+        className={`august-card flex items-center gap-2 rounded-2xl px-4 ${
           compact ? "py-2.5" : "py-3.5"
         } focus-within:border-accent`}
       >
@@ -215,6 +272,22 @@ export function QuickCapture({
           aria-label="Quick capture"
           className="flex-1 min-w-0 bg-transparent text-base text-foreground placeholder:text-muted/75 outline-none"
         />
+        <button
+          type="button"
+          onClick={() => setPrivacyOpen((v) => !v)}
+          disabled={saving}
+          aria-expanded={privacyOpen}
+          aria-label="Privacy options for this note"
+          title="Privacy options (save without AI, hide from Home, exclude from Discover)"
+          className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+            activePrivacyCount > 0 || privacyOpen
+              ? "bg-[var(--accent-soft)] text-accent"
+              : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
+          }`}
+        >
+          {skipAi ? <Lock size={14} /> : <Shield size={14} />}
+          {activePrivacyCount > 0 && <span>{activePrivacyCount}</span>}
+        </button>
         {speechSupported && (
           <button
             type="button"
@@ -237,9 +310,43 @@ export function QuickCapture({
           className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white dark:text-background transition-opacity disabled:opacity-40 cursor-pointer shrink-0"
         >
           {saving ? <Loader2 size={16} className="animate-spin" /> : <Send size={15} />}
-          <span>{saving ? "Saving…" : "Save"}</span>
+          <span>{saving ? (skipAi ? "Saving…" : "Organizing…") : "Save"}</span>
         </button>
       </div>
+
+      {/* Collapsible per-note privacy controls (Part 12) */}
+      {privacyOpen && (
+        <div className="rounded-2xl border border-border/70 bg-surface px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-foreground">
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={skipAi}
+              onChange={(e) => setSkipAi(e.target.checked)}
+            />
+            <span className="inline-flex items-center gap-1">
+              <Lock size={12} className="text-accent" /> Save without AI
+            </span>
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={hideFromHome}
+              onChange={(e) => setHideFromHome(e.target.checked)}
+            />
+            <span className="inline-flex items-center gap-1">
+              <EyeOff size={12} className="text-muted" /> Hide from Home
+            </span>
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={excludeFromDiscovery}
+              onChange={(e) => setExcludeFromDiscovery(e.target.checked)}
+            />
+            <span>Exclude from Discover</span>
+          </label>
+        </div>
+      )}
 
       {error && (
         <p role="alert" className="flex items-center gap-2 text-sm px-1 text-rose-600 dark:text-rose-400">
@@ -247,44 +354,128 @@ export function QuickCapture({
         </p>
       )}
 
+      {/* Part 13: Instant grounded confirmation clearly distinguishing Saved vs Organized */}
       {summary && (
         <div
           role="status"
-          className="rounded-2xl bg-[var(--sage-soft)] px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-3"
+          className={`rounded-2xl px-4 py-3.5 text-sm space-y-2.5 ${
+            summary.organizationStatus === "saved_pending_ai"
+              ? "bg-amber-500/12 text-amber-800 dark:text-amber-200 border border-amber-500/25"
+              : summary.organizationStatus === "saved_no_ai"
+                ? "bg-[var(--surface-subtle)] text-foreground border border-border/70"
+                : "bg-[var(--sage-soft)] text-[var(--sage-ink)]"
+          }`}
         >
-          <div className="flex items-center gap-2.5 text-[var(--sage-ink)]">
-            <CheckCircle2 size={17} className="shrink-0" />
-            <span>
-              <strong>Held safely.</strong>{" "}
-              {summary.taskTitles.length > 0
-                ? `Saved and added ${summary.taskTitles.length} ${summary.taskTitles.length === 1 ? "task" : "tasks"} (${summary.taskTitles[0]}).`
-                : summary.eventTitles.length > 0
-                  ? `Saved and noted ${summary.eventTitles[0]}.`
-                  : "You don’t have to hold this in your head anymore."}
-            </span>
-          </div>
-          <div className="flex items-center gap-3.5 text-xs font-medium">
-            {summary.noteId && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-medium">
+              {summary.organizationStatus === "saved_pending_ai" ? (
+                <>
+                  <Clock size={16} className="shrink-0" />
+                  <span>Saved safely — pending AI organization</span>
+                </>
+              ) : summary.organizationStatus === "saved_no_ai" ? (
+                <>
+                  <Lock size={15} className="shrink-0 text-accent" />
+                  <span>Saved privately (not sent to AI)</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 size={16} className="shrink-0" />
+                  <span>Saved &amp; organized</span>
+                </>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
+              {summary.organizationStatus === "saved_pending_ai" && (
+                <button
+                  type="button"
+                  disabled={retryingAi}
+                  onClick={() => void handleRetryOrganize()}
+                  className="inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer"
+                >
+                  <RefreshCw size={12} className={retryingAi ? "animate-spin" : ""} />
+                  {retryingAi ? "Organizing…" : "Organize now"}
+                </button>
+              )}
+              {summary.noteId && (
+                <button
+                  type="button"
+                  disabled={undoing}
+                  onClick={() => void handleUndo()}
+                  className="inline-flex items-center gap-1 opacity-85 hover:opacity-100 cursor-pointer"
+                >
+                  <Undo2 size={12} /> {undoing ? "Undoing…" : "Undo"}
+                </button>
+              )}
+              <Link
+                href={
+                  summary.organizedUpdates.some((u) => u.ambiguous)
+                    ? "/universe"
+                    : primaryActivity?.activityId
+                      ? `/activities/${encodeURIComponent(primaryActivity.activityId)}`
+                      : "/universe"
+                }
+                className="inline-flex items-center gap-1 opacity-85 hover:opacity-100"
+              >
+                <Pencil size={12} /> Correct
+              </Link>
+              <Link
+                href={
+                  primaryActivity?.activityId
+                    ? `/activities/${encodeURIComponent(primaryActivity.activityId)}`
+                    : "/journey"
+                }
+                className="underline underline-offset-2"
+              >
+                View
+              </Link>
               <button
                 type="button"
-                disabled={undoing}
-                onClick={() => void handleUndo()}
-                className="inline-flex items-center gap-1 text-[var(--sage-ink)]/80 hover:text-[var(--sage-ink)] cursor-pointer"
+                onClick={() => setSummary(null)}
+                className="opacity-70 hover:opacity-100 cursor-pointer"
               >
-                <Undo2 size={13} /> {undoing ? "Undoing…" : "Undo"}
+                Dismiss
               </button>
-            )}
-            <Link href="/history" className="text-[var(--sage-ink)] underline underline-offset-2">
-              View timeline
-            </Link>
-            <button
-              type="button"
-              onClick={() => setSummary(null)}
-              className="text-[var(--sage-ink)]/70 hover:text-[var(--sage-ink)] cursor-pointer"
-            >
-              Dismiss
-            </button>
+            </div>
           </div>
+
+          {/* Compact per-activity organized breakdown */}
+          {summary.organizedUpdates.length > 0 ? (
+            <ul className="space-y-1 text-xs md:text-sm pt-1 border-t border-current/15">
+              {summary.organizedUpdates.map((u, idx) => (
+                <li key={`${u.activityId || "ambig"}-${idx}`} className="flex items-baseline gap-2">
+                  {u.activityId ? (
+                    <Link
+                      href={`/activities/${encodeURIComponent(u.activityId)}`}
+                      className="font-semibold hover:underline shrink-0"
+                    >
+                      {u.activityName}
+                    </Link>
+                  ) : (
+                    <span className="font-semibold shrink-0">{u.activityName}</span>
+                  )}
+                  <span className="opacity-90">{u.summary}</span>
+                </li>
+              ))}
+            </ul>
+          ) : summary.organizationStatus === "saved_pending_ai" ? (
+            <p className="text-xs opacity-90">
+              Your original words are safely stored in your journal and queued so August can organize them once AI is available.
+            </p>
+          ) : summary.organizationStatus === "saved_no_ai" ? (
+            <p className="text-xs text-muted">
+              Stored directly in your account without external AI processing.
+            </p>
+          ) : (
+            <p className="text-xs opacity-90">
+              {summary.taskTitles.length > 0
+                ? `Added ${summary.taskTitles.length} ${summary.taskTitles.length === 1 ? "task" : "tasks"} (${summary.taskTitles[0]}).`
+                : summary.eventTitles.length > 0
+                  ? `Noted ${summary.eventTitles[0]}.`
+                  : "Held safely in your memory."}
+            </p>
+          )}
         </div>
       )}
     </form>

@@ -520,9 +520,15 @@ fun SettingsScreen(
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Your writing & privacy", style = MaterialTheme.typography.titleMedium, color = primary)
+            Text("Privacy & AI control", style = MaterialTheme.typography.titleMedium, color = primary)
             Text(
-                "Drafts, sessions, and cached moments are encrypted on this device. Saved writing is processed by your August server and its AI provider.",
+                "Drafts and sessions are encrypted on this device, and saved notes sync to your authenticated Supabase account so Web and Android stay in sync (not on-device-only). Normal notes are sent to Google Gemini for memory organization. Tap 'No AI' in Quick Capture to save without sending to Gemini. One-tap activity actions never call Gemini, and there is zero silent background monitoring.",
+                style = MaterialTheme.typography.bodySmall,
+                color = secondary,
+            )
+            Text(
+                "You can export all your data as JSON, review AI interpretations, or manage Google Calendar from Web Settings.",
+                style = MaterialTheme.typography.bodySmall,
                 color = secondary,
             )
         }

@@ -65,7 +65,20 @@ data class JournalUiState(
 class JournalViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun universe(action: String, target: String, value: String) = repository.universe(action, target, value)
     suspend fun universeView(view: String, params: Map<String, String> = emptyMap()) = repository.universeView(view, params)
-    suspend fun quickNote(content: String, retryKey: String) = repository.quickNote(content, retryKey)
+    suspend fun quickNote(
+        content: String,
+        retryKey: String,
+        skipAi: Boolean = false,
+        hideFromHome: Boolean = false,
+        excludeFromDiscovery: Boolean = false,
+    ) = repository.quickNote(
+        content = content,
+        retryKey = retryKey,
+        skipAi = skipAi,
+        hideFromHome = hideFromHome,
+        excludeFromDiscovery = excludeFromDiscovery,
+    )
+    suspend fun deleteNote(noteId: String) = repository.deleteNote(noteId)
     private val repository = (application as AugustApplication).repository
     private val mutable = MutableStateFlow(JournalUiState())
     val state = mutable.asStateFlow()

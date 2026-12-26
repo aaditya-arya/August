@@ -555,7 +555,19 @@ export function project(rows: Observation[], changes: Change[]) {
   const activityLinks = new Map<string, string>();
   const activityOrder = new Map<string, number>();
   const correctedFacts = new Map<string, string>();
+  const hiddenFromHome = new Set<string>();
+  const excludedFromDiscovery = new Set<string>();
   for (const c of changes) {
+    if (c.action === "hide_from_home") {
+      if (c.value === "off") hiddenFromHome.delete(c.target);
+      else hiddenFromHome.add(c.target);
+      continue;
+    }
+    if (c.action === "exclude_discovery") {
+      if (c.value === "off") excludedFromDiscovery.delete(c.target);
+      else excludedFromDiscovery.add(c.target);
+      continue;
+    }
     if (c.action === "pin") {
       pinnedSubjects.add(c.target);
       continue;
@@ -780,6 +792,8 @@ export function project(rows: Observation[], changes: Change[]) {
         ? { externalUrl: activityLinks.get(id) }
         : {}),
       ...(activityOrder.has(id) ? { sortOrder: activityOrder.get(id) } : {}),
+      ...(hiddenFromHome.has(id) ? { hiddenFromHome: true } : {}),
+      ...(excludedFromDiscovery.has(id) ? { excludedFromDiscovery: true } : {}),
       pinned: pinnedSubjects.has(id),
       history,
     };
@@ -798,6 +812,8 @@ export function project(rows: Observation[], changes: Change[]) {
     links: [...links.values()],
     dismissedSuggestions: [...dismissedSuggestions],
     pinnedSubjects: [...pinnedSubjects],
+    hiddenFromHome: [...hiddenFromHome],
+    excludedFromDiscovery: [...excludedFromDiscovery],
     attentionStates: Object.fromEntries(attentionStates),
     discoveryFeedback: Object.fromEntries(discoveryFeedback),
     correctedFacts: Object.fromEntries(correctedFacts),

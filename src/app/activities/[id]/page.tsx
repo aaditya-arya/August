@@ -323,6 +323,48 @@ export default function ActivityDetailPage({
             <button
               type="button"
               disabled={busy}
+              onClick={async () => {
+                setMenuOpen(false);
+                setBusy(true);
+                try {
+                  await runUniverseAction(
+                    "hide_from_home",
+                    activity.id,
+                    activity.hiddenFromHome ? "off" : "on",
+                  );
+                  refresh();
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="w-full text-left rounded-lg px-3 py-2 hover:bg-[var(--surface-subtle)] cursor-pointer"
+            >
+              {activity.hiddenFromHome ? "Show on Home again" : "Hide from Home (sensitive)"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setMenuOpen(false);
+                setBusy(true);
+                try {
+                  await runUniverseAction(
+                    "exclude_discovery",
+                    activity.id,
+                    activity.excludedFromDiscovery ? "off" : "on",
+                  );
+                  refresh();
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="w-full text-left rounded-lg px-3 py-2 hover:bg-[var(--surface-subtle)] cursor-pointer"
+            >
+              {activity.excludedFromDiscovery ? "Include in Discover" : "Exclude from Discover"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
               onClick={() => act(activity.eligibility.eligible ? "demote" : "promote")}
               className="w-full text-left rounded-lg px-3 py-2 hover:bg-[var(--surface-subtle)] cursor-pointer"
             >

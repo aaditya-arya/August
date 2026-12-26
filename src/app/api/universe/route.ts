@@ -77,6 +77,8 @@ function respondForView(
           lifecycleSource,
           inactivityNote,
           pinned,
+          hiddenFromHome,
+          excludedFromDiscovery,
           quickActions,
           suggestedQuickActions,
           currentState,
@@ -105,6 +107,8 @@ function respondForView(
           lifecycleSource,
           inactivityNote,
           pinned,
+          hiddenFromHome,
+          excludedFromDiscovery,
           quickActions,
           suggestedQuickActions,
           currentState,
@@ -257,7 +261,14 @@ async function handle(request: Request) {
         return invalid();
       const pending = world.pending.find((p) => p.id === target);
       if (action === "create_activity") {
-        let parsed: { name?: string; description?: string; nature?: string; kind?: string; area?: string };
+        let parsed: {
+          name?: string;
+          description?: string;
+          nature?: string;
+          kind?: string;
+          area?: string;
+          quickActions?: unknown[];
+        };
         try {
           parsed = JSON.parse(value);
         } catch {
@@ -322,6 +333,30 @@ async function handle(request: Request) {
           .from("universe_changes")
           .insert({ target: obs.subject, value: "promote", action: "promote", note: note.id })
           .throwOnError();
+        if (Array.isArray(parsed.quickActions) && parsed.quickActions.length) {
+          const cleanActions: ActivityQuickAction[] = [];
+          const seenLbl = new Set<string>();
+          for (const rawAct of parsed.quickActions) {
+            const norm = normalizeQuickAction(rawAct);
+            if (!norm) continue;
+            const k = norm.label.toLowerCase();
+            if (seenLbl.has(k)) continue;
+            seenLbl.add(k);
+            cleanActions.push(norm);
+            if (cleanActions.length >= 12) break;
+          }
+          if (cleanActions.length) {
+            await db
+              .from("universe_changes")
+              .insert({
+                target: obs.subject,
+                value: JSON.stringify(cleanActions),
+                action: "quick_actions",
+                note: note.id,
+              })
+              .throwOnError();
+          }
+        }
         return json({ createdId: obs.subject, ...(await readUniverse(db, user)) });
       }
       if (action === "reinterpret") {
@@ -390,6 +425,34 @@ async function handle(request: Request) {
           .from("universe_changes")
           .insert({ target, value: v, action, note: null })
           .throwOnError();
+      }
+      else if (action === "hide_from_home" || action === "exclude_discovery") {
+        const v = value.trim().toLowerCase();
+        if (!target.trim() || !["on", "off"].includes(v)) return invalid();
+        const isExistingItem = world.items.some((i) => i.id === target);
+        const isUuid = /^[0-9a-f-]{36}$/i.test(target);
+        if (!isExistingItem && !isUuid) return invalid();
+        await db
+          .from("universe_changes")
+          .insert({
+            target,
+            value: v,
+            action,
+            note: isUuid ? target : null,
+          })
+          .throwOnError();
+      }
+      else if (action === "retry_pending") {
+        let ran = false;
+        try {
+          ran = await organize(db, user);
+        } catch {}
+        const updated = await readUniverse(db, user);
+        return json({
+          ok: true,
+          organized: ran,
+          remainingPending: updated.jobs.length,
+        });
       }
       else if (action === "discovery_feedback" && target.startsWith("disc:")) {
         const v = value.trim();

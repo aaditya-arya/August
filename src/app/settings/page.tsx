@@ -1,7 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, RefreshCw, ShieldCheck, Sparkles, User } from "lucide-react";
+import Link from "next/link";
+import {
+  Download,
+  Eye,
+  Loader2,
+  Lock,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  User,
+} from "lucide-react";
+import type { ActivitySummary } from "@august/shared";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { CalendarControl } from "@/components/CalendarConnection";
 import { AndroidDownload } from "@/components/AndroidDownload";
@@ -19,15 +30,19 @@ export default function SettingsPage() {
   const [email, setEmail] = useState<string | null>(null);
   const [lookup, setLookup] = useState(false);
   const [undoId, setUndoId] = useState<string | undefined>(undefined);
+  const [pendingJobs, setPendingJobs] = useState(0);
+  const [hiddenActivities, setHiddenActivities] = useState<ActivitySummary[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [sessRes, uRes] = await Promise.all([
+      const [sessRes, uRes, actRes] = await Promise.all([
         fetch("/api/auth/session", { cache: "no-store" }),
         fetch("/api/universe", { cache: "no-store" }),
+        fetch("/api/universe?view=activities&includeArchived=1", { cache: "no-store" }),
       ]);
       if (sessRes.ok) {
         const s = await sessRes.json();
@@ -37,6 +52,12 @@ export default function SettingsPage() {
         const u = await uRes.json();
         setLookup(Boolean(u.lookup));
         setUndoId(u.undo);
+        setPendingJobs(Array.isArray(u.jobs) ? u.jobs.length : 0);
+      }
+      if (actRes.ok) {
+        const a = await actRes.json();
+        const list: ActivitySummary[] = Array.isArray(a.activities) ? a.activities : [];
+        setHiddenActivities(list.filter((x) => Boolean(x.hiddenFromHome)));
       }
     } catch {}
   }, []);
@@ -46,8 +67,9 @@ export default function SettingsPage() {
     Promise.all([
       fetch("/api/auth/session", { cache: "no-store" }),
       fetch("/api/universe", { cache: "no-store" }),
+      fetch("/api/universe?view=activities&includeArchived=1", { cache: "no-store" }),
     ])
-      .then(async ([sessRes, uRes]) => {
+      .then(async ([sessRes, uRes, actRes]) => {
         if (sessRes.ok && active) {
           const s = await sessRes.json();
           setEmail(s.user?.email || null);
@@ -56,6 +78,12 @@ export default function SettingsPage() {
           const u = await uRes.json();
           setLookup(Boolean(u.lookup));
           setUndoId(u.undo);
+          setPendingJobs(Array.isArray(u.jobs) ? u.jobs.length : 0);
+        }
+        if (actRes.ok && active) {
+          const a = await actRes.json();
+          const list: ActivitySummary[] = Array.isArray(a.activities) ? a.activities : [];
+          setHiddenActivities(list.filter((x) => Boolean(x.hiddenFromHome)));
         }
       })
       .catch(() => {});
@@ -95,6 +123,48 @@ export default function SettingsPage() {
     }
   }
 
+  async function handleExportData() {
+    setExporting(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/export", { cache: "no-store" });
+      if (!res.ok) throw new Error("Could not export your data right now.");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `august-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setMessage("Exported your notes, activities, and memory history as JSON.");
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Export failed.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleRetryPending() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await runUniverseAction("retry_pending", "", "retry");
+      const left = typeof res?.remainingPending === "number" ? res.remainingPending : 0;
+      setPendingJobs(left);
+      setMessage(
+        res?.organized
+          ? `Organized a queued note (${left} remaining).`
+          : left > 0
+            ? `AI service is still unavailable (${left} saved notes remain queued safely).`
+            : "All queued notes are organized.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="mx-auto w-full max-w-[1440px] px-6 py-8 md:px-10 md:py-10 space-y-8">
       <header className="space-y-2">
@@ -105,23 +175,128 @@ export default function SettingsPage() {
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="rounded-2xl border border-border bg-surface p-6 space-y-3">
+        <section className="august-card rounded-2xl p-6 space-y-3">
           <h2 className="text-lg font-serif font-medium text-foreground flex items-center gap-2">
             <User size={18} className="text-accent" /> Account
           </h2>
           <p className="text-base text-foreground">{email || "Signed in"}</p>
-          <p className="text-sm text-muted">Data is isolated to your authenticated account with PostgreSQL RLS.</p>
+          <p className="text-sm text-muted">
+            Your data is stored in your authenticated Supabase account with per-user PostgreSQL Row Level Security.
+          </p>
         </section>
 
-        <section className="rounded-2xl border border-border bg-surface p-6 space-y-4">
+        <section className="august-card rounded-2xl p-6 space-y-4">
           <h2 className="text-lg font-serif font-medium text-foreground">Appearance</h2>
           <ThemeToggle />
         </section>
 
-        <section className="rounded-2xl border border-border bg-surface p-6 space-y-4">
-          <h2 className="text-lg font-serif font-medium text-foreground">Integrations &amp; Privacy</h2>
+        {/* Part 12 — Honest Privacy, AI Transparency & Data Control */}
+        <section className="lg:col-span-2 august-card rounded-2xl p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-serif font-medium text-foreground flex items-center gap-2">
+              <ShieldCheck size={19} className="text-accent" /> Privacy, AI &amp; Data Control
+            </h2>
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => void handleExportData()}
+              className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white dark:text-background disabled:opacity-40 cursor-pointer"
+            >
+              {exporting ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+              Export all my data (JSON)
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+            <div className="rounded-xl bg-[var(--surface-subtle)]/70 p-4 space-y-1.5">
+              <p className="font-semibold text-foreground flex items-center gap-1.5">
+                <Lock size={14} className="text-accent" /> Where your data lives
+              </p>
+              <p className="text-muted leading-relaxed">
+                Notes, tasks, and activities sync to your authenticated Supabase cloud database so Web and Android stay in sync. It is not on-device-only storage.
+              </p>
+            </div>
+            <div className="rounded-xl bg-[var(--surface-subtle)]/70 p-4 space-y-1.5">
+              <p className="font-semibold text-foreground flex items-center gap-1.5">
+                <Sparkles size={14} className="text-accent" /> External AI processing
+              </p>
+              <p className="text-muted leading-relaxed">
+                When you save a normal note, its text is sent to Google Gemini to extract memories and activities. Choose <strong>Save without AI</strong> in Quick Capture to store a note without calling Gemini. One-tap activity actions never call Gemini.
+              </p>
+            </div>
+            <div className="rounded-xl bg-[var(--surface-subtle)]/70 p-4 space-y-1.5">
+              <p className="font-semibold text-foreground">No silent monitoring</p>
+              <p className="text-muted leading-relaxed">
+                August only knows what you explicitly record or authorize (such as optional Google Calendar sync or Wikipedia title lookup). Nothing is monitored in the background.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link
+              href="/universe"
+              className="august-pill rounded-xl px-4 py-2 text-sm font-medium"
+            >
+              Review AI interpretations
+            </Link>
+            <Link
+              href="/memories"
+              className="august-pill rounded-xl px-4 py-2 text-sm font-medium"
+            >
+              Browse &amp; delete notes
+            </Link>
+            {pendingJobs > 0 && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleRetryPending()}
+                className="august-pill inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-medium cursor-pointer"
+              >
+                <RefreshCw size={14} className={busy ? "animate-spin" : ""} />
+                Organize queued notes ({pendingJobs})
+              </button>
+            )}
+          </div>
+
+          {hiddenActivities.length > 0 && (
+            <div className="pt-3 border-t border-border/60 space-y-2.5">
+              <p className="text-xs font-medium uppercase tracking-wider text-muted">
+                Hidden from Home ({hiddenActivities.length})
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {hiddenActivities.map((act) => (
+                  <div
+                    key={act.id}
+                    className="inline-flex items-center gap-2 rounded-full bg-[var(--surface-subtle)] px-3.5 py-1.5 text-xs"
+                  >
+                    <span className="font-medium text-foreground">{act.name}</span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          await runUniverseAction("hide_from_home", act.id, "off");
+                          await load();
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 text-accent hover:underline cursor-pointer"
+                    >
+                      <Eye size={12} /> Show on Home
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className="august-card rounded-2xl p-6 space-y-4">
+          <h2 className="text-lg font-serif font-medium text-foreground">Connected Services</h2>
           <CalendarControl />
-          <label className="flex items-center gap-3 text-base pt-2 cursor-pointer">
+          <label className="flex items-center gap-3 text-sm md:text-base pt-2 cursor-pointer">
             <input
               type="checkbox"
               checked={lookup}
@@ -139,17 +314,17 @@ export default function SettingsPage() {
             />
             <span>Allow opt-in public title lookups on Wikipedia for ambiguous entries</span>
           </label>
-          <p className="text-sm text-muted flex items-center gap-1.5">
-            <ShieldCheck size={15} className="text-accent" /> Private journal passages are never sent to Wikipedia.
+          <p className="text-xs text-muted flex items-center gap-1.5">
+            <ShieldCheck size={14} className="text-accent" /> Private journal passages are never sent to Wikipedia.
           </p>
         </section>
 
-        <section className="rounded-2xl border border-border bg-surface p-6 space-y-4">
+        <section className="august-card rounded-2xl p-6 space-y-4">
           <h2 className="text-lg font-serif font-medium text-foreground">August for Android</h2>
           <AndroidDownload compact />
         </section>
 
-        <section className="lg:col-span-2 rounded-2xl border border-border bg-surface p-6 space-y-4">
+        <section className="lg:col-span-2 august-card rounded-2xl p-6 space-y-4">
           <h2 className="text-lg font-serif font-medium text-foreground flex items-center gap-2">
             <Sparkles size={18} className="text-accent" /> Memory Management &amp; Repair
           </h2>

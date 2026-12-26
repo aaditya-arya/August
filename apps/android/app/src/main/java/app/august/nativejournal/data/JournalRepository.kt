@@ -240,18 +240,39 @@ class JournalRepository(private val storage: DeviceStorage, private val http: Au
         return authorized("/api/universe", mapOf("view" to view) + params)
     }
 
-    suspend fun quickNote(content: String, retryKey: String): SaveResponse {
+    suspend fun quickNote(
+        content: String,
+        retryKey: String,
+        skipAi: Boolean = false,
+        hideFromHome: Boolean = false,
+        excludeFromDiscovery: Boolean = false,
+        preserveOnAiFailure: Boolean = true,
+        quickCapture: Boolean = true,
+    ): SaveResponse {
         val key = state.value.accountKey() ?: error("Sign in to save a moment.")
         val expectedGeneration = generation
-        val submission = NoteSubmission(
-            content = content.trim(),
-            key = retryKey,
-            currentTime = Instant.now().toString(),
-            timezone = ZoneId.systemDefault().id,
+        val body = buildJsonObject {
+            put("content", content.trim())
+            put("currentTime", Instant.now().toString())
+            put("timezone", ZoneId.systemDefault().id)
+            if (skipAi) put("skipAi", true)
+            if (hideFromHome) put("hideFromHome", true)
+            if (excludeFromDiscovery) put("excludeFromDiscovery", true)
+            if (preserveOnAiFailure) put("preserveOnAiFailure", true)
+            if (quickCapture && !skipAi) put("quickCapture", true)
+        }.toString()
+        val saved = ServerJson.decodeFromString<SaveResponse>(
+            authorized("/api/notes", method = "POST", body = body, retryKey = retryKey, timeoutSeconds = 300),
         )
-        val saved = upload(submission, key, expectedGeneration)
-        filed.emit(FiledNote(key, submission.content, saved))
+        check(saved.success) { "The note was not saved. Your writing is still here." }
+        checkAccount(key, expectedGeneration)
+        if (saved.tasks.isNotEmpty()) taskRevision.incrementAndGet()
+        filed.emit(FiledNote(key, content.trim(), saved))
         return saved
+    }
+
+    suspend fun deleteNote(noteId: String) {
+        authorized("/api/notes", parameters = mapOf("id" to noteId), method = "DELETE")
     }
 
     suspend fun review(days: String, refresh: Boolean, summary: Boolean = false): ReviewResponse {

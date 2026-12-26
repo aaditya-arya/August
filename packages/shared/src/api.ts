@@ -7,8 +7,33 @@ export type Moment = {
 };
 export type ItemsResponse = { items: Moment[] };
 export type AuthConfig = { supabaseUrl: string; supabaseAnonKey: string; googleEnabled: boolean };
-export type NoteSubmission = { content: string; key: string; currentTime: string; timezone: string };
-export type SaveNoteResponse = { success: boolean; noteId: string; extractedCount: number; items: Moment[] };
+export type OrganizationStatus = "organized" | "saved_pending_ai" | "saved_no_ai";
+export type OrganizedCaptureUpdate = {
+  activityId: string | null;
+  activityName: string;
+  summary: string;
+  ambiguous?: boolean;
+};
+export type NoteSubmission = {
+  content: string;
+  key: string;
+  currentTime: string;
+  timezone: string;
+  skipAi?: boolean;
+  hideFromHome?: boolean;
+  excludeFromDiscovery?: boolean;
+  preserveOnAiFailure?: boolean;
+  quickCapture?: boolean;
+};
+export type SaveNoteResponse = {
+  success: boolean;
+  noteId: string;
+  extractedCount: number;
+  items: Moment[];
+  organizationStatus?: OrganizationStatus;
+  organizedUpdates?: OrganizedCaptureUpdate[];
+  aiError?: string;
+};
 export type Insight = { title: string; meaning: string; takeaway: string; source_ids: string[] };
 export type ReviewData = {
   status: "ready" | "unavailable"; message?: string; context_count: number; selected_count: number;
@@ -285,6 +310,8 @@ export type ActivitySummary = {
   lifecycleSource: "user" | "inferred";
   inactivityNote: string | null;
   pinned: boolean;
+  hiddenFromHome?: boolean;
+  excludedFromDiscovery?: boolean;
   icon?: string;
   color?: string;
   sortOrder?: number;
@@ -333,6 +360,8 @@ export type ResumeSnapshot = {
   inactivityNote: string | null;
   currentState: string;
   pinned: boolean;
+  hiddenFromHome?: boolean;
+  excludedFromDiscovery?: boolean;
   icon?: string;
   color?: string;
   sortOrder?: number;
@@ -558,6 +587,9 @@ export type UniverseAction =
   | "description"
   | "external_url"
   | "reorder"
+  | "hide_from_home"
+  | "exclude_discovery"
+  | "retry_pending"
   | "reinterpret"
   | "undo"
   | "history"

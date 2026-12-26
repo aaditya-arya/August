@@ -168,6 +168,8 @@ export type ActivityRecord = {
   lifecycleSource: "user" | "inferred";
   inactivityNote: string | null;
   pinned: boolean;
+  hiddenFromHome?: boolean;
+  excludedFromDiscovery?: boolean;
   icon?: string;
   color?: string;
   sortOrder?: number;
@@ -254,6 +256,8 @@ export type ResumeSnapshot = {
   inactivityNote: string | null;
   currentState: string;
   pinned: boolean;
+  hiddenFromHome?: boolean;
+  excludedFromDiscovery?: boolean;
   icon?: string;
   color?: string;
   sortOrder?: number;
@@ -1534,6 +1538,8 @@ export function buildActivities(
         lifecycleSource,
         inactivityNote,
         pinned,
+        ...(item.hiddenFromHome ? { hiddenFromHome: true } : {}),
+        ...(item.excludedFromDiscovery ? { excludedFromDiscovery: true } : {}),
         ...(itemMeta.icon ? { icon: itemMeta.icon } : {}),
         ...(itemMeta.color ? { color: itemMeta.color } : {}),
         ...(sortOrder !== undefined ? { sortOrder } : {}),
@@ -1974,21 +1980,30 @@ export function getAttentionItems(
   const now = options.now || new Date();
   const attentionStates: Record<string, string> =
     "attentionStates" in world && world.attentionStates ? world.attentionStates : {};
+  const hiddenHomeSet = new Set<string>(
+    "hiddenFromHome" in world && Array.isArray(world.hiddenFromHome) ? world.hiddenFromHome : [],
+  );
   const activities = buildActivities(world, options);
   const items: AttentionItem[] = [];
 
   for (const a of activities) {
     if (normalizeNameToken(a.owner) !== "self") continue;
+    if (!options.includeHidden && (a.hiddenFromHome || hiddenHomeSet.has(a.id))) continue;
     if (a.lifecycle === "paused" || a.lifecycle === "archived" || a.lifecycle === "concluded")
       continue;
 
+    const visibleHistory = options.includeHidden
+      ? a.history
+      : a.history.filter((h) => !hiddenHomeSet.has(h.noteId));
+    if (!visibleHistory.length) continue;
+
     const latestResolutionAt =
-      a.history
+      visibleHistory
         .filter((h) => h.role === "resolution" || h.role === "milestone")
         .at(-1)?.occurredAt || "";
 
     // 1. Verification pending (always actionable when explicitly recorded)
-    const pendingVerify = [...a.history]
+    const pendingVerify = [...visibleHistory]
       .reverse()
       .find(
         (h) =>
@@ -2147,10 +2162,19 @@ export function getPersonalDiscoveries(
   }
   const feedback: Record<string, string> =
     "discoveryFeedback" in world && world.discoveryFeedback ? world.discoveryFeedback : {};
+  const excludedDiscoverySet = new Set<string>(
+    "excludedFromDiscovery" in world && Array.isArray(world.excludedFromDiscovery)
+      ? world.excludedFromDiscovery
+      : [],
+  );
   const discoveries: PersonalDiscovery[] = [];
   const seenConnectionClusters = new Set<string>();
 
   const push = (d: PersonalDiscovery) => {
+    if (!options.includeHidden) {
+      if (excludedDiscoverySet.has(d.activityId)) return;
+      if (d.sources.some((s) => excludedDiscoverySet.has(s.noteId))) return;
+    }
     const fb = feedback[d.id];
     if (!options.includeHidden && fb === "not_relevant") return;
     if (!options.includeHidden && fb?.startsWith("remind:")) {
@@ -2162,6 +2186,7 @@ export function getPersonalDiscoveries(
 
   for (const a of activities) {
     if (normalizeNameToken(a.owner) !== "self") continue;
+    if (!options.includeHidden && (a.excludedFromDiscovery || excludedDiscoverySet.has(a.id))) continue;
     const gap = a.gapDays ?? 0;
 
     // 1. Real evolution across at least 2 distinct days/notes with a genuine state shift
@@ -2408,14 +2433,19 @@ export function getMeaningfulProgress(
   const now = options.now || new Date();
   const windowDays = options.recentDays ?? 14;
   const sinceMs = now.getTime() - windowDays * MS_PER_DAY;
+  const hiddenHomeSet = new Set<string>(
+    "hiddenFromHome" in world && Array.isArray(world.hiddenFromHome) ? world.hiddenFromHome : [],
+  );
   const activities = buildActivities(world, options);
   const highlights: ProgressHighlight[] = [];
 
   for (const a of activities) {
     if (normalizeNameToken(a.owner) !== "self") continue;
+    if (a.hiddenFromHome || hiddenHomeSet.has(a.id)) continue;
 
     const concreteEntries = a.history.filter(
       (h) =>
+        !hiddenHomeSet.has(h.noteId) &&
         !isBackgroundIntroduction({ quote: h.source.quote, summary: h.summary, intent: h.intent }) &&
         (h.outcome ||
           h.role === "milestone" ||
@@ -2506,7 +2536,16 @@ export function getCurrentLifeSnapshot(
   options: ActivityOptions = {},
 ): LifeSnapshot {
   const now = options.now || new Date();
+  const hiddenHomeSet = new Set<string>(
+    "hiddenFromHome" in world && Array.isArray(world.hiddenFromHome) ? world.hiddenFromHome : [],
+  );
   const activities = buildActivities(world, options);
+  const homeVisibleActivities = activities.filter(
+    (a) =>
+      !a.hiddenFromHome &&
+      !hiddenHomeSet.has(a.id) &&
+      !a.history.every((h) => hiddenHomeSet.has(h.noteId)),
+  );
 
   const sortByOrderThenRelevance = (a: ActivityRecord, b: ActivityRecord) => {
     const ao = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
@@ -2515,12 +2554,12 @@ export function getCurrentLifeSnapshot(
     return b.relevanceScore - a.relevanceScore || b.lastInvolvedAt.localeCompare(a.lastInvolvedAt);
   };
 
-  const pinnedActivities = activities
+  const pinnedActivities = homeVisibleActivities
     .filter((a) => a.eligibility.tier === "pinned")
     .sort(sortByOrderThenRelevance)
     .map(toResumeSnapshot);
 
-  const ongoingActivities = activities
+  const ongoingActivities = homeVisibleActivities
     .filter(
       (a) =>
         a.eligibility.tier === "ongoing" &&
@@ -2532,7 +2571,7 @@ export function getCurrentLifeSnapshot(
     .slice(0, 10)
     .map(toResumeSnapshot);
 
-  const responsibilities = activities
+  const responsibilities = homeVisibleActivities
     .filter(
       (a) =>
         a.eligibility.tier === "responsibility" &&
@@ -2544,7 +2583,7 @@ export function getCurrentLifeSnapshot(
     .slice(0, 8)
     .map(toResumeSnapshot);
 
-  const finiteTasks = activities
+  const finiteTasks = homeVisibleActivities
     .filter(
       (a) =>
         a.eligibility.tier === "finite_task" &&
@@ -2554,7 +2593,7 @@ export function getCurrentLifeSnapshot(
     .slice(0, 8)
     .map(toResumeSnapshot);
 
-  const exploring = activities
+  const exploring = homeVisibleActivities
     .filter((a) => a.lifecycle === "exploring" && normalizeNameToken(a.owner) === "self")
     .slice(0, 8)
     .map(toResumeSnapshot);
@@ -3011,4 +3050,59 @@ export function getPersonalMilestones(
     }
   }
   return results.sort((a, b) => b.at.localeCompare(a.at));
+}
+
+/**
+ * Compact per-activity confirmation for a newly captured note (Part 13).
+ * Groups clear updates by activity and preserves ambiguous mentions as unassigned.
+ */
+export function summarizeNoteUpdates(
+  world: ProjectedWorld,
+  noteId: string,
+): Array<{
+  activityId: string | null;
+  activityName: string;
+  summary: string;
+  ambiguous?: boolean;
+}> {
+  if (!noteId) return [];
+  const activities = buildActivities(world);
+  const updates: Array<{
+    activityId: string | null;
+    activityName: string;
+    summary: string;
+    ambiguous?: boolean;
+  }> = [];
+
+  for (const a of activities) {
+    const entries = a.history.filter((h) => h.noteId === noteId);
+    if (!entries.length) continue;
+    const latest = entries.at(-1)!;
+    const totalCount = entries.reduce((sum, e) => sum + (e.attentionCount ?? 1), 0);
+    let summary = humanizeSummary(
+      latest.outcomeSummary || latest.progressSummary || latest.summary || latest.source.quote,
+    );
+    if (entries.length === 1 && (latest.attentionCount ?? 0) >= 2 && !/\b\d+|twice|two|three|four|five\b/i.test(summary)) {
+      summary = `${summary} (${latest.attentionCount}× recorded)`;
+    } else if (entries.length > 1 && totalCount > 1) {
+      summary = `${summary} (${totalCount} updates recorded)`;
+    }
+    updates.push({
+      activityId: a.id,
+      activityName: a.name,
+      summary: truncateClean(summary, 130),
+    });
+  }
+
+  for (const p of world.pending || []) {
+    if (p.note !== noteId) continue;
+    updates.push({
+      activityId: null,
+      activityName: p.name || "Unassigned mention",
+      summary: `Kept unassigned for clarification: “${truncateClean(p.quote, 90)}”`,
+      ambiguous: true,
+    });
+  }
+
+  return updates.slice(0, 6);
 }
