@@ -12,6 +12,7 @@ import {
   Pin,
   Sparkles,
   TrendingUp,
+  Undo2,
   X,
   Zap,
 } from "lucide-react";
@@ -21,6 +22,7 @@ import {
   runUniverseAction,
   useReopenOverview,
 } from "@/lib/use-activity-hub";
+import { inferQuickActionFromLabel, type ActivityQuickAction } from "@/lib/quick-actions";
 
 function greetingForHour(hour: number) {
   if (hour < 12) return "Good morning";
@@ -44,7 +46,17 @@ const IDENTITY_TONES = [
   "bg-teal-500/12 text-teal-700 dark:text-teal-300",
 ];
 
-function identityTone(name: string) {
+const NAMED_TONES: Record<string, string> = {
+  rose: "bg-rose-500/12 text-rose-700 dark:text-rose-300",
+  emerald: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+  sky: "bg-sky-500/12 text-sky-700 dark:text-sky-300",
+  amber: "bg-amber-500/12 text-amber-700 dark:text-amber-300",
+  violet: "bg-violet-500/12 text-violet-700 dark:text-violet-300",
+  teal: "bg-teal-500/12 text-teal-700 dark:text-teal-300",
+};
+
+function identityTone(name: string, color?: string) {
+  if (color && NAMED_TONES[color]) return NAMED_TONES[color];
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
     hash = (hash * 31 + name.charCodeAt(i)) | 0;
@@ -64,7 +76,7 @@ export default function HomePage() {
   const [openAttentionSource, setOpenAttentionSource] = useState<string | null>(null);
   const [showAllAttention, setShowAllAttention] = useState(false);
   const [captureDraft, setCaptureDraft] = useState("");
-  const [tapReward, setTapReward] = useState<string | null>(null);
+  const [tapReward, setTapReward] = useState<{ text: string; noteId?: string } | null>(null);
   const [today] = useState(() => new Date());
 
   async function handleAttention(id: string, value: string, toast?: string) {
@@ -72,8 +84,8 @@ export default function HomePage() {
     try {
       await runUniverseAction("attention_state", id, value);
       if (toast) {
-        setTapReward(toast);
-        setTimeout(() => setTapReward(null), 3500);
+        setTapReward({ text: toast });
+        setTimeout(() => setTapReward(null), 4000);
       }
       refresh();
     } finally {
@@ -85,33 +97,53 @@ export default function HomePage() {
     e: React.MouseEvent,
     activityId: string,
     activityName: string,
-    actionLabel: string,
+    actionDef: ActivityQuickAction,
   ) {
     e.preventDefault();
     e.stopPropagation();
-    const keyId = `${activityId}:${actionLabel}`;
+    const keyId = `${activityId}:${actionDef.label}`;
     if (busyId === keyId) return;
     setBusyId(keyId);
     try {
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-      const minuteBucket = new Date().toISOString().slice(0, 16);
-      const res = await fetch("/api/notes", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": `home-tap-${activityId}-${actionLabel.toLowerCase()}-${minuteBucket}`,
-        },
-        body: JSON.stringify({
-          content: `${activityName}: ${actionLabel}.`,
-          currentTime: new Date().toISOString(),
-          timezone: tz,
+      const eventId = `${activityId}:${actionDef.id}:${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const res = await runUniverseAction(
+        "quick_action_log",
+        activityId,
+        JSON.stringify({
+          actionId: actionDef.id,
+          label: actionDef.label,
+          behavior: actionDef.behavior,
+          nextState: actionDef.nextState,
+          setsVerificationPending: actionDef.setsVerificationPending,
+          clearsVerificationPending: actionDef.clearsVerificationPending,
+          incrementCounter: actionDef.incrementCounter,
+          createFollowUp: actionDef.createFollowUp,
+          eventId,
+          occurredAt: new Date().toISOString(),
         }),
+      );
+      setTapReward({
+        text: `Logged “${actionDef.label}” for ${activityName}.`,
+        noteId: typeof res?.noteId === "string" ? res.noteId : undefined,
+      });
+      notifyUniverseUpdated();
+      refresh();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleUndoReward() {
+    if (!tapReward?.noteId) return;
+    setBusyId("undo-reward");
+    try {
+      const res = await fetch(`/api/notes?id=${encodeURIComponent(tapReward.noteId)}`, {
+        method: "DELETE",
       });
       if (res.ok) {
-        setTapReward(`Logged “${actionLabel}” for ${activityName}.`);
+        setTapReward(null);
         notifyUniverseUpdated();
         refresh();
-        setTimeout(() => setTapReward(null), 3500);
       }
     } finally {
       setBusyId(null);
@@ -182,15 +214,27 @@ export default function HomePage() {
             className="rounded-xl bg-[var(--sage-soft)] px-4 py-2.5 text-sm font-medium text-[var(--sage-ink)] flex items-center justify-between gap-3"
           >
             <span className="flex items-center gap-2">
-              <Check size={16} /> {tapReward}
+              <Check size={16} /> {tapReward.text}
             </span>
-            <button
-              type="button"
-              onClick={() => setTapReward(null)}
-              className="text-xs opacity-75 hover:opacity-100 cursor-pointer"
-            >
-              Dismiss
-            </button>
+            <div className="flex items-center gap-3 text-xs">
+              {tapReward.noteId && (
+                <button
+                  type="button"
+                  disabled={busyId === "undo-reward"}
+                  onClick={() => void handleUndoReward()}
+                  className="inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer"
+                >
+                  <Undo2 size={12} /> Undo
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setTapReward(null)}
+                className="opacity-75 hover:opacity-100 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
       </section>
@@ -447,8 +491,12 @@ export default function HomePage() {
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                     {focusActivities.slice(0, 6).map((act) => {
-                      const quickPills = (act.quickActions || []).slice(0, 3);
-                      const initial = act.name.trim().charAt(0).toUpperCase() || "A";
+                      const quickPills: ActivityQuickAction[] = (
+                        act.quickActionDefs?.length
+                          ? act.quickActionDefs
+                          : (act.quickActions || []).map(inferQuickActionFromLabel)
+                      ).slice(0, 3);
+                      const initial = act.icon || act.name.trim().charAt(0).toUpperCase() || "A";
                       return (
                         <Link
                           key={act.activityId}
@@ -460,6 +508,7 @@ export default function HomePage() {
                               aria-hidden="true"
                               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-semibold ${identityTone(
                                 act.name,
+                                act.color,
                               )}`}
                             >
                               {initial}
@@ -488,15 +537,15 @@ export default function HomePage() {
 
                           {quickPills.length > 0 && (
                             <div className="mt-auto pt-1 flex flex-wrap items-center gap-1.5">
-                              {quickPills.map((label) => {
-                                const tapKey = `${act.activityId}:${label}`;
+                              {quickPills.map((def) => {
+                                const tapKey = `${act.activityId}:${def.label}`;
                                 return (
                                   <button
-                                    key={label}
+                                    key={def.id + def.label}
                                     type="button"
                                     disabled={busyId === tapKey}
                                     onClick={(e) =>
-                                      void handleOneTapLog(e, act.activityId, act.name, label)
+                                      void handleOneTapLog(e, act.activityId, act.name, def)
                                     }
                                     className="august-pill inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium cursor-pointer"
                                   >
@@ -505,7 +554,7 @@ export default function HomePage() {
                                     ) : (
                                       <Zap size={11} className="opacity-65" />
                                     )}
-                                    {label}
+                                    {def.label}
                                   </button>
                                 );
                               })}

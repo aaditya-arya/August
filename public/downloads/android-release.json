@@ -1,12 +1,12 @@
 {
-  "version": "0.18.0",
-  "versionCode": 18,
+  "version": "0.19.0",
+  "versionCode": 19,
   "channel": "preview",
   "applicationId": "app.august.nativejournal.debug",
   "minimumAndroid": "8.0",
   "path": "/downloads/august-android-preview.apk",
-  "filename": "August-Android-v0.18.0-preview.apk",
-  "bytes": 14175866,
-  "sha256": "b63929ca476b8c7c09feb04c7389864d7986d0f8bebf545cf76e090136e52caf",
+  "filename": "August-Android-v0.19.0-preview.apk",
+  "bytes": 14192250,
+  "sha256": "c8894849a86627b6df26935d5d8e699686b5904553678041fc6102f31b513981",
   "signerSha256": "9f49a439ed6b8c34d3ecd84b23f0bdf1d18f6d757442c5edfdacc94f2cf4b7aa"
 }

@@ -165,6 +165,9 @@ export type ActivityHistoryEntry = {
   intent: string;
   status: string;
   summary?: string;
+  quickActionId?: string;
+  quickActionLabel?: string;
+  resolvesVerificationOnly?: boolean;
   attention: boolean;
   attentionCount: number | null;
   progress: boolean;
@@ -186,6 +189,35 @@ export type ActivityDecision = {
   source: ActivitySourceRef;
 };
 
+export type QuickActionBehavior =
+  | "interaction"
+  | "count_increment"
+  | "state_transition"
+  | "observation"
+  | "issue"
+  | "milestone"
+  | "outcome"
+  | "decision"
+  | "confirmation";
+
+export type ActivityQuickAction = {
+  id: string;
+  label: string;
+  behavior: QuickActionBehavior;
+  nextState?: string;
+  setsVerificationPending?: boolean;
+  clearsVerificationPending?: boolean;
+  incrementCounter?: boolean;
+  requestOptionalNote?: boolean;
+  createFollowUp?: boolean;
+};
+
+export type ActivityShortcut = {
+  id: string;
+  label: string;
+  url: string;
+};
+
 export type ActivitySummary = {
   id: string;
   name: string;
@@ -199,8 +231,15 @@ export type ActivitySummary = {
   lifecycleSource: "user" | "inferred";
   inactivityNote: string | null;
   pinned: boolean;
+  icon?: string;
+  color?: string;
+  sortOrder?: number;
+  shortcuts?: ActivityShortcut[];
   quickActions: string[];
+  quickActionDefs?: ActivityQuickAction[];
   suggestedQuickActions: string[];
+  suggestedQuickActionDefs?: ActivityQuickAction[];
+  todayActionSummary?: string | null;
   currentState: string;
   readableSummary: string;
   relevanceScore: number;
@@ -240,6 +279,10 @@ export type ResumeSnapshot = {
   inactivityNote: string | null;
   currentState: string;
   pinned: boolean;
+  icon?: string;
+  color?: string;
+  sortOrder?: number;
+  todayActionSummary?: string | null;
   lastInvolvedAt: string;
   gapDays: number | null;
   lastSummary: string;
@@ -247,6 +290,7 @@ export type ResumeSnapshot = {
   hasExplicitNextStep: boolean;
   plannedNext: string | null;
   quickActions: string[];
+  quickActionDefs?: ActivityQuickAction[];
   sources: ActivitySourceRef[];
 };
 
@@ -453,6 +497,8 @@ export type UniverseAction =
   | "attention_state"
   | "discovery_feedback"
   | "quick_actions"
+  | "quick_action_log"
+  | "activity_meta"
   | "create_activity"
   | "description"
   | "external_url"

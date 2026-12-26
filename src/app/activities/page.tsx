@@ -55,12 +55,13 @@ export default function ActivitiesPage() {
           a.lifecycle !== "archived"
         );
       })
-      .sort(
-        (a, b) =>
-          Number(b.pinned) - Number(a.pinned) ||
-          b.relevanceScore - a.relevanceScore ||
-          b.lastInvolvedAt.localeCompare(a.lastInvolvedAt),
-      );
+      .sort((a, b) => {
+        if (Number(b.pinned) !== Number(a.pinned)) return Number(b.pinned) - Number(a.pinned);
+        const ao = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
+        const bo = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
+        if (ao !== bo) return ao - bo;
+        return b.relevanceScore - a.relevanceScore || b.lastInvolvedAt.localeCompare(a.lastInvolvedAt);
+      });
   }, [activities, view]);
 
   async function act(
@@ -193,7 +194,7 @@ export default function ActivitiesPage() {
         </p>
       ) : visible.length ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {visible.map((a) => (
+          {visible.map((a, idx) => (
             <div
               key={a.id}
               className="august-card august-card-interactive relative rounded-2xl p-6 flex flex-col gap-3"
@@ -203,6 +204,7 @@ export default function ActivitiesPage() {
                   href={`/activities/${encodeURIComponent(a.id)}`}
                   className="text-lg font-semibold text-foreground hover:text-accent transition-colors flex items-center gap-2 min-w-0"
                 >
+                  {a.icon && <span aria-hidden="true">{a.icon}</span>}
                   {a.pinned && <Pin size={14} className="text-accent shrink-0" />}
                   <span className="truncate">{a.name}</span>
                 </Link>
@@ -244,6 +246,44 @@ export default function ActivitiesPage() {
                   >
                     <Pin size={14} /> {a.pinned ? "Unpin from Home" : "Pin to Home"}
                   </button>
+                  {idx > 0 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setBusyId(a.id);
+                        setOpenMenuId(null);
+                        try {
+                          await runUniverseAction("reorder", a.id, String(Math.max(0, idx - 1)));
+                          await runUniverseAction("reorder", visible[idx - 1].id, String(idx));
+                          refresh();
+                        } finally {
+                          setBusyId(null);
+                        }
+                      }}
+                      className="w-full text-left rounded-lg px-3 py-2 text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                    >
+                      Move up
+                    </button>
+                  )}
+                  {idx < visible.length - 1 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setBusyId(a.id);
+                        setOpenMenuId(null);
+                        try {
+                          await runUniverseAction("reorder", a.id, String(idx + 1));
+                          await runUniverseAction("reorder", visible[idx + 1].id, String(idx));
+                          refresh();
+                        } finally {
+                          setBusyId(null);
+                        }
+                      }}
+                      className="w-full text-left rounded-lg px-3 py-2 text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                    >
+                      Move down
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => act(a.eligibility.eligible ? "demote" : "promote", a.id)}

@@ -7,6 +7,12 @@ import type {
   project,
 } from "./universe";
 import { normalizeNameToken } from "./universe";
+import {
+  inferQuickActionFromLabel,
+  type ActivityMeta,
+  type ActivityQuickAction,
+  type ActivityShortcut,
+} from "./quick-actions";
 
 export type ProjectedWorld = ReturnType<typeof project>;
 
@@ -56,6 +62,9 @@ export type ActivityHistoryEntry = {
   status: string;
   summary: string;
   verificationPending: boolean;
+  resolvesVerificationOnly?: boolean;
+  quickActionId?: string;
+  quickActionLabel?: string;
   attention: boolean;
   attentionCount: number | null;
   progress: boolean;
@@ -105,8 +114,15 @@ export type ActivityRecord = {
   lifecycleSource: "user" | "inferred";
   inactivityNote: string | null;
   pinned: boolean;
+  icon?: string;
+  color?: string;
+  sortOrder?: number;
+  shortcuts: ActivityShortcut[];
   quickActions: string[];
+  quickActionDefs: ActivityQuickAction[];
   suggestedQuickActions: string[];
+  suggestedQuickActionDefs: ActivityQuickAction[];
+  todayActionSummary: string | null;
   currentState: string;
   readableSummary: string;
   relevanceScore: number;
@@ -184,6 +200,10 @@ export type ResumeSnapshot = {
   inactivityNote: string | null;
   currentState: string;
   pinned: boolean;
+  icon?: string;
+  color?: string;
+  sortOrder?: number;
+  todayActionSummary: string | null;
   lastInvolvedAt: string;
   gapDays: number | null;
   lastSummary: string;
@@ -191,6 +211,7 @@ export type ResumeSnapshot = {
   hasExplicitNextStep: boolean;
   plannedNext: string | null;
   quickActions: string[];
+  quickActionDefs: ActivityQuickAction[];
   sources: SourceRef[];
 };
 
@@ -1170,6 +1191,9 @@ export function buildActivities(
             status: obs.status,
             summary,
             verificationPending,
+            ...(obs.resolvesVerificationOnly ? { resolvesVerificationOnly: true } : {}),
+            ...(obs.quickActionId ? { quickActionId: obs.quickActionId } : {}),
+            ...(obs.quickActionLabel ? { quickActionLabel: obs.quickActionLabel } : {}),
             attention: sig.attention,
             attentionCount: sig.attentionCount,
             progress: sig.progress,
@@ -1229,12 +1253,14 @@ export function buildActivities(
         if (entry.outcome) signals.outcomeEvents += 1;
       }
 
-      const lastResolutionAt =
+      // Verification-only confirmations ("Tested successfully") resolve pending verification
+      // without silently clearing unrelated open issues (Part 7 Example 1).
+      const lastIssueResolutionAt =
         historyEntries
-          .filter((h) => h.role === "resolution")
+          .filter((h) => h.role === "resolution" && !h.resolvesVerificationOnly)
           .at(-1)?.occurredAt || "";
       const unresolvedIssues = historyEntries.filter(
-        (h) => h.role === "issue" && (!lastResolutionAt || h.occurredAt > lastResolutionAt),
+        (h) => h.role === "issue" && (!lastIssueResolutionAt || h.occurredAt > lastIssueResolutionAt),
       );
 
       const milestones = historyEntries.filter((h) => h.role === "milestone");
@@ -1316,7 +1342,49 @@ export function buildActivities(
         "quickActions" in item && Array.isArray(item.quickActions)
           ? (item.quickActions as string[])
           : [];
+      const customQuickActionDefs: ActivityQuickAction[] =
+        "quickActionDefs" in item && Array.isArray(item.quickActionDefs)
+          ? (item.quickActionDefs as ActivityQuickAction[])
+          : customQuickActions.map(inferQuickActionFromLabel);
       const suggestedQuickActions = defaultStarterQuickActions(nature, dominantRelation);
+      const suggestedQuickActionDefs = suggestedQuickActions.map(inferQuickActionFromLabel);
+      const itemMeta: ActivityMeta =
+        "meta" in item && item.meta && typeof item.meta === "object"
+          ? (item.meta as ActivityMeta)
+          : {};
+      const shortcuts: ActivityShortcut[] = Array.isArray(itemMeta.shortcuts)
+        ? [...itemMeta.shortcuts]
+        : [];
+      if (
+        "externalUrl" in item &&
+        typeof item.externalUrl === "string" &&
+        /^https?:\/\/\S+$/i.test(item.externalUrl) &&
+        !shortcuts.some((s) => s.url === item.externalUrl)
+      ) {
+        shortcuts.push({ id: "external", label: "Open link", url: item.externalUrl });
+      }
+      const sortOrder =
+        "sortOrder" in item && typeof item.sortOrder === "number"
+          ? item.sortOrder
+          : undefined;
+
+      // Summarize repeated same-day interactions cleanly (e.g. "Portfolio checked 4 times today")
+      const todayKey = toDay(now.toISOString());
+      const todayCounts = new Map<string, number>();
+      for (const entry of historyEntries) {
+        if (entry.day !== todayKey) continue;
+        const label = entry.quickActionLabel?.trim();
+        if (!label) continue;
+        todayCounts.set(label, (todayCounts.get(label) || 0) + (entry.attentionCount ?? 1));
+      }
+      let todayActionSummary: string | null = null;
+      let topCount = 1;
+      for (const [label, count] of todayCounts.entries()) {
+        if (count > topCount) {
+          topCount = count;
+          todayActionSummary = `${label} ${count} times today`;
+        }
+      }
       const isLegacy = item.history.some(
         (h) => !h.reasoningVersion || h.reasoningVersion < 2,
       );
@@ -1347,8 +1415,15 @@ export function buildActivities(
         lifecycleSource,
         inactivityNote,
         pinned,
+        ...(itemMeta.icon ? { icon: itemMeta.icon } : {}),
+        ...(itemMeta.color ? { color: itemMeta.color } : {}),
+        ...(sortOrder !== undefined ? { sortOrder } : {}),
+        shortcuts,
         quickActions: customQuickActions,
+        quickActionDefs: customQuickActionDefs,
         suggestedQuickActions,
+        suggestedQuickActionDefs,
+        todayActionSummary,
         currentState: item.status,
         readableSummary,
         relevanceScore,
@@ -1567,13 +1642,18 @@ function toResumeSnapshot(a: ActivityRecord): ResumeSnapshot {
     inactivityNote: a.inactivityNote,
     currentState: a.currentState,
     pinned: a.pinned,
+    ...(a.icon ? { icon: a.icon } : {}),
+    ...(a.color ? { color: a.color } : {}),
+    ...(a.sortOrder !== undefined ? { sortOrder: a.sortOrder } : {}),
+    todayActionSummary: a.todayActionSummary,
     lastInvolvedAt: a.lastInvolvedAt,
     gapDays: a.gapDays,
-    lastSummary: a.readableSummary,
+    lastSummary: a.todayActionSummary || a.readableSummary,
     unresolvedIssueCount: a.unresolvedIssues.length,
     hasExplicitNextStep: Boolean(lastIntention),
     plannedNext: lastIntention?.futureIntention || null,
     quickActions: a.quickActions.length ? a.quickActions : a.suggestedQuickActions,
+    quickActionDefs: a.quickActionDefs.length ? a.quickActionDefs : a.suggestedQuickActionDefs,
     sources: [latest.source],
   };
 }
@@ -2177,9 +2257,16 @@ export function getCurrentLifeSnapshot(
   const now = options.now || new Date();
   const activities = buildActivities(world, options);
 
+  const sortByOrderThenRelevance = (a: ActivityRecord, b: ActivityRecord) => {
+    const ao = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
+    const bo = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
+    if (ao !== bo) return ao - bo;
+    return b.relevanceScore - a.relevanceScore || b.lastInvolvedAt.localeCompare(a.lastInvolvedAt);
+  };
+
   const pinnedActivities = activities
     .filter((a) => a.eligibility.tier === "pinned")
-    .sort((a, b) => b.relevanceScore - a.relevanceScore || b.lastInvolvedAt.localeCompare(a.lastInvolvedAt))
+    .sort(sortByOrderThenRelevance)
     .map(toResumeSnapshot);
 
   const ongoingActivities = activities
@@ -2190,7 +2277,7 @@ export function getCurrentLifeSnapshot(
         a.lifecycle !== "archived" &&
         a.lifecycle !== "concluded",
     )
-    .sort((a, b) => b.relevanceScore - a.relevanceScore || b.lastInvolvedAt.localeCompare(a.lastInvolvedAt))
+    .sort(sortByOrderThenRelevance)
     .slice(0, 10)
     .map(toResumeSnapshot);
 

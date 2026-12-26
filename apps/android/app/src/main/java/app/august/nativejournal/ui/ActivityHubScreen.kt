@@ -1,6 +1,10 @@
 package app.august.nativejournal.ui
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.core.net.toUri
+import androidx.compose.ui.platform.LocalContext
+import java.util.UUID
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -57,6 +61,24 @@ private val hubJson = Json { ignoreUnknownKeys = true; coerceInputValues = true 
     val outcomeEvents: Int = 0,
 )
 
+@Serializable private data class QuickActionDefDto(
+    val id: String = "",
+    val label: String = "",
+    val behavior: String = "interaction",
+    val nextState: String? = null,
+    val setsVerificationPending: Boolean = false,
+    val clearsVerificationPending: Boolean = false,
+    val incrementCounter: Boolean = false,
+    val requestOptionalNote: Boolean = false,
+    val createFollowUp: Boolean = false,
+)
+
+@Serializable private data class ShortcutDto(
+    val id: String = "",
+    val label: String = "",
+    val url: String = "",
+)
+
 @Serializable private data class ResumeSnapDto(
     val activityId: String = "",
     val name: String = "",
@@ -64,10 +86,14 @@ private val hubJson = Json { ignoreUnknownKeys = true; coerceInputValues = true 
     val userRelation: String = "pursuing",
     val lifecycle: String = "active",
     val pinned: Boolean = false,
+    val icon: String? = null,
+    val color: String? = null,
+    val todayActionSummary: String? = null,
     val gapDays: Int? = null,
     val lastSummary: String = "",
     val unresolvedIssueCount: Int = 0,
     val quickActions: List<String> = emptyList(),
+    val quickActionDefs: List<QuickActionDefDto> = emptyList(),
 )
 
 @Serializable private data class AttentionDto(
@@ -176,8 +202,14 @@ private val hubJson = Json { ignoreUnknownKeys = true; coerceInputValues = true 
     val lifecycle: String = "active",
     val inactivityNote: String? = null,
     val pinned: Boolean = false,
+    val icon: String? = null,
+    val color: String? = null,
+    val todayActionSummary: String? = null,
+    val shortcuts: List<ShortcutDto> = emptyList(),
     val quickActions: List<String> = emptyList(),
+    val quickActionDefs: List<QuickActionDefDto> = emptyList(),
     val suggestedQuickActions: List<String> = emptyList(),
+    val suggestedQuickActionDefs: List<QuickActionDefDto> = emptyList(),
     val currentState: String = "",
     val signals: SignalsDto = SignalsDto(),
     val history: List<HistoryEntryDto> = emptyList(),
@@ -318,22 +350,21 @@ internal fun ActivityHubScreen(
             onRefresh = ::loadCurrent,
             onOpenChild = { selectedActivityId = it },
             onAction = ::runAction,
-            onQuickTap = { name, label ->
-                scope.launch {
-                    busy = true
-                    error = null
-                    try {
-                        val bucket = Instant.now().toString().take(16)
-                        quickLog("$name: $label.", "android-qa-$selectedActivityId-${label.lowercase()}-$bucket")
-                        notice = "Recorded \"$label\""
-                        loadCurrent()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        error = e.message ?: "Could not record action."
-                        busy = false
-                    }
-                }
+            onQuickTap = { activityId, actionDef, optionalNote ->
+                val payload = buildJsonObject {
+                    put("actionId", actionDef.id)
+                    put("label", actionDef.label)
+                    put("behavior", actionDef.behavior)
+                    actionDef.nextState?.let { put("nextState", it) }
+                    if (actionDef.setsVerificationPending) put("setsVerificationPending", true)
+                    if (actionDef.clearsVerificationPending) put("clearsVerificationPending", true)
+                    if (actionDef.incrementCounter) put("incrementCounter", true)
+                    if (actionDef.createFollowUp) put("createFollowUp", true)
+                    if (optionalNote.isNotBlank()) put("note", optionalNote.trim())
+                    put("eventId", "android-qa-${UUID.randomUUID()}")
+                    put("occurredAt", Instant.now().toString())
+                }.toString()
+                runAction("quick_action_log", activityId, payload, "Logged \"${actionDef.label}\"")
             },
         )
         return
@@ -522,30 +553,31 @@ internal fun ActivityHubScreen(
                                         }
                                     }
                                     Text(act.lastSummary, style = MaterialTheme.typography.bodyMedium, color = surfaceSecondaryInk(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    if (act.quickActions.isNotEmpty()) {
+                                    val pills = act.quickActionDefs.ifEmpty {
+                                        act.quickActions.map { QuickActionDefDto(id = it.lowercase(), label = it) }
+                                    }
+                                    if (pills.isNotEmpty()) {
                                         Row(
                                             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
-                                            act.quickActions.take(3).forEach { label ->
+                                            pills.take(3).forEach { def ->
                                                 AssistChip(
                                                     onClick = {
-                                                        scope.launch {
-                                                            busy = true
-                                                            try {
-                                                                val bucket = Instant.now().toString().take(16)
-                                                                quickLog("${act.name}: $label.", "android-home-qa-${act.activityId}-${label.lowercase()}-$bucket")
-                                                                notice = "Logged \"$label\" for ${act.name}"
-                                                                loadCurrent()
-                                                            } catch (e: CancellationException) {
-                                                                throw e
-                                                            } catch (e: Exception) {
-                                                                error = e.message ?: "Could not log action."
-                                                                busy = false
-                                                            }
-                                                        }
+                                                        val payload = buildJsonObject {
+                                                            put("actionId", def.id)
+                                                            put("label", def.label)
+                                                            put("behavior", def.behavior)
+                                                            def.nextState?.let { put("nextState", it) }
+                                                            if (def.setsVerificationPending) put("setsVerificationPending", true)
+                                                            if (def.clearsVerificationPending) put("clearsVerificationPending", true)
+                                                            if (def.incrementCounter) put("incrementCounter", true)
+                                                            put("eventId", "android-home-qa-${UUID.randomUUID()}")
+                                                            put("occurredAt", Instant.now().toString())
+                                                        }.toString()
+                                                        runAction("quick_action_log", act.activityId, payload, "Logged \"${def.label}\" for ${act.name}")
                                                     },
-                                                    label = { Text(label, fontSize = 12.sp) },
+                                                    label = { Text(def.label, fontSize = 12.sp) },
                                                 )
                                             }
                                         }
@@ -724,9 +756,42 @@ private fun ActivityDetailPane(
     onRefresh: () -> Unit,
     onOpenChild: (String) -> Unit,
     onAction: (String, String, String, String?) -> Unit,
-    onQuickTap: (String, String) -> Unit,
+    onQuickTap: (String, QuickActionDefDto, String) -> Unit,
 ) {
+    val context = LocalContext.current
     var customAction by remember { mutableStateOf("") }
+    var editingActions by remember { mutableStateOf(false) }
+    var manageOpen by remember { mutableStateOf(false) }
+    var pendingNoteAction by remember { mutableStateOf<QuickActionDefDto?>(null) }
+    var optionalNote by remember { mutableStateOf("") }
+
+    pendingNoteAction?.let { actionDef ->
+        val actId = detail?.activity?.id.orEmpty()
+        AlertDialog(
+            onDismissRequest = { pendingNoteAction = null },
+            title = { Text(actionDef.label, style = MaterialTheme.typography.titleLarge) },
+            text = {
+                OutlinedTextField(
+                    value = optionalNote,
+                    onValueChange = { optionalNote = it },
+                    label = { Text("Details (optional: company, link, or note)") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val note = optionalNote
+                    pendingNoteAction = null
+                    optionalNote = ""
+                    if (actId.isNotBlank()) onQuickTap(actId, actionDef, note)
+                }) { Text(if (optionalNote.isBlank()) "Log now" else "Save") }
+            },
+            dismissButton = {
+                TextButton({ pendingNoteAction = null }) { Text("Cancel") }
+            },
+        )
+    }
+
     LazyColumn(
         contentPadding = PaddingValues(18.dp, 8.dp, 18.dp, 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -738,7 +803,33 @@ private fun ActivityDetailPane(
                     Spacer(Modifier.width(4.dp))
                     Text("Back")
                 }
-                IconButton(onClick = onRefresh, enabled = !busy) { Icon(Icons.Default.Refresh, "Refresh", tint = surfacePrimaryInk()) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onRefresh, enabled = !busy) { Icon(Icons.Default.Refresh, "Refresh", tint = surfacePrimaryInk()) }
+                    Box {
+                        TextButton(onClick = { manageOpen = true }) { Text("Manage", fontSize = 13.sp) }
+                        val act = detail?.activity
+                        if (act != null) {
+                            DropdownMenu(expanded = manageOpen, onDismissRequest = { manageOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(if (act.pinned) "Unpin from Home" else "Pin to Home") },
+                                    onClick = { manageOpen = false; onAction(if (act.pinned) "unpin" else "pin", act.id, "pin", null) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (act.lifecycle == "paused") "Resume" else "Pause for now") },
+                                    onClick = { manageOpen = false; onAction(if (act.lifecycle == "paused") "resume" else "pause", act.id, "pause", null) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Mark concluded") },
+                                    onClick = { manageOpen = false; onAction("conclude", act.id, "conclude", "Marked concluded") },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Archive") },
+                                    onClick = { manageOpen = false; onAction("archive", act.id, "archive", "Archived") },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
         if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -746,76 +837,100 @@ private fun ActivityDetailPane(
         error?.let { item { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) } }
         val d = detail ?: return@LazyColumn
         val a = d.activity
-        val quickActions = a.quickActions.ifEmpty { a.suggestedQuickActions }
+        val quickActionDefs = a.quickActionDefs.ifEmpty {
+            a.quickActions.ifEmpty { a.suggestedQuickActions }.map { QuickActionDefDto(id = it.lowercase(), label = it) }
+        }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 d.parent?.let { p ->
                     TextButton({ onOpenChild(p.id) }, contentPadding = PaddingValues(0.dp)) {
                         Text("Part of ${p.name}", fontSize = 12.sp)
                     }
                 }
-                Text(a.name, style = MaterialTheme.typography.headlineLarge, color = surfacePrimaryInk())
                 Text(
-                    "${a.nature.replace("_", " ")} · ${a.lifecycle} · ${a.signals.attentionEvents} interactions · ${a.signals.progressEvents} progress",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = surfaceSecondaryInk(),
+                    (if (!a.icon.isNullOrBlank()) "${a.icon} " else "") + a.name,
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = surfacePrimaryInk(),
                 )
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton({ onAction(if (a.pinned) "unpin" else "pin", a.id, "pin", null) }) { Text(if (a.pinned) "Unpin" else "Pin", fontSize = 12.sp) }
-                    OutlinedButton({ onAction(if (a.lifecycle == "paused") "resume" else "pause", a.id, "pause", null) }) { Text(if (a.lifecycle == "paused") "Resume" else "Pause", fontSize = 12.sp) }
-                    OutlinedButton({ onAction("conclude", a.id, "conclude", "Marked concluded") }) { Text("Conclude", fontSize = 12.sp) }
-                    OutlinedButton({ onAction("archive", a.id, "archive", "Archived") }) { Text("Archive", fontSize = 12.sp) }
+                a.todayActionSummary?.let { summary ->
+                    Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
 
-        // 1-Tap Configurable Quick Actions
+        // 1-Tap Instant Quick Actions (Zero LLM) + Saved External Shortcuts
         item {
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Quick actions (1-tap log)", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("One-tap actions", style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
+                        TextButton({ editingActions = !editingActions }) {
+                            Text(if (editingActions) "Done" else "Customize", fontSize = 12.sp)
+                        }
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        quickActions.forEach { label ->
+                        a.shortcuts.forEach { sc ->
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, sc.url.toUri())) }
+                                },
+                            ) { Text("${sc.label} ↗", fontSize = 12.sp) }
+                        }
+                        quickActionDefs.forEach { def ->
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(onClick = { onQuickTap(a.name, label) }, enabled = !busy) {
-                                        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                    }
-                                    IconButton(
+                                    TextButton(
                                         onClick = {
-                                            val next = quickActions.filterNot { it == label }
-                                            onAction("quick_actions", a.id, hubJson.encodeToString(next), "Updated quick actions")
+                                            if (def.requestOptionalNote) {
+                                                pendingNoteAction = def
+                                                optionalNote = ""
+                                            } else {
+                                                onQuickTap(a.id, def, "")
+                                            }
                                         },
-                                        modifier = Modifier.size(28.dp),
+                                        enabled = !busy,
                                     ) {
-                                        Icon(Icons.Default.Close, "Remove $label", Modifier.size(13.dp))
+                                        Text(def.label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    }
+                                    if (editingActions) {
+                                        IconButton(
+                                            onClick = {
+                                                val next = quickActionDefs.filterNot { it.label == def.label }.map { it.label }
+                                                onAction("quick_actions", a.id, hubJson.encodeToString(next), "Updated quick actions")
+                                            },
+                                            modifier = Modifier.size(28.dp),
+                                        ) {
+                                            Icon(Icons.Default.Close, "Remove ${def.label}", Modifier.size(13.dp))
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = customAction,
-                            onValueChange = { customAction = it },
-                            placeholder = { Text("Add custom action…", fontSize = 12.sp) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            colors = GlassFieldColors(),
-                        )
-                        Button(
-                            enabled = customAction.isNotBlank() && !busy,
-                            onClick = {
-                                val next = (quickActions + customAction.trim()).distinct()
-                                customAction = ""
-                                onAction("quick_actions", a.id, hubJson.encodeToString(next), "Added quick action")
-                            },
-                        ) { Text("Add", fontSize = 12.sp) }
+                    if (editingActions) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = customAction,
+                                onValueChange = { customAction = it },
+                                placeholder = { Text("Add action (e.g. Portfolio checked)…", fontSize = 12.sp) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                colors = GlassFieldColors(),
+                            )
+                            Button(
+                                enabled = customAction.isNotBlank() && !busy,
+                                onClick = {
+                                    val next = (quickActionDefs.map { it.label } + customAction.trim()).distinct()
+                                    customAction = ""
+                                    onAction("quick_actions", a.id, hubJson.encodeToString(next), "Added quick action")
+                                },
+                            ) { Text("Add", fontSize = 12.sp) }
+                        }
                     }
                 }
             }

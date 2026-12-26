@@ -1,5 +1,11 @@
 import { candidateModels, getClient } from "./gemini";
 import { createHash } from "node:crypto";
+import {
+  normalizeQuickAction,
+  sanitizeShortcuts,
+  type ActivityMeta,
+  type ActivityQuickAction,
+} from "./quick-actions";
 export const version = 1;
 export const reasoningVersion = 2;
 export const key = (...parts: string[]) =>
@@ -132,6 +138,9 @@ export type Fact = {
   summary?: string;
   verificationPending?: boolean;
   reasoningVersion?: number;
+  quickActionId?: string;
+  quickActionLabel?: string;
+  resolvesVerificationOnly?: boolean;
 };
 export type Observation = Fact & {
   id: string;
@@ -540,7 +549,8 @@ export function project(rows: Observation[], changes: Change[]) {
   const eligibilityOverrides = new Map<string, "promote" | "demote">();
   const attentionStates = new Map<string, string>();
   const discoveryFeedback = new Map<string, string>();
-  const quickActionsBySubject = new Map<string, string[]>();
+  const quickActionsBySubject = new Map<string, ActivityQuickAction[]>();
+  const activityMetaBySubject = new Map<string, ActivityMeta>();
   const activityDescriptions = new Map<string, string>();
   const activityLinks = new Map<string, string>();
   const activityOrder = new Map<string, number>();
@@ -579,17 +589,35 @@ export function project(rows: Observation[], changes: Change[]) {
       if (Number.isFinite(n)) activityOrder.set(c.target, n);
       continue;
     }
+    if (c.action === "activity_meta") {
+      try {
+        const parsed = JSON.parse(c.value);
+        if (parsed && typeof parsed === "object") {
+          const prev = activityMetaBySubject.get(c.target) || {};
+          const next: ActivityMeta = { ...prev };
+          if (typeof parsed.icon === "string") next.icon = parsed.icon.trim().slice(0, 8);
+          if (typeof parsed.color === "string") next.color = parsed.color.trim().slice(0, 20);
+          if (Array.isArray(parsed.shortcuts)) next.shortcuts = sanitizeShortcuts(parsed.shortcuts);
+          activityMetaBySubject.set(c.target, next);
+        }
+      } catch {}
+      continue;
+    }
     if (c.action === "quick_actions") {
       try {
         const parsed = JSON.parse(c.value);
         if (Array.isArray(parsed)) {
-          const clean = [
-            ...new Set(
-              parsed
-                .map((s) => String(s).trim())
-                .filter((s) => s.length > 0 && s.length <= 48),
-            ),
-          ].slice(0, 12);
+          const seen = new Set<string>();
+          const clean: ActivityQuickAction[] = [];
+          for (const raw of parsed) {
+            const norm = normalizeQuickAction(raw);
+            if (!norm) continue;
+            const k = norm.label.toLowerCase();
+            if (seen.has(k)) continue;
+            seen.add(k);
+            clean.push(norm);
+            if (clean.length >= 12) break;
+          }
           quickActionsBySubject.set(c.target, clean);
         }
       } catch {
@@ -737,7 +765,13 @@ export function project(rows: Observation[], changes: Change[]) {
         ? { eligibilityOverride: eligibilityOverrides.get(id) }
         : {}),
       ...(quickActionsBySubject.has(id)
-        ? { quickActions: quickActionsBySubject.get(id) }
+        ? {
+            quickActions: quickActionsBySubject.get(id)!.map((a) => a.label),
+            quickActionDefs: quickActionsBySubject.get(id),
+          }
+        : {}),
+      ...(activityMetaBySubject.has(id)
+        ? { meta: activityMetaBySubject.get(id) }
         : {}),
       ...(activityDescriptions.has(id)
         ? { description: activityDescriptions.get(id) }

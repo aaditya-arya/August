@@ -1,4 +1,10 @@
-import { observations, project } from "@/lib/universe";
+import { key, observations, project, type Observation } from "@/lib/universe";
+import {
+  buildQuickActionFact,
+  normalizeQuickAction,
+  sanitizeShortcuts,
+  type ActivityQuickAction,
+} from "@/lib/quick-actions";
 import {
   buildActivities,
   buildResumeContext,
@@ -239,7 +245,9 @@ async function handle(request: Request) {
     }
     if (request.method === "POST") {
       const { action, target = "", value = "" } = await request.json();
-      const maxLen = action === "quick_actions" || action === "create_activity" ? 700 : 300;
+      const maxLen = ["quick_actions", "create_activity", "activity_meta", "quick_action_log"].includes(action)
+        ? 4000
+        : 300;
       if (
         typeof value !== "string" ||
         value.length > maxLen ||
@@ -396,6 +404,140 @@ async function handle(request: Request) {
           .insert({ target, value: v, action, note: null })
           .throwOnError();
       }
+      else if (action === "quick_action_log") {
+        const item = world.items.find((i) => i.id === target);
+        if (!item) return invalid();
+        let payload: {
+          actionId?: string;
+          label?: string;
+          behavior?: string;
+          nextState?: string;
+          setsVerificationPending?: boolean;
+          clearsVerificationPending?: boolean;
+          incrementCounter?: boolean;
+          createFollowUp?: boolean;
+          note?: string;
+          eventId?: string;
+          occurredAt?: string;
+        };
+        try {
+          payload = JSON.parse(value);
+        } catch {
+          return invalid();
+        }
+        const normalized = normalizeQuickAction({
+          id: payload.actionId,
+          label: payload.label,
+          behavior: payload.behavior,
+          nextState: payload.nextState,
+          setsVerificationPending: payload.setsVerificationPending,
+          clearsVerificationPending: payload.clearsVerificationPending,
+          incrementCounter: payload.incrementCounter,
+          createFollowUp: payload.createFollowUp,
+        });
+        if (!normalized) return invalid();
+        const eventId =
+          typeof payload.eventId === "string" && payload.eventId.trim()
+            ? payload.eventId.trim().slice(0, 120)
+            : `${item.id}:${normalized.id}:${Date.now()}`;
+        const obsId = key("qa", user, item.id, eventId);
+
+        // Idempotency: network retries with the same eventId never create duplicates!
+        const { data: existing } = await db
+          .from("universe_facts")
+          .select("id, note")
+          .eq("id", obsId)
+          .maybeSingle();
+        if (existing) {
+          return json({
+            ok: true,
+            deduplicated: true,
+            observationId: existing.id,
+            noteId: existing.note,
+            activityId: item.id,
+            summary: normalized.label,
+          });
+        }
+
+        const nowIso =
+          payload.occurredAt && Number.isFinite(Date.parse(payload.occurredAt))
+            ? new Date(payload.occurredAt).toISOString()
+            : new Date().toISOString();
+        const itemPaths =
+          world.groups
+            .filter((g) => g.items.includes(item.id))
+            .map((g) => g.path)
+            .slice(0, 3) || item.history[0]?.paths || [];
+        const fact = buildQuickActionFact({
+          activityName: item.name,
+          activityKind: item.kind,
+          activityPaths: itemPaths,
+          action: normalized,
+          optionalNote: payload.note,
+        });
+
+        // Zero LLM calls: persist source note + done job + structured fact directly!
+        const { data: note, error: noteErr } = await db
+          .from("notes")
+          .insert({ content: fact.quote, created_at: nowIso })
+          .select("id")
+          .single();
+        if (noteErr) throw noteErr;
+        const obs: Observation = {
+          ...fact,
+          id: obsId,
+          note: note.id,
+          subject: item.id,
+          at: nowIso,
+        };
+        await db
+          .from("universe_jobs")
+          .insert({ user_id: user, note: note.id, state: "done", due: nowIso })
+          .throwOnError();
+        await db
+          .from("universe_facts")
+          .insert({
+            user_id: user,
+            note: note.id,
+            id: obs.id,
+            subject: item.id,
+            at: nowIso,
+            fact: obs,
+          })
+          .throwOnError();
+        return json({
+          ok: true,
+          deduplicated: false,
+          observationId: obs.id,
+          noteId: note.id,
+          activityId: item.id,
+          summary: fact.summary || normalized.label,
+        });
+      }
+      else if (action === "activity_meta") {
+        const item = world.items.find((i) => i.id === target);
+        if (!item) return invalid();
+        let parsed: Record<string, unknown>;
+        try {
+          parsed = JSON.parse(value);
+        } catch {
+          return invalid();
+        }
+        if (!parsed || typeof parsed !== "object") return invalid();
+        const clean: Record<string, unknown> = {};
+        if (typeof parsed.icon === "string") clean.icon = parsed.icon.trim().slice(0, 8);
+        if (typeof parsed.color === "string") clean.color = parsed.color.trim().slice(0, 20);
+        if (Array.isArray(parsed.shortcuts)) clean.shortcuts = sanitizeShortcuts(parsed.shortcuts);
+        await db
+          .from("universe_changes")
+          .insert({
+            target,
+            value: JSON.stringify(clean),
+            action,
+            note: null,
+          })
+          .throwOnError();
+      }
       else if (action === "quick_actions") {
         const item = world.items.find((i) => i.id === target);
         if (!item) return invalid();
@@ -406,13 +548,16 @@ async function handle(request: Request) {
           return invalid();
         }
         if (!Array.isArray(parsed) || parsed.length > 12) return invalid();
-        const clean = [
-          ...new Set(
-            parsed
-              .map((s) => (typeof s === "string" ? s.trim() : ""))
-              .filter((s) => s.length > 0 && s.length <= 48),
-          ),
-        ];
+        const seen = new Set<string>();
+        const clean: ActivityQuickAction[] = [];
+        for (const raw of parsed) {
+          const norm = normalizeQuickAction(raw);
+          if (!norm) continue;
+          const k = norm.label.toLowerCase();
+          if (seen.has(k)) continue;
+          seen.add(k);
+          clean.push(norm);
+        }
         await db
           .from("universe_changes")
           .insert({
