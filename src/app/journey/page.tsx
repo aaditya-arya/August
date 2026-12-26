@@ -1,19 +1,186 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { Award, CheckCircle2, Loader2, TrendingUp } from "lucide-react";
+import type { PersonalMilestone } from "@august/shared";
 import HistoryPage from "@/app/history/page";
 import SundayReviewPage from "@/app/digest/page";
+import { useReopenOverview } from "@/lib/use-activity-hub";
+
+type JourneyTab = "timeline" | "progress" | "review";
+
+function ProgressMilestonesTab() {
+  const { data: overview, loading: loadingOverview } = useReopenOverview(30);
+  const [milestones, setMilestones] = useState<PersonalMilestone[]>([]);
+  const [loadingMilestones, setLoadingMilestones] = useState(true);
+  const [openQuoteId, setOpenQuoteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/universe?view=milestones", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { milestones: [] }))
+      .then((json) => {
+        if (active && Array.isArray(json?.milestones)) {
+          setMilestones(json.milestones);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingMilestones(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const comparisons = (overview?.snapshot?.progressHighlights || []).filter(
+    (h) => Boolean(h.comparison),
+  );
+  const loading = loadingOverview && loadingMilestones;
+
+  return (
+    <div className="mx-auto w-full max-w-[1320px] px-6 py-7 md:px-10 md:py-9 space-y-8">
+      <header className="space-y-1">
+        <h1 className="text-3xl md:text-4xl font-serif font-medium text-foreground tracking-tight">
+          Progress &amp; Milestones
+        </h1>
+        <p className="text-sm text-muted">
+          Confirmed improvements, completed milestones, and real outcomes recorded in your history.
+        </p>
+      </header>
+
+      {loading ? (
+        <p className="flex items-center gap-2 text-sm text-muted py-6" role="status">
+          <Loader2 size={16} className="animate-spin text-accent" /> Loading progress…
+        </p>
+      ) : (
+        <>
+          {comparisons.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-lg font-serif font-medium text-foreground flex items-center gap-2">
+                <TrendingUp size={17} className="text-[var(--sage-ink)]" /> How things moved forward
+              </h2>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {comparisons.map((item) => (
+                  <Link
+                    key={item.id}
+                    href={`/activities/${encodeURIComponent(item.activityId)}`}
+                    className="august-card august-card-interactive rounded-2xl p-5 space-y-2.5"
+                  >
+                    <span className="text-xs font-semibold uppercase tracking-wider text-[var(--sage-ink)]">
+                      {item.activityName}
+                    </span>
+                    {item.comparison && (
+                      <div className="space-y-1.5 text-sm">
+                        <p className="text-muted">
+                          <span className="font-medium text-foreground/75">
+                            {item.comparison.earlierLabel}:
+                          </span>{" "}
+                          {item.comparison.earlierText}
+                        </p>
+                        <p className="text-foreground font-medium">
+                          <span className="text-[var(--sage-ink)]">
+                            {item.comparison.nowLabel}:
+                          </span>{" "}
+                          {item.comparison.nowText}
+                        </p>
+                      </div>
+                    )}
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className="space-y-3">
+            <h2 className="text-lg font-serif font-medium text-foreground flex items-center gap-2">
+              <Award size={17} className="text-accent" /> Confirmed milestones &amp; outcomes
+            </h2>
+            {milestones.length === 0 ? (
+              <div className="august-card rounded-2xl p-6 text-sm text-muted">
+                No confirmed milestones or outcomes recorded yet. August only lists real breakthroughs and outcomes supported by your notes or one-tap logs.
+              </div>
+            ) : (
+              <div className="august-card rounded-2xl divide-y divide-border/60">
+                {milestones.map((m) => (
+                  <article key={m.id} className="p-5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href={`/activities/${encodeURIComponent(m.activityId)}`}
+                          className="font-semibold text-foreground hover:text-accent"
+                        >
+                          {m.activityName}
+                        </Link>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-medium capitalize ${
+                            m.type === "outcome"
+                              ? "bg-[var(--accent-soft)] text-accent"
+                              : "bg-[var(--sage-soft)] text-[var(--sage-ink)]"
+                          }`}
+                        >
+                          {m.type}
+                        </span>
+                      </div>
+                      <span className="text-muted">
+                        {new Date(m.at).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        })}
+                      </span>
+                    </div>
+                    <p className="text-[15px] text-foreground flex items-start gap-2">
+                      <CheckCircle2
+                        size={16}
+                        className="mt-0.5 shrink-0 text-[var(--sage-ink)]"
+                      />
+                      <span>{m.summary}</span>
+                    </p>
+                    {m.source?.quote && m.source.quote.trim() !== m.summary.trim() && (
+                      <div className="pl-6">
+                        <button
+                          type="button"
+                          onClick={() => setOpenQuoteId(openQuoteId === m.id ? null : m.id)}
+                          className="text-xs text-muted hover:text-accent cursor-pointer"
+                        >
+                          {openQuoteId === m.id ? "Hide source" : "Show source"}
+                        </button>
+                        {openQuoteId === m.id && (
+                          <blockquote className="mt-1.5 text-xs text-muted border-l-2 border-accent pl-2.5">
+                            {m.source.quote}
+                          </blockquote>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
 
 function JourneyContent() {
   const params = useSearchParams();
-  const initial = params.get("tab") === "review" ? "review" : "timeline";
-  const [tab, setTab] = useState<"timeline" | "review">(initial);
+  const paramTab = params.get("tab");
+  const initial: JourneyTab =
+    paramTab === "review" ? "review" : paramTab === "progress" ? "progress" : "timeline";
+  const [tab, setTab] = useState<JourneyTab>(initial);
 
   return (
     <div className="w-full">
       <div className="mx-auto w-full max-w-[1320px] px-6 pt-7 md:px-10 md:pt-8">
-        <div className="inline-flex rounded-2xl bg-[var(--surface-subtle)] p-1" role="tablist" aria-label="Journey views">
+        <div
+          className="inline-flex rounded-2xl bg-[var(--surface-subtle)] p-1"
+          role="tablist"
+          aria-label="Journey views"
+        >
           <button
             type="button"
             role="tab"
@@ -26,6 +193,19 @@ function JourneyContent() {
             }`}
           >
             Activity Timeline
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "progress"}
+            onClick={() => setTab("progress")}
+            className={`rounded-xl px-4 py-2 text-sm font-medium transition-colors cursor-pointer ${
+              tab === "progress"
+                ? "bg-surface text-foreground shadow-xs"
+                : "text-muted hover:text-foreground"
+            }`}
+          >
+            Progress &amp; Milestones
           </button>
           <button
             type="button"
@@ -43,7 +223,13 @@ function JourneyContent() {
         </div>
       </div>
 
-      {tab === "timeline" ? <HistoryPage /> : <SundayReviewPage />}
+      {tab === "timeline" ? (
+        <HistoryPage />
+      ) : tab === "progress" ? (
+        <ProgressMilestonesTab />
+      ) : (
+        <SundayReviewPage />
+      )}
     </div>
   );
 }

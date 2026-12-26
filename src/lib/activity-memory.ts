@@ -49,6 +49,17 @@ export type SourceRef = {
   status: string;
 };
 
+export type ProgressEventCategory =
+  | "background_info"
+  | "existing_activity"
+  | "attention"
+  | "effort"
+  | "progress"
+  | "milestone"
+  | "outcome"
+  | "decision"
+  | "future_intention";
+
 export type ActivityHistoryEntry = {
   observationId: string;
   noteId: string;
@@ -57,6 +68,8 @@ export type ActivityHistoryEntry = {
   occurredDiffersFromWritten: boolean;
   day: string;
   role: ActivityEventRole;
+  eventCategory: ProgressEventCategory;
+  isExploratoryIntention?: boolean;
   userRelation: UserRelation;
   intent: string;
   status: string;
@@ -98,7 +111,48 @@ export type ActivitySignals = {
   reportedAttentionCount: number;
   progressEvents: number;
   outcomeEvents: number;
+  effortSessions: number;
   zeroProgressSessions: number;
+};
+
+export type ProgressPeriodBucket = {
+  interactions: number;
+  progress: number;
+  milestones: number;
+  outcomes: number;
+  decisions: number;
+  effort: number;
+};
+
+export type ActivityProgressProfile = {
+  visualStyle: "capability_journey" | "funnel_activity" | "learning_log" | "continuous_pulse";
+  journeyNodes: Array<{
+    id: string;
+    label: string;
+    state: "confirmed" | "investigating" | "decision";
+    at: string;
+  }>;
+  periods: {
+    today: ProgressPeriodBucket;
+    week: ProgressPeriodBucket;
+    month: ProgressPeriodBucket;
+  };
+  actionBreakdown: Array<{
+    label: string;
+    today: number;
+    week: number;
+    month: number;
+    total: number;
+  }>;
+  practiceDays: string[];
+  totals: {
+    milestones: number;
+    progressEvents: number;
+    outcomes: number;
+    decisions: number;
+    effortSessions: number;
+    openIssues: number;
+  };
 };
 
 export type ActivityRecord = {
@@ -560,6 +614,61 @@ function inferVerificationPending(obs: Observation): boolean {
       text,
     ) && !/\b(tested successfully|verified|confirmed working|working reliably)\b/.test(text)
   );
+}
+
+export function isTentativeIntention(text: string): boolean {
+  return /\b(might|maybe|perhaps|possibly|could|thinking of|considering|someday|shayad|soch raha|ho sakta)\b/i.test(
+    text,
+  );
+}
+
+/**
+ * Classifies an observation into the coherent 9-category Part 9 event representation:
+ * background_info | existing_activity | attention | effort | progress | milestone | outcome | decision | future_intention
+ */
+export function classifyEventCategory(
+  obs: Observation,
+  role: ActivityEventRole,
+  sig: { attention: boolean; progress: boolean; outcome: boolean },
+): ProgressEventCategory {
+  const quote = (obs.quote || "").trim();
+  const combined = `${quote} ${obs.summary || ""} ${obs.intent || ""}`.toLowerCase();
+
+  // 1 & 2. Background personal context vs existing ongoing activity introduction
+  if (isBackgroundIntroduction(obs)) {
+    const isPersonalContext =
+      /\b(final year|b\.?tech|college|university|degree|student|graduating|developer intern|working as|based in|live in|my age|my background)\b/i.test(
+        combined,
+      );
+    return isPersonalContext ? "background_info" : "existing_activity";
+  }
+
+  // 7. Outcome
+  if (sig.outcome || role === "outcome") return "outcome";
+
+  // 6. Milestone
+  if (role === "milestone") return "milestone";
+
+  // 5. Progress (confirmed improvement / resolution)
+  if (sig.progress || role === "resolution") return "progress";
+
+  // 8. Decision
+  if (role === "decision" || Boolean(obs.reasoning?.trim())) return "decision";
+
+  // 4. Effort (sustained attempt / debugging / unresolved work without claiming progress)
+  const hasEffortSignal =
+    role === "issue" ||
+    role === "experiment" ||
+    /\b(spent \d+|spent (the )?(whole )?(day|hours?|morning|afternoon|evening)|trying to|tried to|debugging|couldn'?t fix|still failing|struggling)\b/i.test(
+      quote,
+    );
+  if (hasEffortSignal && !sig.progress && !sig.outcome) return "effort";
+
+  // 9. Future intention (exploratory or explicit)
+  if (role === "intention" || Boolean(obs.futureIntention?.trim())) return "future_intention";
+
+  // 3. Attention (default involvement / check / observation)
+  return "attention";
 }
 
 function inferRole(obs: Observation): ActivityEventRole {
@@ -1167,6 +1276,10 @@ export function buildActivities(
           const source = toSourceRef(obs);
           const role = inferRole(obs);
           const sig = inferSignals(obs, role);
+          const eventCategory = classifyEventCategory(obs, role, sig);
+          const exploratory =
+            eventCategory === "future_intention" &&
+            isTentativeIntention(`${obs.futureIntention || ""} ${obs.quote || ""}`);
           const verificationPending = inferVerificationPending(obs);
           const summary = buildReadableSummary({
             summary: obs.summary,
@@ -1186,6 +1299,8 @@ export function buildActivities(
               toDay(source.occurredAt) !== toDay(source.writtenAt),
             day: toDay(source.occurredAt),
             role,
+            eventCategory,
+            ...(exploratory ? { isExploratoryIntention: true } : {}),
             userRelation: relations[idx],
             intent: obs.intent,
             status: obs.status,
@@ -1236,12 +1351,16 @@ export function buildActivities(
         reportedAttentionCount: 0,
         progressEvents: 0,
         outcomeEvents: 0,
+        effortSessions: 0,
         zeroProgressSessions: 0,
       };
       const sameDayInteractionCount: Record<string, number> = {};
       for (const entry of historyEntries) {
         sameDayInteractionCount[entry.day] =
           (sameDayInteractionCount[entry.day] || 0) + 1;
+        if (entry.eventCategory === "effort") {
+          signals.effortSessions += 1;
+        }
         if (entry.attention) {
           signals.attentionEvents += 1;
           signals.reportedAttentionCount += entry.attentionCount ?? 1;
@@ -1597,6 +1716,135 @@ export function buildResumeContext(
   };
 }
 
+export function buildActivityProgressProfile(
+  activity: ActivityRecord,
+  now: Date = new Date(),
+): ActivityProgressProfile {
+  const emptyBucket = (): ProgressPeriodBucket => ({
+    interactions: 0,
+    progress: 0,
+    milestones: 0,
+    outcomes: 0,
+    decisions: 0,
+    effort: 0,
+  });
+
+  const todayBucket = emptyBucket();
+  const weekBucket = emptyBucket();
+  const monthBucket = emptyBucket();
+
+  const todayKey = toDay(now.toISOString());
+  const weekSince = now.getTime() - 7 * MS_PER_DAY;
+  const monthSince = now.getTime() - 30 * MS_PER_DAY;
+
+  const actionCounts = new Map<
+    string,
+    { label: string; today: number; week: number; month: number; total: number }
+  >();
+  const practiceDaysSet = new Set<string>();
+
+  const bump = (bucket: ProgressPeriodBucket, h: ActivityHistoryEntry) => {
+    if (h.eventCategory === "background_info" || h.eventCategory === "existing_activity") return;
+    bucket.interactions += h.attentionCount ?? 1;
+    if (h.eventCategory === "milestone") bucket.milestones += 1;
+    if (h.eventCategory === "progress") bucket.progress += 1;
+    if (h.eventCategory === "outcome") bucket.outcomes += 1;
+    if (h.eventCategory === "decision") bucket.decisions += 1;
+    if (h.eventCategory === "effort") bucket.effort += 1;
+  };
+
+  for (const h of activity.history) {
+    const ms = Date.parse(h.occurredAt);
+    const inToday = h.day === todayKey;
+    const inWeek = Number.isFinite(ms) ? ms >= weekSince : false;
+    const inMonth = Number.isFinite(ms) ? ms >= monthSince : false;
+
+    if (inToday) bump(todayBucket, h);
+    if (inWeek) bump(weekBucket, h);
+    if (inMonth) bump(monthBucket, h);
+
+    if (h.eventCategory !== "background_info" && h.eventCategory !== "existing_activity") {
+      practiceDaysSet.add(h.day);
+    }
+
+    const label = h.quickActionLabel?.trim();
+    if (label) {
+      const k = label.toLowerCase();
+      if (!actionCounts.has(k)) {
+        actionCounts.set(k, { label, today: 0, week: 0, month: 0, total: 0 });
+      }
+      const row = actionCounts.get(k)!;
+      const inc = h.attentionCount ?? 1;
+      row.total += inc;
+      if (inToday) row.today += inc;
+      if (inWeek) row.week += inc;
+      if (inMonth) row.month += inc;
+    }
+  }
+
+  // Confirmed capability & milestone journey (never invents completion %)
+  const journeyNodes: ActivityProgressProfile["journeyNodes"] = [];
+  for (const h of activity.history) {
+    if (h.eventCategory === "milestone" || h.eventCategory === "progress" || h.eventCategory === "outcome") {
+      journeyNodes.push({
+        id: h.observationId,
+        label: truncateClean(h.outcomeSummary || h.progressSummary || h.summary, 110),
+        state: "confirmed",
+        at: h.occurredAt,
+      });
+    } else if (h.eventCategory === "decision") {
+      journeyNodes.push({
+        id: h.observationId,
+        label: truncateClean(h.summary, 110),
+        state: "decision",
+        at: h.occurredAt,
+      });
+    }
+  }
+  for (const issue of activity.unresolvedIssues) {
+    journeyNodes.push({
+      id: `open:${issue.observationId}`,
+      label: truncateClean(issue.summary, 110),
+      state: "investigating",
+      at: issue.occurredAt,
+    });
+  }
+
+  const actionBreakdown = [...actionCounts.values()]
+    .sort((a, b) => b.month - a.month || b.total - a.total)
+    .slice(0, 8);
+
+  // Adaptive visual style based on actual recorded evidence (zero hardcoded domain names!)
+  let visualStyle: ActivityProgressProfile["visualStyle"] = "continuous_pulse";
+  if (activity.nature === "research" || activity.nature === "interest") {
+    visualStyle = "learning_log";
+  } else if (
+    actionBreakdown.length >= 2 &&
+    (activity.outcomes.length > 0 ||
+      actionBreakdown.some((b) => /\b(applied|response|interview|offer|opportunity)\b/i.test(b.label)))
+  ) {
+    visualStyle = "funnel_activity";
+  } else if (journeyNodes.length >= 1 && (activity.nature === "project" || activity.milestones.length > 0 || activity.unresolvedIssues.length > 0)) {
+    visualStyle = "capability_journey";
+  }
+
+  return {
+    visualStyle,
+    journeyNodes: journeyNodes.slice(-10),
+    periods: { today: todayBucket, week: weekBucket, month: monthBucket },
+    actionBreakdown,
+    practiceDays: [...practiceDaysSet].sort().slice(-14),
+    totals: {
+      milestones: activity.milestones.length,
+      progressEvents: activity.signals.progressEvents,
+      outcomes: activity.outcomes.length,
+      decisions: activity.decisions.length,
+      effortSessions: activity.signals.effortSessions,
+      openIssues: activity.unresolvedIssues.length,
+    },
+  };
+}
+
 export function getActivityDetail(
   world: ProjectedWorld,
   activityId: string,
@@ -1610,6 +1858,7 @@ export function getActivityDetail(
     : null;
   const children = activities.filter((a) => a.parentId === activity.id);
   const resumeContext = buildResumeContext(world, activityId, options);
+  const progressProfile = buildActivityProgressProfile(activity, options.now || new Date());
   return {
     activity,
     parent: parent
@@ -1626,6 +1875,7 @@ export function getActivityDetail(
       signals: c.signals,
     })),
     resumeContext,
+    progressProfile,
   };
 }
 
@@ -1838,9 +2088,10 @@ export function getAttentionItems(
       }
     }
 
-    // 4. Explicit intention / responsibility with no follow-up
-    if (a.futureIntentions.length) {
-      const intent = a.futureIntentions.at(-1)!;
+    // 4. Explicit committed intention / responsibility with no follow-up (never pester for tentative "I might explore..." thoughts!)
+    const committedIntentions = a.futureIntentions.filter((i) => !i.isExploratoryIntention);
+    if (committedIntentions.length) {
+      const intent = committedIntentions.at(-1)!;
       const gap = diffDays(intent.occurredAt, now) ?? 0;
       const isReturn = /\b(return|revisit|check back|come back|later|again)\b/i.test(
         intent.futureIntention + " " + intent.source.quote,

@@ -424,6 +424,92 @@ export function buildQuickActionFact(params: {
   };
 }
 
+/**
+ * Calm, grounded, specific acknowledgement after a 1-tap action (Part 10).
+ * Reserves stronger milestone emphasis only for genuine milestones/outcomes;
+ * never produces fake percentages, XP, streaks, or childish hype.
+ */
+export function buildActionAcknowledgement(params: {
+  activityName: string;
+  action: ActivityQuickAction;
+  todayCountIncludingThis: number;
+  priorMilestoneCount: number;
+  hadPendingVerification: boolean;
+  optionalNote?: string;
+}): { text: string; isMajorMilestone: boolean } {
+  const {
+    activityName,
+    action,
+    todayCountIncludingThis,
+    priorMilestoneCount,
+    hadPendingVerification,
+    optionalNote,
+  } = params;
+  const note = (optionalNote || "").trim();
+
+  if (action.behavior === "milestone") {
+    const first = priorMilestoneCount === 0;
+    return {
+      text: first
+        ? `First milestone recorded for ${activityName}: ${note || action.label}.`
+        : `Milestone recorded for ${activityName}: ${note || action.label}.`,
+      isMajorMilestone: true,
+    };
+  }
+
+  if (action.behavior === "outcome") {
+    return {
+      text: `${action.label} recorded for ${activityName}${note ? ` — ${note}` : ""}.`,
+      isMajorMilestone: true,
+    };
+  }
+
+  if (action.behavior === "confirmation" && action.clearsVerificationPending) {
+    return {
+      text: hadPendingVerification
+        ? `${action.label}. Pending verification cleared.`
+        : `${action.label} recorded for ${activityName}.`,
+      isMajorMilestone: hadPendingVerification,
+    };
+  }
+
+  if (action.behavior === "decision") {
+    return {
+      text: `Decision recorded: ${action.label}${note ? ` — ${note}` : ""}.`,
+      isMajorMilestone: false,
+    };
+  }
+
+  if (action.behavior === "issue") {
+    return {
+      text: `Open issue logged for ${activityName}${note ? `: ${note}` : ""}.`,
+      isMajorMilestone: false,
+    };
+  }
+
+  if (action.behavior === "state_transition" && action.setsVerificationPending) {
+    return {
+      text: `${activityName} marked awaiting verification.`,
+      isMajorMilestone: false,
+    };
+  }
+
+  if (todayCountIncludingThis >= 2) {
+    const isApplied = /\bapplied|application\b/i.test(action.label);
+    return {
+      text: isApplied
+        ? `Application recorded. That’s ${todayCountIncludingThis} today.`
+        : `${action.label}. That’s ${todayCountIncludingThis} times today.`,
+      isMajorMilestone: false,
+    };
+  }
+
+  return {
+    text: `${action.label} recorded for ${activityName}${note ? ` — ${note}` : ""}.`,
+    isMajorMilestone: false,
+  };
+}
+
 export function sanitizeShortcuts(raw: unknown): ActivityShortcut[] {
   if (!Array.isArray(raw)) return [];
   const out: ActivityShortcut[] = [];

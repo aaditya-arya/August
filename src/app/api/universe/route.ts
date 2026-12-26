@@ -1,5 +1,6 @@
 import { key, observations, project, type Observation } from "@/lib/universe";
 import {
+  buildActionAcknowledgement,
   buildQuickActionFact,
   normalizeQuickAction,
   sanitizeShortcuts,
@@ -505,6 +506,24 @@ async function handle(request: Request) {
             fact: obs,
           })
           .throwOnError();
+        // Compute calm, grounded contextual acknowledgement (zero LLM!)
+        const todayDay = nowIso.slice(0, 10);
+        const priorTodaySame = item.history.filter(
+          (h) =>
+            h.at.slice(0, 10) === todayDay &&
+            (h.quickActionLabel || h.intent || "").toLowerCase() === normalized.label.toLowerCase(),
+        ).length;
+        const priorMilestoneCount = item.history.filter((h) => h.role === "milestone").length;
+        const hadPendingVerification = item.history.some((h) => Boolean(h.verificationPending));
+        const ack = buildActionAcknowledgement({
+          activityName: item.name,
+          action: normalized,
+          todayCountIncludingThis: priorTodaySame + 1,
+          priorMilestoneCount,
+          hadPendingVerification,
+          optionalNote: payload.note,
+        });
+
         return json({
           ok: true,
           deduplicated: false,
@@ -512,6 +531,8 @@ async function handle(request: Request) {
           noteId: note.id,
           activityId: item.id,
           summary: fact.summary || normalized.label,
+          acknowledgement: ack.text,
+          isMajorMilestone: ack.isMajorMilestone,
         });
       }
       else if (action === "activity_meta") {

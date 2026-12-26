@@ -19,12 +19,14 @@ import {
   Pin,
   Play,
   Plus,
+  Sparkles,
   Undo2,
   X,
   Zap,
 } from "lucide-react";
 import { QuickCapture } from "@/components/QuickCapture";
 import { CustomActionBuilder } from "@/components/CustomActionBuilder";
+import { ActivityProgressCard } from "@/components/ActivityProgressCard";
 import {
   notifyUniverseUpdated,
   runUniverseAction,
@@ -53,7 +55,8 @@ function badgeTone(color?: string) {
 
 type TapReceipt = {
   noteId?: string;
-  label: string;
+  text: string;
+  isMajorMilestone?: boolean;
 };
 
 export default function ActivityDetailPage({
@@ -195,9 +198,16 @@ export default function ActivityDetailPage({
           occurredAt: new Date().toISOString(),
         }),
       );
+      const ack =
+        typeof res?.acknowledgement === "string" && res.acknowledgement.trim()
+          ? res.acknowledgement.trim()
+          : noteText.trim()
+            ? `Logged “${actionDef.label}” — ${noteText.trim()}`
+            : `Logged “${actionDef.label}”`;
       setReceipt({
         noteId: typeof res?.noteId === "string" ? res.noteId : undefined,
-        label: noteText.trim() ? `${actionDef.label} — ${noteText.trim()}` : actionDef.label,
+        text: ack,
+        isMajorMilestone: Boolean(res?.isMajorMilestone),
       });
       notifyUniverseUpdated();
       refresh();
@@ -590,6 +600,13 @@ export default function ActivityDetailPage({
             </section>
           )}
 
+          {detail.progressProfile && (
+            <ActivityProgressCard
+              profile={detail.progressProfile}
+              activityName={activity.name}
+            />
+          )}
+
           {associatedTasks.length > 0 && (
             <section className="august-card rounded-2xl p-5 space-y-3">
               <div className="flex items-center justify-between">
@@ -756,14 +773,19 @@ export default function ActivityDetailPage({
               </form>
             )}
 
-            {/* Instant zero-LLM reward + Undo */}
+            {/* Instant zero-LLM grounded acknowledgement + Undo */}
             {receipt && (
               <div
                 role="status"
-                className="rounded-xl bg-[var(--sage-soft)] px-4 py-2.5 text-sm font-medium text-[var(--sage-ink)] flex flex-wrap items-center justify-between gap-2"
+                className={`rounded-xl px-4 py-2.5 text-sm font-medium flex flex-wrap items-center justify-between gap-2 ${
+                  receipt.isMajorMilestone
+                    ? "bg-[var(--accent-soft)] text-accent ring-1 ring-accent/30"
+                    : "bg-[var(--sage-soft)] text-[var(--sage-ink)]"
+                }`}
               >
                 <span className="flex items-center gap-2">
-                  <Check size={15} /> Logged “{receipt.label}”
+                  {receipt.isMajorMilestone ? <Sparkles size={15} /> : <Check size={15} />}
+                  {receipt.text}
                 </span>
                 <div className="flex items-center gap-3 text-xs">
                   {receipt.noteId && (
@@ -883,9 +905,14 @@ export default function ActivityDetailPage({
                         })}
                       </span>
                       <div className="flex items-center gap-2">
+                        {h.eventCategory === "effort" && !h.progress && (
+                          <span className="rounded-full bg-amber-500/12 px-2.5 py-0.5 text-amber-700 dark:text-amber-300 font-medium">
+                            Effort
+                          </span>
+                        )}
                         {h.progress && (
                           <span className="rounded-full bg-[var(--sage-soft)] px-2.5 py-0.5 text-[var(--sage-ink)] font-medium">
-                            Progress
+                            {h.eventCategory === "milestone" ? "Milestone" : "Progress"}
                           </span>
                         )}
                         {h.outcome && (

@@ -139,11 +139,63 @@ export type ActivitySourceRef = {
   status: string;
 };
 
+export type ProgressEventCategory =
+  | "background_info"
+  | "existing_activity"
+  | "attention"
+  | "effort"
+  | "progress"
+  | "milestone"
+  | "outcome"
+  | "decision"
+  | "future_intention";
+
+export type ProgressPeriodBucket = {
+  interactions: number;
+  progress: number;
+  milestones: number;
+  outcomes: number;
+  decisions: number;
+  effort: number;
+};
+
+export type ActivityProgressProfile = {
+  visualStyle: "capability_journey" | "funnel_activity" | "learning_log" | "continuous_pulse";
+  journeyNodes: Array<{
+    id: string;
+    label: string;
+    state: "confirmed" | "investigating" | "decision";
+    at: string;
+  }>;
+  periods: {
+    today: ProgressPeriodBucket;
+    week: ProgressPeriodBucket;
+    month: ProgressPeriodBucket;
+  };
+  actionBreakdown: Array<{
+    label: string;
+    today: number;
+    week: number;
+    month: number;
+    total: number;
+  }>;
+  practiceDays: string[];
+  totals: {
+    milestones: number;
+    progressEvents: number;
+    outcomes: number;
+    decisions: number;
+    effortSessions: number;
+    openIssues: number;
+  };
+};
+
 export type ActivitySignals = {
   attentionEvents: number;
   reportedAttentionCount: number;
   progressEvents: number;
   outcomeEvents: number;
+  effortSessions?: number;
   zeroProgressSessions: number;
 };
 
@@ -162,6 +214,8 @@ export type ActivityHistoryEntry = {
   occurredDiffersFromWritten: boolean;
   day: string;
   role: string;
+  eventCategory?: ProgressEventCategory;
+  isExploratoryIntention?: boolean;
   intent: string;
   status: string;
   summary?: string;
@@ -336,6 +390,7 @@ export type ActivityDetailResponse = {
     signals: ActivitySignals;
   }>;
   resumeContext: ResumeContext | null;
+  progressProfile?: ActivityProgressProfile;
 };
 
 export type LifeSnapshot = {

@@ -185,12 +185,66 @@ private val hubJson = Json { ignoreUnknownKeys = true; coerceInputValues = true 
     val observationId: String = "",
     val occurredAt: String = "",
     val role: String = "mention",
+    val eventCategory: String? = null,
     val status: String = "",
     val summary: String = "",
     val attentionCount: Int? = null,
     val progress: Boolean = false,
     val outcome: Boolean = false,
     val source: SourceRefDto = SourceRefDto(),
+)
+
+@Serializable private data class ProgressNodeDto(
+    val id: String = "",
+    val label: String = "",
+    val state: String = "confirmed",
+    val at: String = "",
+)
+
+@Serializable private data class ProgressPeriodBucketDto(
+    val interactions: Int = 0,
+    val progress: Int = 0,
+    val milestones: Int = 0,
+    val outcomes: Int = 0,
+    val decisions: Int = 0,
+    val effort: Int = 0,
+)
+
+@Serializable private data class ProgressPeriodsDto(
+    val today: ProgressPeriodBucketDto = ProgressPeriodBucketDto(),
+    val week: ProgressPeriodBucketDto = ProgressPeriodBucketDto(),
+    val month: ProgressPeriodBucketDto = ProgressPeriodBucketDto(),
+)
+
+@Serializable private data class ActionBreakdownDto(
+    val label: String = "",
+    val today: Int = 0,
+    val week: Int = 0,
+    val month: Int = 0,
+    val total: Int = 0,
+)
+
+@Serializable private data class ProgressTotalsDto(
+    val milestones: Int = 0,
+    val progressEvents: Int = 0,
+    val outcomes: Int = 0,
+    val decisions: Int = 0,
+    val effortSessions: Int = 0,
+    val openIssues: Int = 0,
+)
+
+@Serializable private data class ProgressProfileDto(
+    val visualStyle: String = "continuous_pulse",
+    val journeyNodes: List<ProgressNodeDto> = emptyList(),
+    val periods: ProgressPeriodsDto = ProgressPeriodsDto(),
+    val actionBreakdown: List<ActionBreakdownDto> = emptyList(),
+    val practiceDays: List<String> = emptyList(),
+    val totals: ProgressTotalsDto = ProgressTotalsDto(),
+)
+
+@Serializable private data class QuickActionLogRespDto(
+    val acknowledgement: String? = null,
+    val isMajorMilestone: Boolean = false,
 )
 
 @Serializable private data class FullActivityDto(
@@ -236,6 +290,7 @@ private val hubJson = Json { ignoreUnknownKeys = true; coerceInputValues = true 
     val parent: ChildActivityDto? = null,
     val children: List<ChildActivityDto> = emptyList(),
     val resumeContext: ResumeCtxDto? = null,
+    val progressProfile: ProgressProfileDto? = null,
 )
 
 @Serializable private data class GlobalHistEntryDto(
@@ -328,8 +383,14 @@ internal fun ActivityHubScreen(
             busy = true
             error = null
             try {
-                mutate(action, target, value)
-                if (toast != null) notice = toast
+                val raw = mutate(action, target, value)
+                val serverAck = if (action == "quick_action_log") {
+                    runCatching { hubJson.decodeFromString<QuickActionLogRespDto>(raw).acknowledgement }
+                        .getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                } else null
+                val finalToast = serverAck ?: toast
+                if (finalToast != null) notice = finalToast
                 loadCurrent()
             } catch (e: CancellationException) {
                 throw e
@@ -954,6 +1015,151 @@ private fun ActivityDetailPane(
                         }
                         rc.suggestions.forEach { s ->
                             Text("Suggestion: ${s.text}", style = MaterialTheme.typography.bodySmall, color = surfaceMutedInk())
+                        }
+                    }
+                }
+            }
+        }
+
+        // Adaptive Visual Progress (Part 10: confirmed capabilities, daily/weekly/monthly comparisons, zero fake %)
+        d.progressProfile?.let { prof ->
+            val hasAnyProgress = prof.journeyNodes.isNotEmpty() ||
+                prof.actionBreakdown.isNotEmpty() ||
+                prof.practiceDays.isNotEmpty() ||
+                prof.totals.milestones > 0 ||
+                prof.totals.progressEvents > 0 ||
+                prof.totals.outcomes > 0 ||
+                prof.totals.decisions > 0 ||
+                prof.totals.effortSessions > 0 ||
+                prof.periods.month.interactions > 0
+            if (hasAnyProgress) {
+                item {
+                    var selectedPeriod by remember { mutableStateOf("week") }
+                    val bucket = when (selectedPeriod) {
+                        "today" -> prof.periods.today
+                        "month" -> prof.periods.month
+                        else -> prof.periods.week
+                    }
+                    val title = when (prof.visualStyle) {
+                        "capability_journey" -> "Confirmed capabilities"
+                        "funnel_activity" -> "Activity & outcomes"
+                        "learning_log" -> "Learning & practice"
+                        else -> "Progress over time"
+                    }
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(title, style = MaterialTheme.typography.titleMedium, color = surfacePrimaryInk())
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("today" to "Today", "week" to "7 days", "month" to "30 days").forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = selectedPeriod == key,
+                                        onClick = { selectedPeriod = key },
+                                        label = { Text(label, fontSize = 11.sp) },
+                                        colors = GlassChipColors(),
+                                        border = glassChipBorder(selectedPeriod == key),
+                                    )
+                                }
+                            }
+                            val counts = listOf(
+                                "Milestones" to bucket.milestones,
+                                "Progress" to bucket.progress,
+                                "Outcomes" to bucket.outcomes,
+                                "Decisions" to bucket.decisions,
+                                "Effort" to bucket.effort,
+                                "Interactions" to bucket.interactions,
+                            ).filter { it.second > 0 }
+                            if (counts.isNotEmpty()) {
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    counts.forEach { (label, value) ->
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                        ) {
+                                            Text(
+                                                "$value $label",
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    "No updates in this window — missing days are never penalized.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = surfaceMutedInk(),
+                                )
+                            }
+
+                            if (prof.journeyNodes.isNotEmpty()) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    prof.journeyNodes.forEach { node ->
+                                        val marker = when (node.state) {
+                                            "confirmed" -> "✓"
+                                            "investigating" -> "○"
+                                            else -> "◆"
+                                        }
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.Top,
+                                        ) {
+                                            Text(
+                                                "$marker  ${node.label}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = if (node.state == "confirmed") surfacePrimaryInk() else surfaceSecondaryInk(),
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                node.at.take(10),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = surfaceMutedInk(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (prof.actionBreakdown.isNotEmpty()) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(Modifier.fillMaxWidth()) {
+                                        Text("Action", style = MaterialTheme.typography.labelSmall, color = surfaceMutedInk(), modifier = Modifier.weight(1f))
+                                        Text("Today · 7d · 30d", style = MaterialTheme.typography.labelSmall, color = surfaceMutedInk())
+                                    }
+                                    prof.actionBreakdown.forEach { row ->
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(row.label, style = MaterialTheme.typography.bodySmall, color = surfacePrimaryInk(), modifier = Modifier.weight(1f))
+                                            Text(
+                                                "${row.today} · ${row.week} · ${row.month}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = surfaceSecondaryInk(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (prof.visualStyle == "learning_log" && prof.practiceDays.isNotEmpty()) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Text(
+                                    "Practice days recorded: ${prof.practiceDays.size} (${prof.practiceDays.takeLast(5).joinToString(", ")})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = surfaceSecondaryInk(),
+                                )
+                            }
                         }
                     }
                 }

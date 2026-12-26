@@ -76,7 +76,11 @@ export default function HomePage() {
   const [openAttentionSource, setOpenAttentionSource] = useState<string | null>(null);
   const [showAllAttention, setShowAllAttention] = useState(false);
   const [captureDraft, setCaptureDraft] = useState("");
-  const [tapReward, setTapReward] = useState<{ text: string; noteId?: string } | null>(null);
+  const [tapReward, setTapReward] = useState<{
+    text: string;
+    noteId?: string;
+    isMajorMilestone?: boolean;
+  } | null>(null);
   const [today] = useState(() => new Date());
 
   async function handleAttention(id: string, value: string, toast?: string) {
@@ -122,9 +126,14 @@ export default function HomePage() {
           occurredAt: new Date().toISOString(),
         }),
       );
+      const ack =
+        typeof res?.acknowledgement === "string" && res.acknowledgement.trim()
+          ? res.acknowledgement.trim()
+          : `Logged “${actionDef.label}” for ${activityName}.`;
       setTapReward({
-        text: `Logged “${actionDef.label}” for ${activityName}.`,
+        text: ack,
         noteId: typeof res?.noteId === "string" ? res.noteId : undefined,
+        isMajorMilestone: Boolean(res?.isMajorMilestone),
       });
       notifyUniverseUpdated();
       refresh();
@@ -211,10 +220,15 @@ export default function HomePage() {
         {tapReward && (
           <div
             role="status"
-            className="rounded-xl bg-[var(--sage-soft)] px-4 py-2.5 text-sm font-medium text-[var(--sage-ink)] flex items-center justify-between gap-3"
+            className={`rounded-xl px-4 py-2.5 text-sm font-medium flex items-center justify-between gap-3 ${
+              tapReward.isMajorMilestone
+                ? "bg-[var(--accent-soft)] text-accent ring-1 ring-accent/30"
+                : "bg-[var(--sage-soft)] text-[var(--sage-ink)]"
+            }`}
           >
             <span className="flex items-center gap-2">
-              <Check size={16} /> {tapReward.text}
+              {tapReward.isMajorMilestone ? <Sparkles size={16} /> : <Check size={16} />}
+              {tapReward.text}
             </span>
             <div className="flex items-center gap-3 text-xs">
               {tapReward.noteId && (
