@@ -11,6 +11,21 @@ export type JournalTask = {
 };
 export class TaskConflictError extends Error {}
 
+/**
+ * Prevents open-ended ongoing activities, job roles, background bios, and broad ambitions
+ * without a deadline or finite action verb from masquerading as finite task checkboxes.
+ */
+function isOngoingAmbitionOrBio(item: LedgerItem, due: string | null): boolean {
+  if (due) return false;
+  const text = (item.content || '').trim();
+  if (!text) return false;
+  // Never filter out explicit finite actions, deliverables, or reminders
+  if (/\b(submit|finish|complete|fix|send|call|email|pay|buy|book|apply to \d|build a |create a |make a |write a |deploy|ship|test|verify|ask|search for|remind me|prepare|update)\b/i.test(text)) {
+    return false;
+  }
+  return /\b((i am |i'm )?(currently )?(developing|building|working as|participating in|searching for|in my final year|studying|a developer|an intern)|i do swing trading|ongoing project|want to learn|interested in learning)\b/i.test(text);
+}
+
 export function toTask(item: LedgerItem, timezone = 'UTC'): JournalTask | null {
   const metadata = taskMetadata(item.calendar_action?.task);
   const category = canonicalCategory(item.category);
@@ -22,6 +37,7 @@ export function toTask(item: LedgerItem, timezone = 'UTC'): JournalTask | null {
   const due = metadata ? metadata.due_at : plan?.target_date
     ? zonedDateTimeToUtc(`${plan.target_date}T09:00`, timezone)
     : item.calendar_action?.is_actionable ? item.calendar_action.start_time || null : null;
+  if (!plan && isOngoingAmbitionOrBio(item, due)) return null;
   const title = plan?.title || metadata?.title || item.memory?.title || memorySource(item.calendar_action?.memory)?.title || item.content.slice(0, 140);
   const deadline = taskMetadata({ version: 1, title, due_at: due })?.due_at || null;
   const kind = metadata?.kind ?? (category === 'Reminder' || item.calendar_action?.kind === 'reminder' ? 'reminder' : 'task');

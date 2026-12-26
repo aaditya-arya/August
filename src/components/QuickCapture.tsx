@@ -1,45 +1,144 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Loader2, Send, CheckCircle2, AlertCircle } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  Mic,
+  MicOff,
+  Send,
+  Undo2,
+} from "lucide-react";
 import { notifyUniverseUpdated } from "@/lib/use-activity-hub";
 
 type QuickCaptureProps = {
   placeholder?: string;
   prefix?: string;
   compact?: boolean;
+  value?: string;
+  onValueChange?: (next: string) => void;
   onSaved?: () => void;
 };
 
 type SaveSummary = {
+  noteId?: string;
   extractedCount: number;
   categories: string[];
   taskTitles: string[];
   eventTitles: string[];
 };
 
+type SpeechRecognitionLike = {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+const noopSubscribe = () => () => {};
+function getSpeechSupported() {
+  if (typeof window === "undefined") return false;
+  const win = window as unknown as {
+    SpeechRecognition?: new () => SpeechRecognitionLike;
+    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+  };
+  return Boolean(win.SpeechRecognition || win.webkitSpeechRecognition);
+}
+
 export function QuickCapture({
-  placeholder = "Capture a thought, update, or decision…",
+  placeholder = "Drop a thought, project update, or decision…",
   prefix,
   compact = false,
+  value,
+  onValueChange,
   onSaved,
 }: QuickCaptureProps) {
-  const [text, setText] = useState("");
+  const [internalText, setInternalText] = useState("");
+  const text = value !== undefined ? value : internalText;
+  const setText = (next: string) => {
+    if (onValueChange) onValueChange(next);
+    else setInternalText(next);
+  };
   const [saving, setSaving] = useState(false);
+  const [undoing, setUndoing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<SaveSummary | null>(null);
+  const [listening, setListening] = useState(false);
+  const speechSupported = useSyncExternalStore(noopSubscribe, getSpeechSupported, () => false);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+    };
+  }, []);
+
+  function toggleVoice() {
+    if (listening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+      setListening(false);
+      return;
+    }
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Ctor) return;
+    try {
+      const rec = new Ctor();
+      rec.continuous = false;
+      rec.interimResults = false;
+      rec.lang = navigator.language || "en-US";
+      rec.onresult = (event) => {
+        const parts: string[] = [];
+        for (let i = 0; i < event.results.length; i++) {
+          const item = event.results[i]?.[0]?.transcript;
+          if (item) parts.push(item.trim());
+        }
+        const spoken = parts.join(" ").trim();
+        if (spoken) {
+          setText(text.trim() ? `${text.trim()} ${spoken}` : spoken);
+        }
+      };
+      rec.onerror = () => setListening(false);
+      rec.onend = () => setListening(false);
+      recognitionRef.current = rec;
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const raw = text.trim();
     if (!raw || saving) return;
+    if (listening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+      setListening(false);
+    }
     setSaving(true);
     setError(null);
     setSummary(null);
-    const content = prefix && !raw.toLowerCase().includes(prefix.toLowerCase())
-      ? `${prefix}: ${raw}`
-      : raw;
+    const content =
+      prefix && !raw.toLowerCase().includes(prefix.toLowerCase())
+        ? `${prefix}: ${raw}`
+        : raw;
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
       const key = `quick-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -57,7 +156,7 @@ export function QuickCapture({
       });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
-        throw new Error(body?.error || "Could not save right now. Your text is still here.");
+        throw new Error(body?.error || "Could not save right now. Your words are still safe here.");
       }
       const json = await res.json();
       const items = Array.isArray(json.items) ? json.items : [];
@@ -65,6 +164,7 @@ export function QuickCapture({
       const events = Array.isArray(json.events) ? json.events : [];
       setText("");
       setSummary({
+        noteId: typeof json.note?.id === "string" ? json.note.id : undefined,
         extractedCount: Number(json.extractedCount || items.length),
         categories: [...new Set<string>(items.map((i: { category?: string }) => i.category || "Moment"))],
         taskTitles: tasks.map((t: { title: string }) => t.title).slice(0, 3),
@@ -74,62 +174,113 @@ export function QuickCapture({
       onSaved?.();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not save right now. Your text is preserved.",
+        err instanceof Error ? err.message : "Could not save right now. Your words are still here.",
       );
     } finally {
       setSaving(false);
     }
   }
 
+  async function handleUndo() {
+    if (!summary?.noteId || undoing) return;
+    setUndoing(true);
+    try {
+      const res = await fetch(`/api/notes?id=${encodeURIComponent(summary.noteId)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setSummary(null);
+        notifyUniverseUpdated();
+        onSaved?.();
+      }
+    } finally {
+      setUndoing(false);
+    }
+  }
+
   return (
-    <form onSubmit={handleSubmit} className="w-full space-y-2.5">
-      <div className={`flex items-center gap-3 rounded-2xl border border-border bg-surface px-4 ${compact ? "py-2.5" : "py-3.5"} shadow-xs focus-within:border-accent transition-colors`}>
+    <form onSubmit={handleSubmit} className="w-full space-y-3">
+      <div
+        className={`august-card flex items-center gap-2.5 rounded-2xl px-4 ${
+          compact ? "py-2.5" : "py-3.5"
+        } focus-within:border-accent`}
+      >
         <input
+          ref={inputRef}
           type="text"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={placeholder}
+          placeholder={listening ? "Listening…" : placeholder}
           disabled={saving}
           aria-label="Quick capture"
-          className="flex-1 min-w-0 bg-transparent text-base text-foreground placeholder:text-muted/80 outline-none"
+          className="flex-1 min-w-0 bg-transparent text-base text-foreground placeholder:text-muted/75 outline-none"
         />
+        {speechSupported && (
+          <button
+            type="button"
+            onClick={toggleVoice}
+            disabled={saving}
+            aria-label={listening ? "Stop voice input" : "Start voice note"}
+            title={listening ? "Stop voice input" : "Speak a quick note"}
+            className={`rounded-xl p-2 transition-colors cursor-pointer shrink-0 ${
+              listening
+                ? "bg-rose-500/15 text-rose-500"
+                : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
+            }`}
+          >
+            {listening ? <MicOff size={18} /> : <Mic size={18} />}
+          </button>
+        )}
         <button
           type="submit"
           disabled={saving || !text.trim()}
-          className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white transition-opacity disabled:opacity-40 cursor-pointer shrink-0"
+          className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white dark:text-background transition-opacity disabled:opacity-40 cursor-pointer shrink-0"
         >
           {saving ? <Loader2 size={16} className="animate-spin" /> : <Send size={15} />}
-          <span>{saving ? "Organizing…" : "Save"}</span>
+          <span>{saving ? "Saving…" : "Save"}</span>
         </button>
       </div>
+
       {error && (
         <p role="alert" className="flex items-center gap-2 text-sm px-1 text-rose-600 dark:text-rose-400">
           <AlertCircle size={15} /> {error}
         </p>
       )}
+
       {summary && (
         <div
           role="status"
-          className="rounded-xl border border-border bg-surface px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-3"
+          className="rounded-2xl bg-[var(--sage-soft)] px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-3"
         >
-          <span className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
-            <CheckCircle2 size={16} />
-            Saved {summary.extractedCount} {summary.extractedCount === 1 ? "memory" : "memories"}
-            {summary.categories.length ? ` (${summary.categories.join(", ")})` : ""}
-            {summary.taskTitles.length ? ` · ${summary.taskTitles.length} task(s)` : ""}
-            {summary.eventTitles.length ? ` · ${summary.eventTitles.length} event(s)` : ""}
-          </span>
-          <div className="flex items-center gap-4">
-            <Link href="/activities" className="text-accent font-medium hover:underline">
-              Activities
-            </Link>
-            <Link href="/history" className="text-accent font-medium hover:underline">
-              History
+          <div className="flex items-center gap-2.5 text-[var(--sage-ink)]">
+            <CheckCircle2 size={17} className="shrink-0" />
+            <span>
+              <strong>Held safely.</strong>{" "}
+              {summary.taskTitles.length > 0
+                ? `Saved and added ${summary.taskTitles.length} ${summary.taskTitles.length === 1 ? "task" : "tasks"} (${summary.taskTitles[0]}).`
+                : summary.eventTitles.length > 0
+                  ? `Saved and noted ${summary.eventTitles[0]}.`
+                  : "You don’t have to hold this in your head anymore."}
+            </span>
+          </div>
+          <div className="flex items-center gap-3.5 text-xs font-medium">
+            {summary.noteId && (
+              <button
+                type="button"
+                disabled={undoing}
+                onClick={() => void handleUndo()}
+                className="inline-flex items-center gap-1 text-[var(--sage-ink)]/80 hover:text-[var(--sage-ink)] cursor-pointer"
+              >
+                <Undo2 size={13} /> {undoing ? "Undoing…" : "Undo"}
+              </button>
+            )}
+            <Link href="/history" className="text-[var(--sage-ink)] underline underline-offset-2">
+              View timeline
             </Link>
             <button
               type="button"
               onClick={() => setSummary(null)}
-              className="text-muted hover:text-foreground cursor-pointer"
+              className="text-[var(--sage-ink)]/70 hover:text-[var(--sage-ink)] cursor-pointer"
             >
               Dismiss
             </button>

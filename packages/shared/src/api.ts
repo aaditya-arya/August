@@ -148,6 +148,7 @@ export type ActivityHistoryEntry = {
   role: string;
   intent: string;
   status: string;
+  summary?: string;
   attention: boolean;
   attentionCount: number | null;
   progress: boolean;
@@ -270,6 +271,7 @@ export type ActivityDetailResponse = {
     nature: ActivityNature;
     lifecycle: ActivityLifecycle;
     currentState: string;
+    readableSummary?: string;
     lastInvolvedAt: string;
     signals: ActivitySignals;
   }>;

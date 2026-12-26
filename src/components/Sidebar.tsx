@@ -8,7 +8,6 @@ import {
   Home,
   Network,
   CalendarDays,
-  Folders,
   CheckCircle2,
   BookOpen,
   Sparkles,
@@ -26,17 +25,24 @@ function cn(...inputs: (string | undefined | null | false)[]) {
   return twMerge(clsx(inputs));
 }
 
-const navItems = [
+const primaryNavItems = [
   { name: "Home", href: "/", icon: Home },
   { name: "Activities", href: "/activities", icon: Activity },
-  { name: "Journal", href: "/journal", icon: CalendarDays },
-  { name: "Universe", href: "/universe", icon: Network },
   { name: "Tasks", href: "/tasks", icon: CheckCircle2 },
+  { name: "Journal", href: "/journal", icon: CalendarDays },
+  { name: "Sunday Review", href: "/digest", icon: BookOpen },
+];
+
+const exploreNavItems = [
   { name: "Discover", href: "/discover", icon: Sparkles },
   { name: "History", href: "/history", icon: Clock },
-  { name: "Sunday Review", href: "/digest", icon: BookOpen },
+  { name: "Universe", href: "/universe", icon: Network },
   { name: "Search", href: "/search", icon: Search },
-  { name: "Clusters", href: "/clusters", icon: Folders },
+];
+
+const allMobileNavItems = [
+  ...primaryNavItems,
+  ...exploreNavItems,
   { name: "Settings", href: "/settings", icon: Settings },
 ];
 
@@ -76,7 +82,7 @@ export function Sidebar() {
       window.removeEventListener("universe-updated", refreshQuestions);
     };
   }, [pathname]);
-  const label = (item: typeof navItems[number]) => item.href === "/universe" && questions ? item.name + " (" + questions + ")" : item.name;
+  const label = (item: { name: string; href: string }) => item.href === "/universe" && questions ? item.name + " (" + questions + ")" : item.name;
 
   // Sidebar Open / Width States
   const storedOpen = useSyncExternalStore(subscribePreferences, readOpen, () => true);
@@ -217,7 +223,7 @@ export function Sidebar() {
         </div>
 
         <nav className="flex gap-1 overflow-x-auto pb-1" aria-label="Main navigation">
-          {navItems.map((item) => {
+          {allMobileNavItems.map((item) => {
             const isActive = item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(item.href + "/");
             const Icon = item.icon;
 
@@ -275,43 +281,80 @@ export function Sidebar() {
             </div>
 
             {/* Navigation Items */}
-            <nav className="flex-1 space-y-1.5" aria-label="Main navigation">
-              {navItems.map((item) => {
-                const isActive = item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(item.href + "/");
-                const Icon = item.icon;
+            <nav className="flex-1 space-y-6" aria-label="Main navigation">
+              <div className="space-y-1">
+                {primaryNavItems.map((item) => {
+                  const isActive = item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(item.href + "/");
+                  const Icon = item.icon;
 
-                return (
-                  <Link
-                    key={item.name}
-                    href={item.href}
-                    aria-current={isActive ? "page" : undefined}
-                    className={cn(
-                      "flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 text-[15px] font-medium",
-                      isActive
-                        ? "bg-accent/10 text-accent font-semibold"
-                        : "text-muted hover:text-foreground hover:bg-rose-500/5"
-                    )}
-                  >
-                    <Icon size={19} className={cn("shrink-0 transition-colors", isActive ? "text-accent" : "text-muted")} />
-                    <span className="truncate">{label(item)}</span>
-                  </Link>
-                );
-              })}
-            </nav>
-
-            {/* Google Calendar Integration & Footer */}
-            <div className="mt-auto px-1 py-3">
-              <div className="mb-4"><AndroidDownload compact /></div>
-              <div className="mb-4">
-                <ThemeToggle />
+                  return (
+                    <Link
+                      key={item.name}
+                      href={item.href}
+                      aria-current={isActive ? "page" : undefined}
+                      className={cn(
+                        "flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all duration-150 text-[15px] font-medium",
+                        isActive
+                          ? "bg-[var(--accent-soft)] text-accent font-semibold"
+                          : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
+                      )}
+                    >
+                      <Icon size={18} className={cn("shrink-0 transition-colors", isActive ? "text-accent" : "text-muted")} />
+                      <span className="truncate">{label(item)}</span>
+                    </Link>
+                  );
+                })}
               </div>
 
-              <div className="mb-3"><CalendarControl /></div>
+              <div className="space-y-1">
+                <p className="px-3.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted/75">
+                  Memory
+                </p>
+                {exploreNavItems.map((item) => {
+                  const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+                  const Icon = item.icon;
 
-              <div className="h-px w-full bg-border mb-3" />
-              <div className="flex items-center justify-between text-xs text-muted px-1">
-                <span>August · Life Ledger</span>
-                <span className="font-mono text-[11px] bg-border/40 px-1.5 py-0.5 rounded text-muted">Ctrl+B</span>
+                  return (
+                    <Link
+                      key={item.name}
+                      href={item.href}
+                      aria-current={isActive ? "page" : undefined}
+                      className={cn(
+                        "flex items-center gap-3 px-3.5 py-2 rounded-xl transition-all duration-150 text-sm font-medium",
+                        isActive
+                          ? "bg-[var(--accent-soft)] text-accent font-semibold"
+                          : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
+                      )}
+                    >
+                      <Icon size={17} className={cn("shrink-0 transition-colors", isActive ? "text-accent" : "text-muted")} />
+                      <span className="truncate">{label(item)}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </nav>
+
+            {/* Footer Controls */}
+            <div className="mt-auto px-1 pt-4 space-y-3 border-t border-border/70">
+              <Link
+                href="/settings"
+                aria-current={pathname === "/settings" ? "page" : undefined}
+                className={cn(
+                  "flex items-center gap-3 px-3 py-2 rounded-xl transition-colors text-sm font-medium",
+                  pathname === "/settings"
+                    ? "bg-[var(--accent-soft)] text-accent font-semibold"
+                    : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
+                )}
+              >
+                <Settings size={17} className="shrink-0" />
+                <span>Settings</span>
+              </Link>
+              <ThemeToggle />
+              <CalendarControl />
+              <AndroidDownload compact />
+              <div className="flex items-center justify-between text-xs text-muted/80 px-1 pt-1">
+                <span>August</span>
+                <span className="font-mono text-[11px] bg-[var(--surface-subtle)] px-1.5 py-0.5 rounded text-muted">Ctrl+B</span>
               </div>
             </div>
           </aside>

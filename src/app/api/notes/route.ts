@@ -40,5 +40,20 @@ async function handleGET(request: Request) {
   return error ? NextResponse.json({ error: error.message }, { status: 500 }) : NextResponse.json({ notes: data || [] });
 }
 
+async function handleDELETE(request: Request) {
+  const id = new URL(request.url).searchParams.get("id");
+  const draftId = webDraftId(currentAccount().userId);
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) {
+    return NextResponse.json({ error: "A valid note id is required." }, { status: 400 });
+  }
+  if (id.toLowerCase() === draftId) {
+    return NextResponse.json({ error: "Active draft cannot be deleted here." }, { status: 400 });
+  }
+  const { error } = await supabase.from("notes").delete().eq("id", id);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true, id });
+}
+
 export const POST = withAccount(handlePOST);
 export const GET = withAccount(handleGET);
+export const DELETE = withAccount(handleDELETE);

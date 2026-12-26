@@ -17,40 +17,65 @@
 
 :root {
   color-scheme: light;
-  --background: #f5f0e8;
-  --foreground: #23181c;
-  --surface: #fcf9f4;
-  --sidebar: #efe9df;
-  --muted: #635356;
-  --border: #e3dacb;
-  --paper: #fcf9f4;
-  --accent: #5c1d35;
-  --accent-soft: #f4e1e7;
-  --sage-soft: #dfebe4;
-  --sage-ink: #264736;
-  --horizon-background: #ede5d8;
-  --media-background: #f4e1e7;
-  --cost-background: #ede5d8;
-  --paper-shadow: 0 10px 36px rgb(35 24 28 / 5%);
+  --background: #f8f7f4;
+  --foreground: #18181b;
+  --surface: #ffffff;
+  --surface-subtle: #f2f0ec;
+  --sidebar: #f3f1ed;
+  --muted: #64626c;
+  --border: #e8e5df;
+  --paper: #ffffff;
+  --accent: #7c2d4a;
+  --accent-soft: #f9eef2;
+  --sage-soft: #e6f4ec;
+  --sage-ink: #166534;
+  --horizon-background: #f2efe9;
+  --media-background: #f9eef2;
+  --cost-background: #f2efe9;
+  --paper-shadow: 0 1px 2px rgb(24 24 27 / 4%), 0 10px 28px -16px rgb(24 24 27 / 10%);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #171315;
-  --foreground: #f5efe6;
-  --surface: #211b1e;
-  --sidebar: #1c1719;
-  --muted: #c2b3b7;
-  --border: #362c31;
-  --paper: #211b1e;
-  --accent: #e6b5c6;
-  --accent-soft: #4a1d2f;
-  --sage-soft: #26332b;
-  --sage-ink: #d6eadf;
-  --horizon-background: #292125;
-  --media-background: #2b1d24;
-  --cost-background: #26211e;
-  --paper-shadow: 0 10px 36px rgb(0 0 0 / 24%);
+  --background: #0c0f16;
+  --foreground: #f1f5f9;
+  --surface: #141925;
+  --surface-subtle: #1c2333;
+  --sidebar: #0a0d13;
+  --muted: #94a3b8;
+  --border: #222a3a;
+  --paper: #141925;
+  --accent: #f08ab0;
+  --accent-soft: #2c1927;
+  --sage-soft: #132a21;
+  --sage-ink: #86efac;
+  --horizon-background: #171e2c;
+  --media-background: #231926;
+  --cost-background: #1b202b;
+  --paper-shadow: 0 1px 2px rgb(0 0 0 / 35%), 0 14px 32px -18px rgb(0 0 0 / 60%);
+}
+
+.august-card {
+  background: var(--surface);
+  box-shadow: var(--paper-shadow);
+  border: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.august-card-interactive:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow: 0 4px 14px -4px rgb(0 0 0 / 12%), var(--paper-shadow);
+}
+
+.august-pill {
+  background: var(--surface-subtle);
+  color: var(--foreground);
+  transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
+}
+
+.august-pill:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 body {
@@ -142,11 +167,11 @@ button:not(:disabled), [role="button"] {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(244, 114, 182, 0.25);
+  background: color-mix(in srgb, var(--muted) 25%, transparent);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(244, 114, 182, 0.45);
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
 }
 
 

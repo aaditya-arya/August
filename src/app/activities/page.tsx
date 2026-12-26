@@ -9,6 +9,7 @@ import {
   ArrowUpCircle,
   CheckCircle2,
   Loader2,
+  MoreHorizontal,
   Pause,
   Pin,
   Play,
@@ -16,13 +17,25 @@ import {
 } from "lucide-react";
 import { runUniverseAction, useActivities } from "@/lib/use-activity-hub";
 
-const LIFECYCLES = ["all", "active", "exploring", "paused", "dormant", "concluded", "archived"] as const;
+const VIEWS = [
+  ["active", "Active"],
+  ["paused", "Paused & Quiet"],
+  ["concluded", "Completed & Archived"],
+  ["universe", "Everything in Universe"],
+] as const;
+
+function formatGap(days: number | null) {
+  if (days === null) return "";
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return `${days}d ago`;
+}
 
 export default function ActivitiesPage() {
-  const [filter, setFilter] = useState<(typeof LIFECYCLES)[number]>("all");
-  const [scope, setScope] = useState<"eligible" | "universe">("eligible");
-  const { activities, loading, error, refresh } = useActivities(filter === "archived" || filter === "all");
+  const [view, setView] = useState<(typeof VIEWS)[number][0]>("active");
+  const { activities, loading, error, refresh } = useActivities(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
@@ -30,21 +43,32 @@ export default function ActivitiesPage() {
 
   const visible = useMemo(() => {
     return activities
-      .filter((a) => (scope === "eligible" ? a.eligibility.eligible : true))
-      .filter((a) => (filter === "all" ? a.lifecycle !== "archived" : a.lifecycle === filter))
+      .filter((a) => {
+        if (view === "universe") return a.lifecycle !== "archived";
+        if (view === "concluded") return a.lifecycle === "concluded" || a.lifecycle === "archived";
+        if (view === "paused") return a.eligibility.eligible && (a.lifecycle === "paused" || a.lifecycle === "dormant");
+        return (
+          a.eligibility.eligible &&
+          a.lifecycle !== "paused" &&
+          a.lifecycle !== "dormant" &&
+          a.lifecycle !== "concluded" &&
+          a.lifecycle !== "archived"
+        );
+      })
       .sort(
         (a, b) =>
           Number(b.pinned) - Number(a.pinned) ||
           b.relevanceScore - a.relevanceScore ||
           b.lastInvolvedAt.localeCompare(a.lastInvolvedAt),
       );
-  }, [activities, filter, scope]);
+  }, [activities, view]);
 
   async function act(
     action: "pin" | "unpin" | "pause" | "resume" | "archive" | "conclude" | "promote" | "demote",
     id: string,
   ) {
     setBusyId(id);
+    setOpenMenuId(null);
     try {
       await runUniverseAction(action, id, action);
       refresh();
@@ -54,30 +78,28 @@ export default function ActivitiesPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] px-6 py-8 md:px-10 md:py-10 space-y-8">
+    <div className="mx-auto w-full max-w-[1320px] px-6 py-8 md:px-10 md:py-10 space-y-8">
       <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div>
+        <div className="space-y-1.5">
           <h1 className="text-4xl md:text-5xl font-serif font-medium text-foreground tracking-tight">
             Activities
           </h1>
-          <p className="text-base text-muted mt-2">
-            Eligible ongoing activities separated cleanly from Universe entities, tools, and artifacts.
+          <p className="text-base text-muted">
+            Your ongoing work, projects, and threads — without forcing them into task checkboxes.
           </p>
         </div>
         <button
           type="button"
           onClick={() => setCreating((v) => !v)}
-          className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white cursor-pointer self-start"
+          className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white dark:text-background cursor-pointer self-start"
         >
           <Plus size={16} /> New activity
         </button>
       </header>
 
       {creating && (
-        <div className="rounded-2xl border border-border bg-surface p-6 space-y-4">
-          <p className="text-base font-medium text-foreground">
-            Create an activity directly
-          </p>
+        <div className="august-card rounded-2xl p-6 space-y-4">
+          <p className="text-base font-medium text-foreground">Start a new ongoing activity</p>
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -112,7 +134,7 @@ export default function ActivitiesPage() {
               type="text"
               value={newDesc}
               onChange={(e) => setNewDesc(e.target.value)}
-              placeholder="Short description (optional)"
+              placeholder="Short note (optional)"
               maxLength={240}
               className="rounded-xl border border-border bg-background px-4 py-2.5 text-base text-foreground outline-none focus:border-accent"
             />
@@ -133,7 +155,7 @@ export default function ActivitiesPage() {
               <button
                 type="submit"
                 disabled={busyId === "create" || !newName.trim()}
-                className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white cursor-pointer disabled:opacity-40"
+                className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white dark:text-background cursor-pointer disabled:opacity-40"
               >
                 Create
               </button>
@@ -142,52 +164,23 @@ export default function ActivitiesPage() {
         </div>
       )}
 
-      {/* Scope & lifecycle filters */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex gap-2" role="group" aria-label="Activity scope">
+      {/* Clean 4-tab view switcher */}
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Activity view">
+        {VIEWS.map(([val, label]) => (
           <button
+            key={val}
             type="button"
-            aria-pressed={scope === "eligible"}
-            onClick={() => setScope("eligible")}
-            className={`rounded-xl px-4 py-2 text-sm font-medium cursor-pointer ${
-              scope === "eligible"
-                ? "bg-accent text-white"
-                : "border border-border bg-surface text-muted hover:text-foreground"
+            aria-pressed={view === val}
+            onClick={() => setView(val)}
+            className={`rounded-full px-4 py-2 text-sm font-medium transition-colors cursor-pointer ${
+              view === val
+                ? "bg-accent text-white dark:text-background"
+                : "august-pill text-muted"
             }`}
           >
-            Ongoing Activities ({activities.filter((a) => a.eligibility.eligible).length})
+            {label}
           </button>
-          <button
-            type="button"
-            aria-pressed={scope === "universe"}
-            onClick={() => setScope("universe")}
-            className={`rounded-xl px-4 py-2 text-sm font-medium cursor-pointer ${
-              scope === "universe"
-                ? "bg-accent text-white"
-                : "border border-border bg-surface text-muted hover:text-foreground"
-            }`}
-          >
-            All Universe Entities ({activities.length})
-          </button>
-        </div>
-
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter activities by lifecycle">
-          {LIFECYCLES.map((lc) => (
-            <button
-              key={lc}
-              type="button"
-              aria-pressed={filter === lc}
-              onClick={() => setFilter(lc)}
-              className={`rounded-xl px-3.5 py-1.5 text-sm font-medium capitalize transition-colors cursor-pointer ${
-                filter === lc
-                  ? "bg-accent/15 text-accent border border-accent/30"
-                  : "border border-border bg-surface text-muted hover:text-foreground"
-              }`}
-            >
-              {lc}
-            </button>
-          ))}
-        </div>
+        ))}
       </div>
 
       {error ? (
@@ -196,112 +189,120 @@ export default function ActivitiesPage() {
         </p>
       ) : loading ? (
         <p className="flex items-center gap-2.5 text-base text-muted py-8">
-          <Loader2 size={18} className="animate-spin" /> Loading activities…
+          <Loader2 size={18} className="animate-spin text-accent" /> Loading activities…
         </p>
       ) : visible.length ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           {visible.map((a) => (
             <div
               key={a.id}
-              className="rounded-2xl border border-border bg-surface p-5 md:p-6 flex flex-col gap-3.5"
+              className="august-card august-card-interactive relative rounded-2xl p-6 flex flex-col gap-3"
             >
               <div className="flex items-start justify-between gap-3">
                 <Link
                   href={`/activities/${encodeURIComponent(a.id)}`}
-                  className="text-lg font-medium text-foreground hover:text-accent transition-colors flex items-center gap-2 min-w-0"
+                  className="text-lg font-semibold text-foreground hover:text-accent transition-colors flex items-center gap-2 min-w-0"
                 >
-                  {a.pinned && <Pin size={15} className="text-accent shrink-0" />}
+                  {a.pinned && <Pin size={14} className="text-accent shrink-0" />}
                   <span className="truncate">{a.name}</span>
                 </Link>
-                <span className="text-xs capitalize rounded-lg bg-border/40 px-2.5 py-1 text-muted shrink-0">
-                  {a.lifecycle}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-xs text-muted">{formatGap(a.gapDays)}</span>
+                  <button
+                    type="button"
+                    aria-label={`Manage ${a.name}`}
+                    disabled={busyId === a.id}
+                    onClick={() => setOpenMenuId(openMenuId === a.id ? null : a.id)}
+                    className="rounded-lg p-1.5 text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                  >
+                    <MoreHorizontal size={16} />
+                  </button>
+                </div>
               </div>
 
-              <p className="text-[15px] leading-relaxed text-muted line-clamp-3">{a.readableSummary}</p>
+              <Link
+                href={`/activities/${encodeURIComponent(a.id)}`}
+                className="text-[15px] leading-relaxed text-muted line-clamp-3 flex-1"
+              >
+                {a.readableSummary}
+              </Link>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                <span className="rounded-lg bg-accent/10 px-2.5 py-1 text-accent font-medium capitalize">
-                  {a.nature.replace(/_/g, " ")}
-                </span>
-                <span>{a.userRelation.replace(/_/g, " ")}</span>
-                <span>· {a.signals.attentionEvents} mentions</span>
-                {a.signals.progressEvents > 0 && <span>· {a.signals.progressEvents} progress</span>}
-                {a.signals.outcomeEvents > 0 && <span>· {a.signals.outcomeEvents} outcomes</span>}
-              </div>
+              {a.lifecycle !== "active" && (
+                <div className="pt-1">
+                  <span className="rounded-full bg-[var(--surface-subtle)] px-3 py-1 text-xs capitalize text-muted">
+                    {a.lifecycle}
+                  </span>
+                </div>
+              )}
 
-              <div className="mt-auto pt-2 border-t border-border/60 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={busyId === a.id}
-                  onClick={() => act(a.pinned ? "unpin" : "pin", a.id)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
-                >
-                  <Pin size={13} /> {a.pinned ? "Unpin" : "Pin"}
-                </button>
-                <button
-                  type="button"
-                  disabled={busyId === a.id}
-                  onClick={() => act(a.eligibility.eligible ? "demote" : "promote", a.id)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
-                >
-                  {a.eligibility.eligible ? (
-                    <>
-                      <ArrowDownCircle size={13} /> Universe only
-                    </>
+              {openMenuId === a.id && (
+                <div className="august-card absolute right-4 top-14 z-20 w-52 rounded-xl p-1.5 space-y-0.5 text-sm">
+                  <button
+                    type="button"
+                    onClick={() => act(a.pinned ? "unpin" : "pin", a.id)}
+                    className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                  >
+                    <Pin size={14} /> {a.pinned ? "Unpin from Home" : "Pin to Home"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => act(a.eligibility.eligible ? "demote" : "promote", a.id)}
+                    className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                  >
+                    {a.eligibility.eligible ? (
+                      <>
+                        <ArrowDownCircle size={14} /> Keep in Universe only
+                      </>
+                    ) : (
+                      <>
+                        <ArrowUpCircle size={14} /> Show on Home
+                      </>
+                    )}
+                  </button>
+                  {a.lifecycle === "paused" || a.lifecycle === "archived" || a.lifecycle === "dormant" ? (
+                    <button
+                      type="button"
+                      onClick={() => act("resume", a.id)}
+                      className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                    >
+                      <Play size={14} /> Resume
+                    </button>
                   ) : (
-                    <>
-                      <ArrowUpCircle size={13} /> Show on Home
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => act("pause", a.id)}
+                      className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                    >
+                      <Pause size={14} /> Pause for now
+                    </button>
                   )}
-                </button>
-                {a.lifecycle === "paused" || a.lifecycle === "archived" || a.lifecycle === "dormant" ? (
-                  <button
-                    type="button"
-                    disabled={busyId === a.id}
-                    onClick={() => act("resume", a.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
-                  >
-                    <Play size={13} /> Resume
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busyId === a.id}
-                    onClick={() => act("pause", a.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
-                  >
-                    <Pause size={13} /> Pause
-                  </button>
-                )}
-                {a.lifecycle !== "concluded" && (
-                  <button
-                    type="button"
-                    disabled={busyId === a.id}
-                    onClick={() => act("conclude", a.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
-                  >
-                    <CheckCircle2 size={13} /> Conclude
-                  </button>
-                )}
-                {a.lifecycle !== "archived" && (
-                  <button
-                    type="button"
-                    disabled={busyId === a.id}
-                    onClick={() => act("archive", a.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
-                  >
-                    <Archive size={13} /> Archive
-                  </button>
-                )}
-              </div>
+                  {a.lifecycle !== "concluded" && (
+                    <button
+                      type="button"
+                      onClick={() => act("conclude", a.id)}
+                      className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                    >
+                      <CheckCircle2 size={14} /> Mark concluded
+                    </button>
+                  )}
+                  {a.lifecycle !== "archived" && (
+                    <button
+                      type="button"
+                      onClick={() => act("archive", a.id)}
+                      className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                    >
+                      <Archive size={14} /> Archive
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </div>
       ) : (
-        <div className="rounded-2xl border border-border bg-surface p-10 text-center text-base text-muted flex flex-col items-center gap-3">
-          <Activity size={24} />
-          <p>No activities match this filter. Switch to “All Universe Entities” to promote one.</p>
+        <div className="august-card rounded-2xl p-10 text-center text-base text-muted flex flex-col items-center gap-3">
+          <Activity size={24} className="text-accent/70" />
+          <p>Nothing here yet. Mention a project in Quick Capture or create one above.</p>
         </div>
       )}
     </div>

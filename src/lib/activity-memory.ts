@@ -411,8 +411,75 @@ function looksLikeRawFragment(text: string): boolean {
 }
 
 /**
+ * Rewrites robotic third-person AI phrasing ("The writer is developing GestureOS.",
+ * "The user is currently in their final year...") into direct, human-readable text.
+ */
+export function humanizeSummary(raw: string): string {
+  let text = raw.replace(/\s+/g, " ").trim();
+  if (!text) return "";
+
+  const hadThirdPersonSubject = /^(the\s+(writer|user|author))\b/i.test(text);
+  if (hadThirdPersonSubject) {
+    text = text
+      .replace(/^the\s+(writer|user|author)\s+is\s+currently\s+/i, "Currently ")
+      .replace(/^the\s+(writer|user|author)\s+is\s+/i, "")
+      .replace(/^the\s+(writer|user|author)\s+was\s+/i, "Was ")
+      .replace(/^the\s+(writer|user|author)\s+has\s+been\s+/i, "Been ")
+      .replace(/^the\s+(writer|user|author)\s+has\s+/i, "")
+      .replace(/^the\s+(writer|user|author)\s+wants?\s+to\s+/i, "Planning to ")
+      .replace(/^the\s+(writer|user|author)\s+needs?\s+to\s+/i, "Needs to ")
+      .replace(/^the\s+(writer|user|author)\s+plans?\s+to\s+/i, "Planning to ")
+      .replace(/^the\s+(writer|user|author)\s+decided\s+to\s+/i, "Decided to ")
+      .replace(/^the\s+(writer|user|author)\s+mentioned\s+(that\s+)?/i, "")
+      .replace(/^the\s+(writer|user|author)\s+noted\s+(that\s+)?/i, "")
+      .replace(/^the\s+(writer|user|author)\s+/i, "");
+
+    text = text
+      .replace(/\btheir\b/gi, "your")
+      .replace(/\bthemselves\b/gi, "yourself");
+  }
+
+  text = text.trim();
+  if (!text) return "";
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * Detects introductory/profile/background statements ("I am developing GestureOS, an intelligent Linux desktop",
+ * "I am currently in my final year of B.Tech", "I'm interested in Rust", "Working as a developer intern")
+ * that describe ongoing identity/context rather than a milestone or an event that happened today.
+ */
+export function isBackgroundIntroduction(obs: {
+  quote?: string;
+  summary?: string;
+  intent?: string;
+  status?: string;
+  outcome?: boolean;
+  progress?: boolean;
+}): boolean {
+  const quote = (obs.quote || "").trim();
+  const summary = (obs.summary || "").trim();
+  const combined = `${quote} ${summary} ${obs.intent || ""}`.toLowerCase();
+  if (!combined.trim()) return false;
+
+  // Concrete completion/session/event evidence overrides background detection
+  const hasConcreteEventOrAchievement =
+    /\b(finally|fixed|solved|resolved|shipped|launched|installed|submitted|shortlisted|passed|won|graduated|landed|got an? (interview|offer|call)|received|applied to|checked|spent|debugged|tested|tried|decided|switched|watched|played|read|visited|bought|sold|lost|earned|completed|finished|merged|deployed|published|worked on .* today|worked on .* yesterday|today i|yesterday i|this morning|tonight)\b/i.test(
+      quote,
+    );
+  if (hasConcreteEventOrAchievement) return false;
+
+  const looksLikeIntro =
+    /\b(i am (currently )?(developing|building|working on|working as|participating in|searching for|looking for|in my final year|a developer|an intern|studying|pursuing)|i'm (currently )?(developing|building|working on|working as|participating in|in my final year|interested in)|my (projects?|interests?|hobbies|goals?) include|is an ongoing project|is an? (intelligent|personal|ai-powered|open-source)|also (into|interested in)|i (do|enjoy|like) (swing trading|trading|investing|coding|reading|gaming)|the (writer|user) is (currently )?(developing|building|participating in|working as|in their final year|interested in))\b/i.test(
+      combined,
+    );
+  return looksLikeIntro;
+}
+
+/**
  * Produces a concise, human-readable, strictly source-grounded description.
- * Never outputs raw `intent (status)` machine fragments and never invents facts.
+ * Never outputs raw `intent (status)` machine fragments, robotic "The writer..."
+ * phrasing, and never invents facts.
  */
 export function buildReadableSummary(entry: {
   summary?: string;
@@ -424,27 +491,27 @@ export function buildReadableSummary(entry: {
   source: SourceRef;
 }): string {
   if (entry.summary && !looksLikeRawFragment(entry.summary)) {
-    return truncateClean(entry.summary, 180);
+    return truncateClean(humanizeSummary(entry.summary), 180);
   }
   if (entry.outcomeSummary && !looksLikeRawFragment(entry.outcomeSummary)) {
-    return truncateClean(entry.outcomeSummary, 180);
+    return truncateClean(humanizeSummary(entry.outcomeSummary), 180);
   }
   if (entry.progressSummary && !looksLikeRawFragment(entry.progressSummary)) {
-    return truncateClean(entry.progressSummary, 180);
+    return truncateClean(humanizeSummary(entry.progressSummary), 180);
   }
   if (entry.reasoning && !looksLikeRawFragment(entry.reasoning)) {
-    return truncateClean(entry.reasoning, 180);
+    return truncateClean(humanizeSummary(entry.reasoning), 180);
   }
   if (entry.source.quote?.trim()) {
     return truncateClean(entry.source.quote, 180);
   }
   if (entry.futureIntention?.trim()) {
-    return truncateClean(`Planned: ${entry.futureIntention}`, 180);
+    return truncateClean(`Planned: ${humanizeSummary(entry.futureIntention)}`, 180);
   }
   if (entry.openQuestion?.trim()) {
-    return truncateClean(`Open question: ${entry.openQuestion}`, 180);
+    return truncateClean(`Open question: ${humanizeSummary(entry.openQuestion)}`, 180);
   }
-  return truncateClean(entry.source.intent || entry.source.status || "Recorded update", 160);
+  return truncateClean(humanizeSummary(entry.source.intent || entry.source.status || "Recorded update"), 160);
 }
 
 function inferVerificationPending(obs: Observation): boolean {
@@ -458,7 +525,15 @@ function inferVerificationPending(obs: Observation): boolean {
 }
 
 function inferRole(obs: Observation): ActivityEventRole {
-  if (obs.role) return obs.role;
+  const bgIntro = isBackgroundIntroduction(obs);
+  if (obs.role) {
+    // Introducing an existing project, role, or interest is NEVER a milestone or outcome.
+    if (bgIntro && (obs.role === "milestone" || obs.role === "outcome" || obs.role === "experience")) {
+      return "mention";
+    }
+    return obs.role;
+  }
+  if (bgIntro) return "mention";
   const text = `${obs.intent} ${obs.status} ${obs.quote}`.toLowerCase();
   if (/\b(paused|on hold|taking a break|ruka|ruk diya)\b/.test(text)) return "pause";
   if (/\b(resumed|picked back up|back to|restart|wapas shuru)\b/.test(text)) return "resume";
@@ -475,7 +550,7 @@ function inferRole(obs: Observation): ActivityEventRole {
     return "resolution";
   if (/\b(tried|experiment|tested|testing|attempt|debug|debugging)\b/.test(text))
     return "experiment";
-  if (/\b(installed|built|implemented|submitted|completed|milestone)\b/.test(text))
+  if (/\b(installed|submitted|completed|shortlisted|milestone)\b/.test(text) || /\b(built|implemented)\b/.test(text))
     return "milestone";
   if (/\b(plan to|going to|will |want to next|need to|gonna|karna hai)\b/.test(text))
     return "intention";
@@ -816,17 +891,20 @@ function computeActivityEligibility(params: {
 }
 
 function inferSignals(obs: Observation, role: ActivityEventRole) {
+  const bgIntro = isBackgroundIntroduction(obs);
   const text = `${obs.intent} ${obs.status} ${obs.quote}`.toLowerCase();
-  const attention =
-    obs.attention !== undefined
+  const attention = bgIntro
+    ? false
+    : obs.attention !== undefined
       ? obs.attention
       : role !== "outcome" || /\b(worked|spent|checked|watched|played|read|tried|debugged|studied)\b/.test(text);
-  const progress =
-    obs.progress !== undefined
+  const progress = bgIntro
+    ? false
+    : obs.progress !== undefined
       ? obs.progress
       : ["milestone", "resolution"].includes(role) ||
         (role === "experiment" && /\b(worked|improved|learned|understood|clicked)\b/.test(text));
-  const outcome = obs.outcome !== undefined ? obs.outcome : role === "outcome";
+  const outcome = bgIntro ? false : obs.outcome !== undefined ? obs.outcome : role === "outcome";
   return {
     attention,
     attentionCount: obs.attentionCount ?? null,
@@ -1708,15 +1786,21 @@ export function getAttentionItems(
     .slice(0, 12);
 }
 
-/** Personal discoveries from older Universe memories, evolution, and milestones, respecting user feedback. */
+/** Personal discoveries from older Universe memories, evolution, and milestones, respecting user feedback.
+ * Deduplicates entity-cluster permutations and requires genuine cross-time or cross-area signal. */
 export function getPersonalDiscoveries(
   world: ProjectedWorld,
   options: ActivityOptions & { includeHidden?: boolean } = {},
 ): PersonalDiscovery[] {
   const activities = buildActivities(world, options);
+  const byToken = new Map<string, ActivityRecord>();
+  for (const a of activities) {
+    byToken.set(normalizeNameToken(a.name), a);
+  }
   const feedback: Record<string, string> =
     "discoveryFeedback" in world && world.discoveryFeedback ? world.discoveryFeedback : {};
   const discoveries: PersonalDiscovery[] = [];
+  const seenConnectionClusters = new Set<string>();
 
   const push = (d: PersonalDiscovery) => {
     const fb = feedback[d.id];
@@ -1732,21 +1816,28 @@ export function getPersonalDiscoveries(
     if (normalizeNameToken(a.owner) !== "self") continue;
     const gap = a.gapDays ?? 0;
 
-    if (a.stateChanges.length >= 1 && a.history.length >= 2) {
+    // 1. Real evolution across at least 2 distinct days/notes with a genuine state shift
+    const distinctDays = new Set(a.history.map((h) => h.day));
+    if (a.stateChanges.length >= 1 && a.history.length >= 2 && distinctDays.size >= 2) {
       const first = a.history[0];
       const latest = a.history.at(-1)!;
-      push({
-        id: `disc:evo:${a.id}`,
-        activityId: a.id,
-        title: `How ${a.name} evolved`,
-        kind: "evolution",
-        summary: `Moved from "${first.status || first.summary}" to "${latest.status || latest.summary}" across ${a.history.length} notes.`,
-        why: "Tracked progression in your own writing.",
-        at: latest.occurredAt,
-        sources: [first.source, latest.source],
-      });
+      const fromText = first.status || first.summary;
+      const toText = latest.status || latest.summary;
+      if (fromText.toLowerCase() !== toText.toLowerCase()) {
+        push({
+          id: `disc:evo:${a.id}`,
+          activityId: a.id,
+          title: `How ${a.name} evolved`,
+          kind: "evolution",
+          summary: `Shifted from "${humanizeSummary(fromText)}" to "${humanizeSummary(toText)}" across ${a.history.length} notes.`,
+          why: `Spans ${distinctDays.size} days of your own notes.`,
+          at: latest.occurredAt,
+          sources: [first.source, latest.source],
+        });
+      }
     }
 
+    // 2. Older interest / curiosity worth revisiting
     if (
       (a.nature === "interest" || a.nature === "research") &&
       a.lifecycle !== "archived" &&
@@ -1759,40 +1850,91 @@ export function getPersonalDiscoveries(
         title: a.name,
         kind: "older_interest",
         summary: latest.summary,
-        why: `Explored ${gap} days ago.`,
+        why: `You explored this ${gap} days ago.`,
         at: latest.occurredAt,
         sources: [latest.source],
       });
     }
 
-    if (a.milestones.length > 0 || a.outcomes.length > 0) {
-      const m = (a.outcomes.at(-1) || a.milestones.at(-1))!;
-      if (gap >= 3) {
+    // 3. Genuine forgotten milestone or outcome (never a background project intro)
+    const genuineAchievements = [...a.outcomes, ...a.milestones].filter(
+      (m) => !isBackgroundIntroduction({ quote: m.source.quote, summary: m.summary, intent: m.intent }),
+    );
+    if (genuineAchievements.length > 0) {
+      const m = genuineAchievements.at(-1)!;
+      const mGap = diffDays(m.occurredAt, options.now || new Date()) ?? gap;
+      if (mGap >= 3) {
         push({
           id: `disc:milestone:${a.id}`,
           activityId: a.id,
           title: `Milestone in ${a.name}`,
           kind: "forgotten_milestone",
           summary: m.summary,
-          why: `Recorded ${gap} days ago.`,
+          why: `Achieved ${mGap} days ago.`,
           at: m.occurredAt,
           sources: [m.source],
         });
       }
     }
 
-    if (a.relatedEntities.length >= 2) {
-      const latest = a.history.at(-1)!;
-      push({
-        id: `disc:conn:${a.id}`,
-        activityId: a.id,
-        title: `${a.name} connects to ${a.relatedEntities.slice(0, 2).join(" & ")}`,
-        kind: "connection",
-        summary: latest.summary,
-        why: "Linked across your recorded notes.",
-        at: latest.occurredAt,
-        sources: [latest.source],
-      });
+    // 4. Meaningful non-redundant connection (never triangle permutations from one sentence!)
+    //    - Skip tools/artifacts/references as headline subjects
+    //    - Canonicalize the entire connected set so {A, B, C} produces at most ONE card
+    //    - Require either cross-day/multi-note depth OR bridging two distinct life areas
+    if (
+      a.relatedEntities.length >= 1 &&
+      !["using_tool", "referencing", "creating_artifact"].includes(a.userRelation)
+    ) {
+      const resolvedPeers = a.relatedEntities
+        .map((name) => ({ name, record: byToken.get(normalizeNameToken(name)) }))
+        .filter((p) => normalizeNameToken(p.name) !== normalizeNameToken(a.name));
+
+      const meaningfulPeers = resolvedPeers.filter(
+        (p) => !p.record || !["using_tool", "creating_artifact"].includes(p.record.userRelation),
+      );
+
+      if (meaningfulPeers.length >= 1) {
+        const peerNames = meaningfulPeers.slice(0, 2).map((p) => p.name);
+        const clusterKey = [a.name, ...peerNames]
+          .map(normalizeNameToken)
+          .sort()
+          .join("|");
+
+        if (!seenConnectionClusters.has(clusterKey)) {
+          const allNotes = new Set<string>(a.history.map((h) => h.noteId));
+          const allAreas = new Set<string>(
+            a.paths.map((p) => (p[0] || "").toLowerCase()).filter(Boolean),
+          );
+          for (const p of meaningfulPeers.slice(0, 2)) {
+            if (p.record) {
+              for (const h of p.record.history) allNotes.add(h.noteId);
+              for (const path of p.record.paths) {
+                if (path[0]) allAreas.add(path[0].toLowerCase());
+              }
+            }
+          }
+
+          // Only surface if the connection bridges multiple notes/days OR distinct life areas
+          const spansMultipleNotes = allNotes.size >= 2;
+          const spansMultipleAreas = allAreas.size >= 2;
+          if (spansMultipleNotes || spansMultipleAreas) {
+            seenConnectionClusters.add(clusterKey);
+            const latest = a.history.at(-1)!;
+            push({
+              id: `disc:conn:${a.id}`,
+              activityId: a.id,
+              title: `${a.name} × ${peerNames.join(" & ")}`,
+              kind: "connection",
+              summary: latest.summary,
+              why: spansMultipleAreas
+                ? "Bridges different parts of your life across your notes."
+                : `Connected across ${allNotes.size} separate notes.`,
+              at: latest.occurredAt,
+              sources: [latest.source],
+            });
+          }
+        }
+      }
     }
   }
 
@@ -1995,6 +2137,16 @@ export function getRecentDevelopments(
     const attentionBucket: ActivityHistoryEntry[] = [];
     for (const h of a.history) {
       if (h.occurredAt < since && h.writtenAt < since) continue;
+      // Skip passive background introductions and casual interest mentions so they don't pretend to be today's events.
+      if (
+        h.role === "mention" &&
+        !h.progress &&
+        !h.outcome &&
+        (isBackgroundIntroduction({ quote: h.source.quote, summary: h.summary, intent: h.intent }) ||
+          ((a.nature === "interest" || a.nature === "entity") && !h.attention))
+      ) {
+        continue;
+      }
       let kind: RecentDevelopmentItem["kind"] = "attention_only";
       if (h.outcome) {
         kind = "outcome";
