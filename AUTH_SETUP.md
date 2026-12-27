@@ -64,6 +64,7 @@ The Kotlin client's callback pattern allows a per-attempt state query, validated
 | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Config. Your Supabase project URL, used by web and Android sign-in. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Config. The public Supabase key exposed to app clients. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Secret. Required for deleting an account and its Supabase Auth user. Server-only; never expose it to app clients. |
 | `NEXT_PUBLIC_APP_URL` | Config. Use `https://august-topaz.vercel.app` in Production. |
 | `GEMINI_API_KEY` | Secret. Required for AI extraction, embeddings, and generated reviews. |
 | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` | Calendar OAuth client credentials. Store the secret as Secret. |
@@ -76,6 +77,8 @@ On the deployed web app, sign in and select **Connect Google Calendar**. Grant t
 The web sign-in screen also offers **Also connect Google Calendar**. Selecting it starts the Calendar consent flow after Google identity sign-in. For local development, open `http://localhost:3000` and allow `http://localhost:3000/auth/callback` in Supabase Authentication → URL Configuration. Allow `http://localhost:3000/api/auth/google/callback` in the Calendar web OAuth client's authorized redirect URIs. A different development port needs its own matching entries. Keep the production Site URL and production callbacks configured.
 
 Redeploy after changing variables. Production variables are scoped separately from Preview. An unconfigured preview can build and serve the APK, with sign-in unavailable. To test signed-in features on a preview, configure its public Supabase variables, the necessary server-side secrets, and that preview origin's allowed callback URLs. Prefer the public production URL for normal Android sign-in. A Vercel login page on a preview link can be caused by Deployment Protection. See [Vercel environment variables](https://vercel.com/docs/environment-variables) and [Deployment Protection](https://vercel.com/docs/deployment-protection).
+
+Signed-in users can permanently delete their August account from **Settings → Delete account and cloud data**. This uses the server-only service-role key to remove the Supabase Auth user; foreign-key cascades remove that account's owned database rows. It does not remove local drafts or downloaded exports, revoke Google access, delete Google Calendar events, or control Supabase backup retention.
 
 Check Vercel's deployment result for the most recent commit on the branch named in any failure email. An older failed deployment remains marked failed after a later commit builds successfully. If the latest build fails, open that deployment's build log and check its environment scope and first reported error.
 

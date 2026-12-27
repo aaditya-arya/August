@@ -57,6 +57,7 @@ const assert = require('node:assert/strict');
     await assert.rejects(db.query("insert into graph_edges(source_node_id,target_node_id,link_type) values($1,$2,'semantic')",[itemA,itemA2]),e=>e.code==='42501');
     const noteB = (await db.query("insert into notes(content) values ('Account B note') returning id")).rows[0].id;
     const itemB = (await db.query("insert into extracted_items(note_id,category,content) values($1,'Idea','Private B') returning id",[noteB])).rows[0].id;
+    await db.exec("insert into universe_changes(action,target,value) values('status','account-b','active'); insert into universe_research(title,evidence) values('Account B research','{}');");
     await assert.rejects(db.query("insert into graph_edges(source_node_id,target_node_id,link_type) values($1,$2,'semantic')",[itemB,itemA]),e=>e.code==='42501');
     await assert.rejects(db.query('update notes set user_id=$1 where id=$2',[a,noteB]),/ownership cannot be changed/);
     const embedding = `[${[1,...Array(767).fill(0)].join(',')}]`;
@@ -69,10 +70,14 @@ const assert = require('node:assert/strict');
     await as(a)
     await db.query('delete from notes where id=$1',[noteA.id])
     assert.deepEqual((await db.query('select * from universe_facts')).rows,[])
+    await db.exec(`reset role; delete from auth.users where id='${b}'`);
+    for (const table of ['notes','extracted_items','graph_edges','universe_jobs','universe_facts','universe_changes','universe_research']) {
+      assert.equal((await db.query(`select count(*)::int as n from ${table} where user_id=$1`, [b])).rows[0].n, 0, `${table} rows are removed with the account`);
+    }
     await db.exec('reset role; set role anon;');
     for(const table of ['notes','extracted_items','graph_edges']) await assert.rejects(db.query(`select * from ${table}`),e=>e.code==='42501');
     await assert.rejects(db.query('select account_security_version()'),e=>e.code==='42501');
     await assert.rejects(db.query('select * from match_similar_nodes($1::vector,$2::uuid,0.7,10)',[embedding,itemB]),e=>e.code==='42501');
-    console.log('PostgreSQL + pgvector: migration reapply, legacy preservation, anonymous denial, two-account isolation, spoofed ownership, cross-account parents/edges, immutable ownership, and vector RLS all passed.');
+    console.log('PostgreSQL + pgvector: migration reapply, legacy preservation, anonymous denial, two-account isolation, spoofed ownership, cross-account parents/edges, immutable ownership, vector RLS, and account-deletion cascades all passed.');
   } finally { await db.close(); }
 })().catch(e=>{ console.error(e.message); process.exitCode=1; });

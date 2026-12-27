@@ -10,6 +10,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   User,
 } from "lucide-react";
 import type { ActivitySummary } from "@august/shared";
@@ -36,6 +37,9 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteMessage, setDeleteMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -146,6 +150,24 @@ export default function SettingsPage() {
     }
   }
 
+  async function handleDeleteAccount() {
+    setDeletingAccount(true);
+    setDeleteMessage(null);
+    try {
+      const res = await fetch("/api/account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmation: deleteConfirmation }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "Could not delete your account.");
+      window.location.replace("/");
+    } catch (e) {
+      setDeleteMessage(e instanceof Error ? e.message : "Could not delete your account.");
+      setDeletingAccount(false);
+    }
+  }
+
   async function handleRetryPending() {
     setBusy(true);
     setMessage(null);
@@ -183,6 +205,40 @@ export default function SettingsPage() {
           <p className="text-sm text-muted">
             Your data is stored in your authenticated Supabase account with per-user PostgreSQL Row Level Security.
           </p>
+        </section>
+
+        <section className="lg:col-span-2 rounded-2xl border border-rose-500/40 bg-rose-500/[0.03] p-6 space-y-4">
+          <h2 className="text-lg font-serif font-medium text-foreground flex items-center gap-2">
+            <Trash2 size={18} className="text-rose-600 dark:text-rose-400" /> Delete account and cloud data
+          </h2>
+          <p className="text-sm leading-relaxed text-muted">
+            This permanently deletes your August sign-in and its account-owned notes, extracted memories,
+            tasks, activities, and settings from Supabase. This cannot be undone. It does not erase
+            downloaded exports or drafts stored on your devices, revoke Google access, or delete events
+            already added to your Google Calendar. Supabase backups may retain deleted data according to
+            the project&apos;s backup-retention policy.
+          </p>
+          <label className="block max-w-sm space-y-2 text-sm text-foreground">
+            <span>Type DELETE to confirm</span>
+            <input
+              type="text"
+              autoComplete="off"
+              value={deleteConfirmation}
+              onChange={(event) => setDeleteConfirmation(event.target.value)}
+              disabled={deletingAccount}
+              className="w-full rounded-xl border border-border bg-background px-3 py-2"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={deleteConfirmation !== "DELETE" || deletingAccount}
+            onClick={() => void handleDeleteAccount()}
+            className="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-medium text-white hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-rose-500 dark:text-white dark:hover:bg-rose-600"
+          >
+            {deletingAccount ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
+            Permanently delete my account
+          </button>
+          {deleteMessage && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{deleteMessage}</p>}
         </section>
 
         <section className="august-card rounded-2xl p-6 space-y-4">
