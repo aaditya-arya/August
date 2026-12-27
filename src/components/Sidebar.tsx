@@ -1,18 +1,21 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BookOpen,
   CheckCircle2,
+  Clock,
   Compass,
   Globe2,
   Home,
+  Layers,
   Plus,
   Search,
   Settings,
   Sparkles,
+  Telescope,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -20,12 +23,14 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { AndroidDownload } from "@/components/AndroidDownload";
 import { CalendarControl } from "@/components/CalendarConnection";
 import { openGlobalCapture } from "@/components/FloatingCapture";
+import { WorkspaceIcon } from "@/components/WorkspaceIcon";
+import { useActivities } from "@/lib/use-activity-hub";
 
 function cn(...inputs: (string | undefined | null | false)[]) {
   return twMerge(clsx(inputs));
 }
 
-const primaryNavItems = [
+const coreNavItems = [
   {
     name: "Home",
     href: "/",
@@ -33,54 +38,71 @@ const primaryNavItems = [
     matches: (p: string) => p === "/",
   },
   {
+    name: "Journal",
+    href: "/journal",
+    icon: BookOpen,
+    matches: (p: string) => p === "/journal",
+  },
+  {
     name: "My World",
     href: "/world",
     icon: Globe2,
-    matches: (p: string) =>
-      p === "/world" || p.startsWith("/activities") || p.startsWith("/universe"),
+    matches: (p: string) => p === "/world" || p === "/activities",
+  },
+  {
+    name: "Journey",
+    href: "/journey",
+    icon: Compass,
+    matches: (p: string) => p === "/journey" || p.startsWith("/digest"),
+  },
+];
+
+const mobileNavItems = [
+  { name: "Home", href: "/", icon: Home, matches: (p: string) => p === "/" },
+  {
+    name: "My World",
+    href: "/world",
+    icon: Globe2,
+    matches: (p: string) => p === "/world" || p.startsWith("/activities") || p.startsWith("/universe"),
   },
   {
     name: "Memories",
     href: "/memories",
     icon: Sparkles,
     matches: (p: string) =>
-      p === "/memories" ||
-      p.startsWith("/journal") ||
-      p.startsWith("/discover") ||
-      p.startsWith("/clusters"),
+      p === "/memories" || p.startsWith("/journal") || p.startsWith("/discover") || p.startsWith("/clusters"),
   },
   {
     name: "Journey",
     href: "/journey",
     icon: Compass,
-    matches: (p: string) =>
-      p === "/journey" || p.startsWith("/history") || p.startsWith("/digest"),
+    matches: (p: string) => p === "/journey" || p.startsWith("/history") || p.startsWith("/digest"),
   },
 ];
 
-const secondaryNavItems = [
+const exploreNavItems = [
   {
-    name: "Tasks & reminders",
-    href: "/tasks",
-    icon: CheckCircle2,
-    matches: (p: string) => p.startsWith("/tasks"),
+    name: "Universe",
+    href: "/universe",
+    icon: Layers,
+    matches: (p: string) => p.startsWith("/universe"),
   },
   {
-    name: "Search",
-    href: "/search",
-    icon: Search,
-    matches: (p: string) => p.startsWith("/search"),
+    name: "Discover",
+    href: "/discover",
+    icon: Telescope,
+    matches: (p: string) => p.startsWith("/discover"),
   },
   {
-    name: "Settings",
-    href: "/settings",
-    icon: Settings,
-    matches: (p: string) => p.startsWith("/settings"),
+    name: "Activity history",
+    href: "/history",
+    icon: Clock,
+    matches: (p: string) => p.startsWith("/history"),
   },
 ];
 
-const DEFAULT_WIDTH = 240;
-const MIN_WIDTH = 188;
+const DEFAULT_WIDTH = 252;
+const MIN_WIDTH = 196;
 const COLLAPSE_THRESHOLD = 110;
 
 function subscribePreferences(callback: () => void) {
@@ -106,6 +128,7 @@ function readWidth() {
 export function Sidebar() {
   const pathname = usePathname();
   const [questions, setQuestions] = useState(0);
+  const { activities } = useActivities(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -127,6 +150,51 @@ export function Sidebar() {
       window.removeEventListener("universe-updated", refreshQuestions);
     };
   }, [pathname]);
+
+  // Pinned workspaces (or top active workspaces if none pinned yet) for 1-click jump from any page
+  const { pinnedWorkspaces, personalWorkspaces, usingAutoPinned } = useMemo(() => {
+    const active = activities
+      .filter(
+        (a) =>
+          a.lifecycle !== "archived" &&
+          a.lifecycle !== "concluded" &&
+          a.lifecycle !== "paused",
+      )
+      .sort((a, b) => {
+        if (Number(b.pinned) !== Number(a.pinned)) return Number(b.pinned) - Number(a.pinned);
+        const ao = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
+        const bo = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
+        if (ao !== bo) return ao - bo;
+        return b.relevanceScore - a.relevanceScore || b.lastInvolvedAt.localeCompare(a.lastInvolvedAt);
+      });
+
+    const explicitlyPinned = active.filter((a) => a.pinned);
+    const eligibleCore = active.filter(
+      (a) =>
+        a.eligibility.eligible &&
+        !a.hiddenFromHome &&
+        ["project", "ongoing_activity", "long_term_ambition", "temporary_responsibility"].includes(
+          a.nature,
+        ),
+    );
+    const pinnedList = explicitlyPinned.length > 0 ? explicitlyPinned.slice(0, 8) : eligibleCore.slice(0, 6);
+    const pinnedIds = new Set(pinnedList.map((a) => a.id));
+
+    const personalList = active
+      .filter(
+        (a) =>
+          !pinnedIds.has(a.id) &&
+          !a.hiddenFromHome &&
+          (a.nature === "interest" || a.nature === "research" || a.lifecycle === "exploring"),
+      )
+      .slice(0, 4);
+
+    return {
+      pinnedWorkspaces: pinnedList,
+      personalWorkspaces: personalList,
+      usingAutoPinned: explicitlyPinned.length === 0,
+    };
+  }, [activities]);
 
   const storedOpen = useSyncExternalStore(subscribePreferences, readOpen, () => true);
   const storedWidth = useSyncExternalStore(subscribePreferences, readWidth, () => DEFAULT_WIDTH);
@@ -246,9 +314,8 @@ export function Sidebar() {
   };
 
   const handleDoubleClick = () => {
-    if (!isOpen) {
-      return;
-    } else if (Math.abs(width - DEFAULT_WIDTH) > 10) {
+    if (!isOpen) return;
+    if (Math.abs(width - DEFAULT_WIDTH) > 10) {
       setWidth(DEFAULT_WIDTH);
       lastValidWidthRef.current = DEFAULT_WIDTH;
       try {
@@ -259,8 +326,13 @@ export function Sidebar() {
     }
   };
 
-  const primaryLabel = (item: (typeof primaryNavItems)[number]) =>
-    item.href === "/world" && questions ? `${item.name} (${questions})` : item.name;
+  const decodedPath = (() => {
+    try {
+      return decodeURIComponent(pathname);
+    } catch {
+      return pathname;
+    }
+  })();
 
   return (
     <>
@@ -311,7 +383,7 @@ export function Sidebar() {
         aria-label="Mobile navigation"
         className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-sidebar/95 backdrop-blur-md border-t border-border px-2 py-2 flex items-center justify-around"
       >
-        {primaryNavItems.slice(0, 2).map((item) => {
+        {mobileNavItems.slice(0, 2).map((item) => {
           const isActive = item.matches(pathname);
           const Icon = item.icon;
           return (
@@ -341,7 +413,7 @@ export function Sidebar() {
           <Plus size={22} />
         </button>
 
-        {primaryNavItems.slice(2, 4).map((item) => {
+        {mobileNavItems.slice(2, 4).map((item) => {
           const isActive = item.matches(pathname);
           const Icon = item.icon;
           return (
@@ -361,7 +433,7 @@ export function Sidebar() {
         })}
       </nav>
 
-      {/* DESKTOP COMPACT SIDEBAR (md+) */}
+      {/* DESKTOP PERSONAL OPERATING ENVIRONMENT SIDEBAR (md+) */}
       <div
         className={cn(
           "relative shrink-0 hidden md:flex md:h-dvh md:sticky md:top-0 z-30",
@@ -386,92 +458,231 @@ export function Sidebar() {
             onMouseMove={revealHandle}
             onFocusCapture={revealHandle}
             onClickCapture={revealHandle}
-            className="w-full h-full bg-sidebar border-r border-border flex flex-col p-4 text-foreground overflow-y-auto overflow-x-hidden"
+            className="w-full h-full bg-sidebar border-r border-border flex flex-col px-3.5 py-4 text-foreground overflow-y-auto overflow-x-hidden"
           >
-            {/* Brand Header */}
-            <div className="mb-5 flex items-center justify-between px-3 mt-2">
+            {/* Brand Header + Quick Capture */}
+            <div className="mb-4 flex items-center justify-between px-2.5 pt-1">
               <Link href="/" className="inline-block group">
-                <p className="text-[28px] font-serif font-medium italic text-foreground tracking-tight group-hover:text-accent transition-colors">
+                <p className="text-[26px] font-serif font-medium italic text-foreground tracking-tight group-hover:text-accent transition-colors leading-none">
                   August
                 </p>
               </Link>
-            </div>
-
-            {/* Prominent Capture Action */}
-            <div className="mb-6 px-1">
               <button
                 type="button"
                 onClick={openGlobalCapture}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-accent px-4 py-3 text-sm font-semibold text-white dark:text-background shadow-xs hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
+                title="Quick Capture (Ctrl+J)"
+                aria-label="Quick capture"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-accent hover:bg-accent hover:text-white dark:hover:text-background transition-colors cursor-pointer"
               >
-                <Plus size={17} />
-                <span>Capture</span>
+                <Plus size={16} />
               </button>
             </div>
 
-            {/* Primary Navigation: Home, My World, Memories, Journey */}
-            <nav className="flex-1 space-y-6" aria-label="Main navigation">
-              <div className="space-y-1">
-                {primaryNavItems.map((item) => {
-                  const isActive = item.matches(pathname);
-                  const Icon = item.icon;
-                  return (
-                    <Link
-                      key={item.name}
-                      href={item.href}
-                      aria-current={isActive ? "page" : undefined}
-                      className={cn(
-                        "flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all duration-150 text-[15px] font-medium",
-                        isActive
-                          ? "bg-[var(--accent-soft)] text-accent font-semibold"
-                          : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]",
-                      )}
-                    >
-                      <Icon size={19} className={cn("shrink-0", isActive ? "text-accent" : "text-muted")} />
-                      <span className="truncate">{primaryLabel(item)}</span>
-                    </Link>
-                  );
-                })}
-              </div>
+            {/* Search bar shortcut */}
+            <Link
+              href="/search"
+              className={cn(
+                "mb-4 flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm transition-colors border border-border/70",
+                pathname.startsWith("/search")
+                  ? "bg-[var(--accent-soft)] text-accent border-accent/30 font-medium"
+                  : "bg-[var(--surface-subtle)]/70 text-muted hover:text-foreground hover:border-border",
+              )}
+            >
+              <span className="inline-flex items-center gap-2 truncate">
+                <Search size={14} className="shrink-0" />
+                <span>Search</span>
+              </span>
+              <span className="font-mono text-[10px] opacity-60 shrink-0">Ctrl+J</span>
+            </Link>
 
-              {/* Secondary Navigation: Tasks & reminders, Search, Settings */}
-              <div className="space-y-1 pt-2 border-t border-border/60">
-                {secondaryNavItems.map((item) => {
+            {/* Primary Navigation */}
+            <nav className="flex-1 space-y-5" aria-label="Main navigation">
+              <div className="space-y-0.5">
+                {coreNavItems.map((item) => {
                   const isActive = item.matches(pathname);
                   const Icon = item.icon;
+                  const label =
+                    item.href === "/world" && questions ? `${item.name} (${questions})` : item.name;
                   return (
                     <Link
                       key={item.name}
                       href={item.href}
                       aria-current={isActive ? "page" : undefined}
                       className={cn(
-                        "flex items-center gap-3 px-3.5 py-2 rounded-xl transition-all duration-150 text-sm font-medium",
+                        "flex items-center gap-2.5 px-3 py-2 rounded-xl transition-all duration-150 text-[14.5px] font-medium",
                         isActive
                           ? "bg-[var(--accent-soft)] text-accent font-semibold"
                           : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]",
                       )}
                     >
                       <Icon size={17} className={cn("shrink-0", isActive ? "text-accent" : "text-muted")} />
-                      <span className="truncate">{item.name}</span>
+                      <span className="truncate">{label}</span>
                     </Link>
                   );
                 })}
               </div>
+
+              {/* PINNED — Direct 1-click Living Workspaces */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between px-3">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted/80">
+                    {usingAutoPinned ? "Workspaces" : "Pinned"}
+                  </span>
+                  <Link
+                    href="/world?new=1"
+                    title="New workspace"
+                    aria-label="New workspace"
+                    className="text-muted/70 hover:text-accent p-0.5 rounded transition-colors"
+                  >
+                    <Plus size={13} />
+                  </Link>
+                </div>
+                {pinnedWorkspaces.length > 0 ? (
+                  <div className="space-y-0.5">
+                    {pinnedWorkspaces.map((ws) => {
+                      const href = `/activities/${encodeURIComponent(ws.id)}`;
+                      const isActive = decodedPath === `/activities/${ws.id}`;
+                      return (
+                        <Link
+                          key={ws.id}
+                          href={href}
+                          aria-current={isActive ? "page" : undefined}
+                          className={cn(
+                            "flex items-center gap-2.5 px-3 py-1.5 rounded-xl transition-all duration-150 text-[14px]",
+                            isActive
+                              ? "bg-[var(--accent-soft)] text-accent font-semibold"
+                              : "text-foreground/85 hover:text-foreground hover:bg-[var(--surface-subtle)] font-medium",
+                          )}
+                        >
+                          <WorkspaceIcon
+                            activity={ws}
+                            icon={ws.icon}
+                            size={15}
+                            className={isActive ? "text-accent" : "text-muted"}
+                          />
+                          <span className="truncate">{ws.name}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <Link
+                    href="/world?new=1"
+                    className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs text-muted hover:text-accent hover:bg-[var(--surface-subtle)] transition-colors"
+                  >
+                    <Plus size={13} /> Start a workspace
+                  </Link>
+                )}
+              </div>
+
+              {/* PERSONAL — Interests, Learning & Responsibilities */}
+              <div className="space-y-1">
+                <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted/80">
+                  Personal
+                </p>
+                <div className="space-y-0.5">
+                  {personalWorkspaces.map((ws) => {
+                    const href = `/activities/${encodeURIComponent(ws.id)}`;
+                    const isActive = decodedPath === `/activities/${ws.id}`;
+                    return (
+                      <Link
+                        key={ws.id}
+                        href={href}
+                        aria-current={isActive ? "page" : undefined}
+                        className={cn(
+                          "flex items-center gap-2.5 px-3 py-1.5 rounded-xl transition-all duration-150 text-[14px]",
+                          isActive
+                            ? "bg-[var(--accent-soft)] text-accent font-semibold"
+                            : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] font-medium",
+                        )}
+                      >
+                        <WorkspaceIcon
+                          activity={ws}
+                          icon={ws.icon}
+                          size={15}
+                          className={isActive ? "text-accent" : "text-muted"}
+                        />
+                        <span className="truncate">{ws.name}</span>
+                      </Link>
+                    );
+                  })}
+                  <Link
+                    href="/tasks"
+                    aria-current={pathname.startsWith("/tasks") ? "page" : undefined}
+                    className={cn(
+                      "flex items-center gap-2.5 px-3 py-1.5 rounded-xl transition-all duration-150 text-[14px] font-medium",
+                      pathname.startsWith("/tasks")
+                        ? "bg-[var(--accent-soft)] text-accent font-semibold"
+                        : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]",
+                    )}
+                  >
+                    <CheckCircle2 size={15} className="shrink-0" />
+                    <span className="truncate">Tasks</span>
+                  </Link>
+                  <Link
+                    href="/memories"
+                    aria-current={pathname === "/memories" ? "page" : undefined}
+                    className={cn(
+                      "flex items-center gap-2.5 px-3 py-1.5 rounded-xl transition-all duration-150 text-[14px] font-medium",
+                      pathname === "/memories"
+                        ? "bg-[var(--accent-soft)] text-accent font-semibold"
+                        : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]",
+                    )}
+                  >
+                    <Sparkles size={15} className="shrink-0" />
+                    <span className="truncate">Personal memories</span>
+                  </Link>
+                </div>
+              </div>
+
+              {/* EXPLORE — Universe, Discover, Activity history */}
+              <div className="space-y-1">
+                <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted/80">
+                  Explore
+                </p>
+                <div className="space-y-0.5">
+                  {exploreNavItems.map((item) => {
+                    const isActive = item.matches(pathname);
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.name}
+                        href={item.href}
+                        aria-current={isActive ? "page" : undefined}
+                        className={cn(
+                          "flex items-center gap-2.5 px-3 py-1.5 rounded-xl transition-all duration-150 text-[14px] font-medium",
+                          isActive
+                            ? "bg-[var(--accent-soft)] text-accent font-semibold"
+                            : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]",
+                        )}
+                      >
+                        <Icon size={15} className={cn("shrink-0", isActive ? "text-accent" : "text-muted")} />
+                        <span className="truncate">{item.name}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
             </nav>
 
-            {/* Compact Footer Controls */}
-            <div className="mt-auto px-1 pt-4 space-y-3 border-t border-border/70">
+            {/* Quiet Footer Controls */}
+            <div className="mt-5 pt-3.5 space-y-2.5 border-t border-border/70">
+              <Link
+                href="/settings"
+                aria-current={pathname.startsWith("/settings") ? "page" : undefined}
+                className={cn(
+                  "flex items-center gap-2.5 px-3 py-1.5 rounded-xl transition-colors text-[14px] font-medium",
+                  pathname.startsWith("/settings")
+                    ? "bg-[var(--accent-soft)] text-accent font-semibold"
+                    : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]",
+                )}
+              >
+                <Settings size={15} className="shrink-0" />
+                <span>Settings</span>
+              </Link>
               <ThemeToggle />
               <CalendarControl />
               <AndroidDownload compact />
-              <div className="flex items-center justify-between text-xs text-muted/80 px-1 pt-0.5">
-                <Link href="/journal" className="inline-flex items-center gap-1.5 hover:text-accent">
-                  <BookOpen size={12} /> Journal
-                </Link>
-                <span className="font-mono text-[11px] bg-[var(--surface-subtle)] px-1.5 py-0.5 rounded text-muted">
-                  Ctrl+J
-                </span>
-              </div>
             </div>
           </aside>
         </div>

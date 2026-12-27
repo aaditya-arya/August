@@ -42,7 +42,8 @@ export function ActivityProgressCard({
   const bucket = profile.periods[period];
   const hasJourney = profile.journeyNodes.length > 0;
   const hasActions = profile.actionBreakdown.length > 0;
-  const hasPracticeDays = profile.practiceDays.length > 0;
+  const hasPracticeDays =
+    profile.visualStyle === "learning_log" && profile.practiceDays.length > 0;
   const hasAnySignal =
     hasJourney ||
     hasActions ||
@@ -51,8 +52,7 @@ export function ActivityProgressCard({
     profile.totals.progressEvents > 0 ||
     profile.totals.outcomes > 0 ||
     profile.totals.decisions > 0 ||
-    profile.totals.effortSessions > 0 ||
-    profile.periods.month.interactions > 0;
+    profile.totals.effortSessions > 0;
 
   if (!hasAnySignal) return null;
 
@@ -66,12 +66,14 @@ export function ActivityProgressCard({
           : "Progress over time";
 
   const allMetrics: Array<{ label: string; value: number; tone: "sage" | "accent" | "neutral" }> = [
-    { label: "Milestones", value: bucket.milestones, tone: "sage" },
+    { label: bucket.milestones === 1 ? "Milestone" : "Milestones", value: bucket.milestones, tone: "sage" },
     { label: "Progress", value: bucket.progress, tone: "sage" },
-    { label: "Outcomes", value: bucket.outcomes, tone: "accent" },
-    { label: "Decisions", value: bucket.decisions, tone: "neutral" },
-    { label: "Effort", value: bucket.effort, tone: "neutral" },
-    { label: "Interactions", value: bucket.interactions, tone: "neutral" },
+    { label: bucket.outcomes === 1 ? "Outcome" : "Outcomes", value: bucket.outcomes, tone: "accent" },
+    { label: bucket.decisions === 1 ? "Decision" : "Decisions", value: bucket.decisions, tone: "neutral" },
+    { label: bucket.effort === 1 ? "Effort session" : "Effort sessions", value: bucket.effort, tone: "neutral" },
+    ...(hasActions || bucket.milestones + bucket.progress + bucket.outcomes + bucket.decisions + bucket.effort > 0
+      ? [{ label: bucket.interactions === 1 ? "Update" : "Updates", value: bucket.interactions, tone: "neutral" as const }]
+      : []),
   ];
   const metricPills = allMetrics.filter((m) => m.value > 0);
 

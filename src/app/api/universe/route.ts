@@ -1,4 +1,10 @@
-import { key, observations, project, type Observation } from "@/lib/universe";
+import {
+  key,
+  observations,
+  project,
+  sanitizeWorkspaceSections,
+  type Observation,
+} from "@/lib/universe";
 import {
   buildActionAcknowledgement,
   buildQuickActionFact,
@@ -67,6 +73,7 @@ function respondForView(
         ({
           id,
           name,
+          description,
           kind,
           nature: n,
           userRelation,
@@ -79,8 +86,15 @@ function respondForView(
           pinned,
           hiddenFromHome,
           excludedFromDiscovery,
+          icon,
+          color,
+          sortOrder,
+          shortcuts,
           quickActions,
+          quickActionDefs,
           suggestedQuickActions,
+          suggestedQuickActionDefs,
+          todayActionSummary,
           currentState,
           readableSummary,
           relevanceScore,
@@ -97,6 +111,7 @@ function respondForView(
         }) => ({
           id,
           name,
+          description,
           kind,
           nature: n,
           userRelation,
@@ -109,8 +124,15 @@ function respondForView(
           pinned,
           hiddenFromHome,
           excludedFromDiscovery,
+          icon,
+          color,
+          sortOrder,
+          shortcuts,
           quickActions,
+          quickActionDefs,
           suggestedQuickActions,
+          suggestedQuickActionDefs,
+          todayActionSummary,
           currentState,
           readableSummary,
           relevanceScore,
@@ -250,9 +272,12 @@ async function handle(request: Request) {
     }
     if (request.method === "POST") {
       const { action, target = "", value = "" } = await request.json();
-      const maxLen = ["quick_actions", "create_activity", "activity_meta", "quick_action_log"].includes(action)
-        ? 4000
-        : 300;
+      const maxLen =
+        action === "workspace_sections"
+          ? 12000
+          : ["quick_actions", "create_activity", "activity_meta", "quick_action_log"].includes(action)
+            ? 4000
+            : 300;
       if (
         typeof value !== "string" ||
         value.length > maxLen ||
@@ -634,6 +659,27 @@ async function handle(request: Request) {
           })
           .throwOnError();
       }
+      else if (action === "workspace_sections") {
+        const item = world.items.find((i) => i.id === target);
+        if (!item) return invalid();
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(value);
+        } catch {
+          return invalid();
+        }
+        if (!Array.isArray(parsed)) return invalid();
+        const clean = sanitizeWorkspaceSections(parsed);
+        await db
+          .from("universe_changes")
+          .insert({
+            target,
+            value: JSON.stringify(clean),
+            action,
+            note: null,
+          })
+          .throwOnError();
+      }
       else if (action === "quick_actions") {
         const item = world.items.find((i) => i.id === target);
         if (!item) return invalid();
@@ -677,9 +723,10 @@ async function handle(request: Request) {
           "promote",
           "demote",
         ].includes(action);
+        const isPathLike = ["move", "split", "merge", "relocate", "answer"].includes(action);
         if (
           !isLifecycle &&
-          (!value.trim() || value.split(/[|/]/).some((s: string) => !s.trim()))
+          (!value.trim() || (isPathLike && value.split(/[|/]/).some((s: string) => !s.trim())))
         )
           return invalid();
         if (!(

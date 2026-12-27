@@ -2,8 +2,8 @@
 
 import { use, useMemo, useState } from "react";
 import Link from "next/link";
+import { format } from "date-fns";
 import {
-  AlertCircle,
   Archive,
   ArrowLeft,
   Check,
@@ -11,11 +11,11 @@ import {
   ChevronDown,
   ChevronUp,
   Circle,
-  ExternalLink,
   Loader2,
   MoreHorizontal,
   Palette,
   Pause,
+  Pencil,
   Pin,
   Play,
   Plus,
@@ -27,13 +27,16 @@ import {
 import { QuickCapture } from "@/components/QuickCapture";
 import { CustomActionBuilder } from "@/components/CustomActionBuilder";
 import { ActivityProgressCard } from "@/components/ActivityProgressCard";
+import { LivingWorkspace } from "@/components/LivingWorkspace";
+import { WorkspaceIcon } from "@/components/WorkspaceIcon";
+import { useBoard } from "@/components/WorkBoard";
 import {
   notifyUniverseUpdated,
   runUniverseAction,
   useActivityDetail,
 } from "@/lib/use-activity-hub";
 import { inferQuickActionFromLabel, type ActivityQuickAction } from "@/lib/quick-actions";
-import { Workspace } from "@/components/WorkBoard";
+import { blank, inferActivityWorkflow, workflows, type Flow } from "@/lib/work";
 import { updateTask, useTasks } from "@/lib/use-tasks";
 
 const COLOR_SWATCHES = [
@@ -45,13 +48,10 @@ const COLOR_SWATCHES = [
   { key: "teal", cls: "bg-teal-500/15 text-teal-700 dark:text-teal-300" },
 ];
 
-const ICON_PRESETS = ["🚀", "📈", "💼", "🧠", "⚡", "📚", "🎯", "🛠️"];
+const ICON_PRESETS = ["🖥️", "💼", "📈", "🧬", "🌿", "📚", "🎯", "⚡"];
 
-function badgeTone(color?: string) {
-  return (
-    COLOR_SWATCHES.find((c) => c.key === color)?.cls ||
-    "bg-[var(--accent-soft)] text-accent"
-  );
+function normalizeCompare(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
 type TapReceipt = {
@@ -68,6 +68,7 @@ export default function ActivityDetailPage({
   const { id } = use(params);
   const { detail, loading, error, refresh } = useActivityDetail(decodeURIComponent(id));
   const { tasks } = useTasks();
+  const { board, load: reloadBoard } = useBoard();
 
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -75,19 +76,22 @@ export default function ActivityDetailPage({
   const [addingAction, setAddingAction] = useState(false);
   const [removingActions, setRemovingActions] = useState(false);
 
+  // Inline editable title & subtitle (User Ownership!)
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [editingSubtitle, setEditingSubtitle] = useState(false);
+  const [subtitleDraft, setSubtitleDraft] = useState("");
+
   // Optional note prompt for actions with requestOptionalNote (NEVER forced!)
   const [pendingAction, setPendingAction] = useState<ActivityQuickAction | null>(null);
   const [optionalNote, setOptionalNote] = useState("");
   const [actionCount, setActionCount] = useState(1);
   const [receipt, setReceipt] = useState<TapReceipt | null>(null);
 
-  // Identity & shortcuts editor state
-  const [shortcutLabel, setShortcutLabel] = useState("");
-  const [shortcutUrl, setShortcutUrl] = useState("");
-
   // Timeline expand state for repeated same-day actions & quotes
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [openQuoteId, setOpenQuoteId] = useState<string | null>(null);
+  const [today] = useState(() => new Date());
 
   const activity = detail?.activity;
 
@@ -114,7 +118,7 @@ export default function ActivityDetailPage({
       .slice(0, 5);
   }, [activity, tasks]);
 
-  // Group repeated same-day identical quick-action presses cleanly (Part 7 Example 2)
+  // Group repeated same-day identical quick-action presses cleanly
   const groupedTimeline = useMemo(() => {
     if (!activity) return [];
     const reversed = activity.history.slice().reverse();
@@ -171,6 +175,65 @@ export default function ActivityDetailPage({
     try {
       await runUniverseAction(action, activity.id, action);
       refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveTitle() {
+    if (!activity) return;
+    const clean = titleDraft.trim();
+    setEditingTitle(false);
+    if (!clean || clean === activity.name) return;
+    setBusy(true);
+    try {
+      await runUniverseAction("identify", activity.id, clean);
+      setReceipt({ text: `Renamed workspace to “${clean}”.` });
+      refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveSubtitle() {
+    if (!activity) return;
+    const clean = subtitleDraft.trim();
+    setEditingSubtitle(false);
+    if (!clean || clean === (activity.description || "")) return;
+    setBusy(true);
+    try {
+      await runUniverseAction("description", activity.id, clean.slice(0, 260));
+      setReceipt({ text: "Updated workspace description." });
+      refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function switchWorkflow(nextFlow: Flow) {
+    if (!activity) return;
+    setBusy(true);
+    setMenuOpen(false);
+    try {
+      const res = await fetch("/api/work", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...blank,
+          id: `flow-${activity.id}-${Date.now()}`,
+          project: activity.id,
+          title: nextFlow,
+          kind: nextFlow,
+          state: "Completed",
+          operation: "Workflow",
+          version: 0,
+        }),
+      });
+      if (res.ok) {
+        window.dispatchEvent(new Event("august-work"));
+        await reloadBoard();
+        setReceipt({ text: `Workspace layout set to ${nextFlow}.` });
+      }
     } finally {
       setBusy(false);
     }
@@ -251,7 +314,7 @@ export default function ActivityDetailPage({
     }
   }
 
-  async function saveMeta(patch: { icon?: string; color?: string; shortcuts?: Array<{ id: string; label: string; url: string }> }) {
+  async function saveMeta(patch: { icon?: string; color?: string }) {
     if (!activity) return;
     setBusy(true);
     try {
@@ -264,59 +327,92 @@ export default function ActivityDetailPage({
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-[1320px] px-6 py-12 text-base text-muted flex items-center gap-2.5">
-        <Loader2 size={18} className="animate-spin text-accent" /> Loading context…
+      <div className="mx-auto max-w-[920px] px-6 py-12 text-sm text-muted flex items-center gap-2.5">
+        <Loader2 size={16} className="animate-spin text-accent" /> Opening workspace…
       </div>
     );
   }
 
   if (error || !detail || !activity) {
     return (
-      <div className="mx-auto max-w-[1320px] px-6 py-12 space-y-4">
-        <Link href="/world" className="inline-flex items-center gap-2 text-base text-accent hover:underline">
-          <ArrowLeft size={16} /> Back to My World
+      <div className="mx-auto max-w-[920px] px-6 py-12 space-y-4">
+        <Link href="/world" className="inline-flex items-center gap-2 text-sm text-accent hover:underline">
+          <ArrowLeft size={15} /> Back to My World
         </Link>
         <p role="alert" className="text-base text-rose-600 dark:text-rose-400">
-          {error || "Activity not found."}
+          {error || "Workspace not found."}
         </p>
       </div>
     );
   }
 
   const { parent, children, resumeContext } = detail;
-  const shortcuts = activity.shortcuts || [];
+  const activeFlow = board.flows[activity.id] || inferActivityWorkflow(activity);
+  const subtitle =
+    activity.description?.trim() ||
+    activity.readableSummary ||
+    activity.currentState ||
+    "";
+
+  // Deduplicate "Planned next" so it NEVER repeats the subtitle verbatim!
+  const showPlannedNext =
+    resumeContext?.plannedNext.status === "specified" &&
+    Boolean(resumeContext.plannedNext.summary) &&
+    !normalizeCompare(subtitle).includes(normalizeCompare(resumeContext.plannedNext.summary || ""));
+
+  // Check if history only has 1 entry that is identical to the subtitle (prevent 3x repetition!)
+  const isSingleIntroHistory =
+    groupedTimeline.length === 1 &&
+    groupedTimeline[0].kind === "single" &&
+    normalizeCompare(groupedTimeline[0].entry.summary || groupedTimeline[0].entry.source.quote) ===
+      normalizeCompare(subtitle);
 
   return (
-    <div className="mx-auto w-full max-w-[1320px] px-6 py-8 md:px-10 md:py-10 space-y-8">
-      {/* Top navigation & tucked Manage menu */}
+    <div className="mx-auto w-full max-w-[920px] px-6 py-8 md:px-10 md:py-11 space-y-9">
+      {/* Top quiet breadcrumb & controls */}
       <div className="relative flex items-center justify-between gap-4">
-        <Link href="/world" className="inline-flex items-center gap-2 text-sm text-muted hover:text-accent">
-          <ArrowLeft size={16} /> My World
-        </Link>
+        <div className="flex items-center gap-2 text-xs text-muted">
+          <Link href="/world" className="hover:text-accent transition-colors inline-flex items-center gap-1">
+            <ArrowLeft size={13} /> My World
+          </Link>
+          {parent && (
+            <>
+              <span>/</span>
+              <Link
+                href={`/activities/${encodeURIComponent(parent.id)}`}
+                className="text-accent hover:underline"
+              >
+                {parent.name}
+              </Link>
+            </>
+          )}
+        </div>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
             disabled={busy}
-            onClick={() => act(activity.pinned ? "unpin" : "pin")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium cursor-pointer ${
-              activity.pinned ? "bg-[var(--accent-soft)] text-accent" : "august-pill"
+            onClick={() => void act(activity.pinned ? "unpin" : "pin")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
+              activity.pinned
+                ? "bg-[var(--accent-soft)] text-accent"
+                : "border border-border bg-surface text-muted hover:text-foreground"
             }`}
           >
-            <Pin size={14} /> {activity.pinned ? "Pinned" : "Pin"}
+            <Pin size={13} /> {activity.pinned ? "Pinned in sidebar" : "Pin to sidebar"}
           </button>
           <button
             type="button"
-            aria-label="Manage activity"
+            aria-label="Workspace settings"
             onClick={() => setMenuOpen((v) => !v)}
-            className="august-pill rounded-xl p-2 cursor-pointer"
+            className="rounded-xl border border-border bg-surface p-1.5 text-muted hover:text-foreground cursor-pointer"
           >
-            <MoreHorizontal size={18} />
+            <MoreHorizontal size={16} />
           </button>
         </div>
 
         {menuOpen && (
-          <div className="august-card absolute right-0 top-12 z-20 w-56 rounded-xl p-1.5 space-y-0.5 text-sm">
+          <div className="august-card absolute right-0 top-10 z-20 w-60 rounded-2xl p-1.5 space-y-0.5 text-sm shadow-lg">
             <button
               type="button"
               onClick={() => {
@@ -325,8 +421,20 @@ export default function ActivityDetailPage({
               }}
               className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-[var(--surface-subtle)] cursor-pointer"
             >
-              <Palette size={14} /> Icon, color &amp; shortcuts
+              <Palette size={14} /> Icon, color &amp; template
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                setTitleDraft(activity.name);
+                setEditingTitle(true);
+              }}
+              className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-[var(--surface-subtle)] cursor-pointer"
+            >
+              <Pencil size={14} /> Rename workspace
+            </button>
+            <div className="my-1 border-t border-border/60" />
             <button
               type="button"
               disabled={busy}
@@ -346,51 +454,30 @@ export default function ActivityDetailPage({
               }}
               className="w-full text-left rounded-lg px-3 py-2 hover:bg-[var(--surface-subtle)] cursor-pointer"
             >
-              {activity.hiddenFromHome ? "Show on Home again" : "Hide from Home (sensitive)"}
+              {activity.hiddenFromHome ? "Show on Home again" : "Hide from Home"}
             </button>
             <button
               type="button"
               disabled={busy}
-              onClick={async () => {
-                setMenuOpen(false);
-                setBusy(true);
-                try {
-                  await runUniverseAction(
-                    "exclude_discovery",
-                    activity.id,
-                    activity.excludedFromDiscovery ? "off" : "on",
-                  );
-                  refresh();
-                } finally {
-                  setBusy(false);
-                }
-              }}
+              onClick={() => void act(activity.eligibility.eligible ? "demote" : "promote")}
               className="w-full text-left rounded-lg px-3 py-2 hover:bg-[var(--surface-subtle)] cursor-pointer"
             >
-              {activity.excludedFromDiscovery ? "Include in Discover" : "Exclude from Discover"}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => act(activity.eligibility.eligible ? "demote" : "promote")}
-              className="w-full text-left rounded-lg px-3 py-2 hover:bg-[var(--surface-subtle)] cursor-pointer"
-            >
-              {activity.eligibility.eligible ? "Keep in Universe only" : "Show on Home"}
+              {activity.eligibility.eligible ? "Keep in Universe only" : "Promote to active workspace"}
             </button>
             {activity.lifecycle === "paused" || activity.lifecycle === "archived" || activity.lifecycle === "dormant" ? (
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => act("resume")}
+                onClick={() => void act("resume")}
                 className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-[var(--surface-subtle)] cursor-pointer"
               >
-                <Play size={14} /> Resume activity
+                <Play size={14} /> Resume workspace
               </button>
             ) : (
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => act("pause")}
+                onClick={() => void act("pause")}
                 className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-[var(--surface-subtle)] cursor-pointer"
               >
                 <Pause size={14} /> Pause for now
@@ -399,7 +486,7 @@ export default function ActivityDetailPage({
             <button
               type="button"
               disabled={busy}
-              onClick={() => act("conclude")}
+              onClick={() => void act("conclude")}
               className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-[var(--surface-subtle)] cursor-pointer"
             >
               <CheckCircle2 size={14} /> Mark concluded
@@ -407,7 +494,7 @@ export default function ActivityDetailPage({
             <button
               type="button"
               disabled={busy}
-              onClick={() => act("archive")}
+              onClick={() => void act("archive")}
               className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
             >
               <Archive size={14} /> Archive
@@ -416,54 +503,102 @@ export default function ActivityDetailPage({
         )}
       </div>
 
-      {/* Header with personal identity */}
-      <header className="space-y-2">
-        {parent && (
-          <Link
-            href={`/activities/${encodeURIComponent(parent.id)}`}
-            className="text-sm font-medium text-accent hover:underline"
+      {/* Inline Editable Workspace Header (Screenshot 6 calm editorial typography) */}
+      <header className="space-y-2.5">
+        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">
+          {format(today, "EEEE, d MMMM")}
+          {activity.lifecycle !== "active" ? ` · ${activity.lifecycle.toUpperCase()}` : ""}
+        </p>
+
+        <div className="flex items-start gap-3.5">
+          <button
+            type="button"
+            onClick={() => setCustomizeOpen((v) => !v)}
+            title="Change icon or template"
+            className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--surface-subtle)] border border-border/70 text-foreground hover:border-accent/50 transition-colors cursor-pointer"
           >
-            Part of {parent.name}
-          </Link>
-        )}
-        <div className="flex flex-wrap items-center gap-3.5">
-          <span
-            aria-hidden="true"
-            className={`flex h-12 w-12 items-center justify-center rounded-2xl text-xl font-semibold ${badgeTone(
-              activity.color,
-            )}`}
-          >
-            {activity.icon || activity.name.trim().charAt(0).toUpperCase()}
-          </span>
-          <div className="space-y-0.5">
-            <div className="flex flex-wrap items-baseline gap-2.5">
-              <h1 className="text-3xl md:text-5xl font-serif font-medium text-foreground tracking-tight">
-                {activity.name}
+            <WorkspaceIcon activity={activity} icon={activity.icon} size={20} />
+          </button>
+
+          <div className="min-w-0 flex-1 space-y-1.5">
+            {editingTitle ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveTitle();
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onBlur={() => void saveTitle()}
+                  maxLength={80}
+                  className="w-full text-3xl md:text-4xl font-serif font-medium text-foreground bg-transparent border-b border-accent outline-none"
+                />
+              </form>
+            ) : (
+              <h1
+                onClick={() => {
+                  setTitleDraft(activity.name);
+                  setEditingTitle(true);
+                }}
+                title="Click to rename"
+                className="group inline-flex items-baseline gap-2.5 text-3xl md:text-[42px] leading-[1.15] font-serif font-medium text-foreground tracking-tight cursor-text hover:text-accent/90 transition-colors"
+              >
+                <span>{activity.name}</span>
+                <Pencil size={15} className="opacity-0 group-hover:opacity-50 transition-opacity shrink-0" />
               </h1>
-              {activity.lifecycle !== "active" && (
-                <span className="rounded-full bg-[var(--surface-subtle)] px-3 py-1 text-xs capitalize text-muted">
-                  {activity.lifecycle}
-                </span>
-              )}
-            </div>
+            )}
+
+            {editingSubtitle ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveSubtitle();
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  value={subtitleDraft}
+                  onChange={(e) => setSubtitleDraft(e.target.value)}
+                  onBlur={() => void saveSubtitle()}
+                  maxLength={240}
+                  placeholder="Add a short one-line purpose for this workspace…"
+                  className="w-full text-[15px] text-muted bg-transparent border-b border-accent outline-none py-0.5"
+                />
+              </form>
+            ) : (
+              <p
+                onClick={() => {
+                  setSubtitleDraft(subtitle);
+                  setEditingSubtitle(true);
+                }}
+                title="Click to edit description"
+                className="text-[15.5px] text-muted leading-relaxed cursor-text hover:text-foreground/85 transition-colors"
+              >
+                {subtitle || "Click to add a short description for this workspace…"}
+              </p>
+            )}
+
             {activity.todayActionSummary && (
-              <p className="text-sm font-medium text-accent">{activity.todayActionSummary}</p>
+              <p className="text-xs font-semibold text-accent pt-0.5">
+                {activity.todayActionSummary}
+              </p>
             )}
           </div>
         </div>
       </header>
-      <Workspace
-        key={activity.id}
-        activity={activity}
-        tasks={associatedTasks}
-        history={activity.history}
-      />
 
-      {/* Optional tucked Identity & Shortcuts drawer */}
+      {/* Optional tucked Identity & Template Drawer */}
       {customizeOpen && (
-        <section className="august-card rounded-2xl p-5 space-y-5">
+        <section className="rounded-2xl border border-border bg-surface p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-foreground">Identity &amp; external shortcuts</h2>
+            <h2 className="text-sm font-semibold text-foreground">Workspace identity &amp; layout</h2>
             <button
               type="button"
               onClick={() => setCustomizeOpen(false)}
@@ -472,8 +607,7 @@ export default function ActivityDetailPage({
               Done
             </button>
           </div>
-
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap gap-6">
             <div className="space-y-1.5">
               <p className="text-xs text-muted">Icon</p>
               <div className="flex flex-wrap gap-1.5">
@@ -491,9 +625,8 @@ export default function ActivityDetailPage({
                 ))}
               </div>
             </div>
-
             <div className="space-y-1.5">
-              <p className="text-xs text-muted">Color</p>
+              <p className="text-xs text-muted">Accent</p>
               <div className="flex flex-wrap gap-1.5">
                 {COLOR_SWATCHES.map((c) => (
                   <button
@@ -509,548 +642,424 @@ export default function ActivityDetailPage({
                 ))}
               </div>
             </div>
-          </div>
-
-          <div className="space-y-2.5 pt-2 border-t border-border/60">
-            <p className="text-xs text-muted">Saved external shortcuts (e.g. Open broker, GitHub, Portal)</p>
-            {shortcuts.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {shortcuts.map((s) => (
-                  <span
-                    key={s.id}
-                    className="inline-flex items-center gap-2 rounded-full bg-[var(--surface-subtle)] px-3 py-1 text-xs"
+            <div className="space-y-1.5">
+              <p className="text-xs text-muted">Table template</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(Object.keys(workflows) as Flow[]).map((fl) => (
+                  <button
+                    key={fl}
+                    type="button"
+                    onClick={() => void switchWorkflow(fl)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                      activeFlow === fl
+                        ? "bg-[var(--accent-soft)] text-accent font-semibold"
+                        : "bg-[var(--surface-subtle)] text-muted hover:text-foreground"
+                    }`}
                   >
-                    {s.label}
-                    <button
-                      type="button"
-                      aria-label={`Remove ${s.label}`}
-                      onClick={() =>
-                        void saveMeta({ shortcuts: shortcuts.filter((x) => x.id !== s.id) })
-                      }
-                      className="text-muted hover:text-foreground cursor-pointer"
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
+                    {fl}
+                  </button>
                 ))}
               </div>
-            )}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const lbl = shortcutLabel.trim();
-                const url = shortcutUrl.trim();
-                if (!lbl || !/^https?:\/\//i.test(url)) return;
-                setShortcutLabel("");
-                setShortcutUrl("");
-                void saveMeta({
-                  shortcuts: [
-                    ...shortcuts,
-                    { id: `sc-${Date.now()}`, label: lbl.slice(0, 40), url },
-                  ],
-                });
-              }}
-              className="grid grid-cols-1 sm:grid-cols-3 gap-2"
-            >
-              <input
-                type="text"
-                value={shortcutLabel}
-                onChange={(e) => setShortcutLabel(e.target.value)}
-                placeholder="Label (e.g. Open broker)"
-                className="rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-accent"
-              />
-              <input
-                type="url"
-                value={shortcutUrl}
-                onChange={(e) => setShortcutUrl(e.target.value)}
-                placeholder="https://..."
-                className="rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-accent"
-              />
-              <button
-                type="submit"
-                disabled={!shortcutLabel.trim() || !/^https?:\/\//i.test(shortcutUrl.trim())}
-                className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white dark:text-background disabled:opacity-40 cursor-pointer"
-              >
-                Add shortcut
-              </button>
-            </form>
+            </div>
           </div>
         </section>
       )}
 
-      {/* Main workspace: Context Continuation + 1-Tap Actions + Timeline */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
-        <div className="xl:col-span-5 space-y-6">
-          {resumeContext && (
-            <section className="august-card rounded-2xl p-6 space-y-5">
-              <h2 className="text-xl font-serif font-medium text-foreground">Where you left off</h2>
-              <div className="space-y-4 text-[15px]">
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wider text-muted">Latest</p>
-                  <p className="text-foreground mt-1 leading-relaxed">
-                    {resumeContext.lastDoing?.summary || "Nothing recorded yet."}
-                  </p>
-                </div>
-                {resumeContext.lastAccomplished && (
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-[var(--sage-ink)]">
-                      Last win
-                    </p>
-                    <p className="text-foreground mt-1 leading-relaxed">
-                      {resumeContext.lastAccomplished.summary}
-                    </p>
-                  </div>
-                )}
-                {resumeContext.plannedNext.status === "specified" && (
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-accent">
-                      Planned next
-                    </p>
-                    <p className="text-foreground mt-1 leading-relaxed">
-                      {resumeContext.plannedNext.summary}
-                    </p>
-                  </div>
-                )}
-              </div>
+      {/* Instant feedback receipt with Undo */}
+      {receipt && (
+        <div
+          role="status"
+          className={`rounded-2xl px-4 py-3 text-sm font-medium flex flex-wrap items-center justify-between gap-2 ${
+            receipt.isMajorMilestone
+              ? "bg-[var(--accent-soft)] text-accent ring-1 ring-accent/30"
+              : "bg-[var(--sage-soft)] text-[var(--sage-ink)]"
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {receipt.isMajorMilestone ? <Sparkles size={15} /> : <Check size={15} />}
+            {receipt.text}
+          </span>
+          <div className="flex items-center gap-3 text-xs">
+            {receipt.noteId && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void undoLastTap()}
+                className="inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer"
+              >
+                <Undo2 size={12} /> Undo
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setReceipt(null)}
+              className="opacity-75 hover:opacity-100 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
-              {resumeContext.notWorking.length > 0 && (
-                <div className="pt-4 border-t border-border/70 space-y-2">
-                  <p className="text-sm font-medium text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                    <AlertCircle size={15} /> Still open
-                  </p>
-                  <ul className="space-y-1.5 text-sm text-foreground/90">
-                    {resumeContext.notWorking.map((n, i) => (
-                      <li key={i}>· {n.summary}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+      {/* Quiet Planned Next callout ONLY if distinct from the subtitle */}
+      {showPlannedNext && resumeContext?.plannedNext.summary && (
+        <div className="rounded-2xl bg-[var(--surface-subtle)]/65 px-4 py-3 text-sm flex items-baseline gap-2.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-accent shrink-0">
+            Next
+          </span>
+          <span className="text-foreground/90">{resumeContext.plannedNext.summary}</span>
+        </div>
+      )}
 
-              {resumeContext.decisions.length > 0 && (
-                <div className="pt-4 border-t border-border/70 space-y-2">
-                  <p className="text-xs font-medium uppercase tracking-wider text-muted">Decisions</p>
-                  <ul className="space-y-1.5 text-sm text-foreground/90">
-                    {resumeContext.decisions.slice(-3).map((d, i) => (
-                      <li key={i}>· {d.summary}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+      {/* Living Editable Workspace Core: Hero Checkpoint + Structured Table + Decisions/Problems/Resources/Custom Sections */}
+      <LivingWorkspace
+        activity={activity}
+        resumeContext={resumeContext}
+        onRefresh={refresh}
+        onNotice={(text) => setReceipt({ text })}
+      />
 
-              {resumeContext.relevantResources.length > 0 && (
-                <div className="pt-4 border-t border-border/70 space-y-2">
-                  <p className="text-xs font-medium uppercase tracking-wider text-muted">Resources</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {resumeContext.relevantResources.map((r) => (
-                      <span
-                        key={r}
-                        className="rounded-full bg-[var(--surface-subtle)] px-3 py-1 text-xs text-muted"
-                      >
-                        {r}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </section>
-          )}
-
-          {detail.progressProfile && (
-            <ActivityProgressCard
-              profile={detail.progressProfile}
-              activityName={activity.name}
-            />
-          )}
-
-          {associatedTasks.length > 0 && (
-            <section className="august-card rounded-2xl p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-foreground">Associated tasks</h2>
-                <Link href="/tasks" className="text-xs text-accent hover:underline">
-                  All tasks
-                </Link>
-              </div>
-              <ul className="space-y-2">
-                {associatedTasks.map((t) => (
-                  <li key={t.id} className="flex items-start gap-2.5 text-sm">
-                    <button
-                      type="button"
-                      onClick={() => void updateTask(t.id, { completed: true })}
-                      aria-label={`Complete ${t.title}`}
-                      className="mt-0.5 text-accent hover:opacity-80 cursor-pointer shrink-0"
-                    >
-                      <Circle size={17} />
-                    </button>
-                    <span className="text-foreground leading-snug">{t.title}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {children.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="text-lg font-serif font-medium text-foreground">Nested activities</h2>
-              <div className="space-y-2.5">
-                {children.map((c) => (
-                  <Link
-                    key={c.id}
-                    href={`/activities/${encodeURIComponent(c.id)}`}
-                    className="august-card august-card-interactive block rounded-2xl p-4 space-y-1"
-                  >
-                    <span className="text-base font-medium text-foreground block truncate">
-                      {c.name}
-                    </span>
-                    <p className="text-sm text-muted line-clamp-2">
-                      {c.readableSummary || c.currentState}
-                    </p>
-                  </Link>
-                ))}
-              </div>
-            </section>
-          )}
+      {/* Low-Effort 1-Tap Actions & Quick Update Strip */}
+      <section className="space-y-4 pt-4 border-t border-border/60">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-lg font-serif font-medium text-foreground">Quick log</h2>
+          <div className="flex items-center gap-3 text-xs">
+            <button
+              type="button"
+              onClick={() => setAddingAction((v) => !v)}
+              className="inline-flex items-center gap-1 font-medium text-accent hover:underline cursor-pointer"
+            >
+              <Plus size={13} /> Custom button
+            </button>
+            <button
+              type="button"
+              onClick={() => setRemovingActions((v) => !v)}
+              className="text-muted hover:text-foreground cursor-pointer"
+            >
+              {removingActions ? "Done" : "Edit"}
+            </button>
+          </div>
         </div>
 
-        {/* Right: 1-tap instant actions + Shortcuts + Quick update + Expandable Timeline */}
-        <div className="xl:col-span-7 space-y-6">
-          <section className="august-card rounded-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-foreground">Quick actions</h2>
-              <div className="flex items-center gap-3 text-xs">
+        <div className="flex flex-wrap gap-2">
+          {activeQuickActionDefs.map((def) => (
+            <div
+              key={def.id + def.label}
+              className="inline-flex items-center rounded-xl border border-border bg-surface overflow-hidden"
+            >
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (def.requestOptionalNote) {
+                    setPendingAction(def);
+                    setOptionalNote("");
+                    setActionCount(1);
+                  } else {
+                    void executeQuickAction(def);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-foreground hover:bg-[var(--accent-soft)] hover:text-accent transition-colors cursor-pointer"
+              >
+                <Zap size={13} className="opacity-65" />
+                {def.label}
+              </button>
+              {removingActions && (
                 <button
                   type="button"
-                  onClick={() => setAddingAction((v) => !v)}
-                  className="inline-flex items-center gap-1 font-medium text-accent hover:underline cursor-pointer"
+                  disabled={busy}
+                  aria-label={`Remove ${def.label}`}
+                  onClick={() =>
+                    void saveQuickActions(
+                      activeQuickActionDefs.filter((x) => x.label !== def.label),
+                    )
+                  }
+                  className="pr-2.5 py-2 text-muted hover:text-foreground cursor-pointer"
                 >
-                  <Plus size={13} /> Custom
+                  <X size={13} />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setRemovingActions((v) => !v)}
-                  className="text-muted hover:text-foreground cursor-pointer"
-                >
-                  {removingActions ? "Done" : "Edit"}
-                </button>
-              </div>
+              )}
             </div>
+          ))}
+        </div>
 
-            <div className="flex flex-wrap gap-2">
-              {shortcuts.map((sc) => (
-                <a
-                  key={sc.id}
-                  href={sc.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-4 py-2 text-sm font-medium text-foreground hover:border-accent transition-colors"
-                >
-                  <ExternalLink size={13} className="text-accent" /> {sc.label}
-                </a>
-              ))}
-
-              {activeQuickActionDefs.filter(def=>removingActions || !(def.setsVerificationPending||def.clearsVerificationPending||/^(progress made|awaiting verification|tested successfully|issue discovered|progress reported|tested successfully)$/i.test(def.label.trim()))).map((def) => (
-                <div
-                  key={def.id + def.label}
-                  className="inline-flex items-center rounded-full bg-[var(--surface-subtle)] overflow-hidden"
-                >
+        {pendingAction && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void executeQuickAction(
+                pendingAction,
+                optionalNote,
+                pendingAction.incrementCounter ? actionCount : 1,
+              );
+            }}
+            className="rounded-2xl bg-[var(--surface-subtle)]/70 p-4 space-y-2.5 border border-border/60"
+          >
+            <p className="text-xs font-medium text-foreground">
+              Logging “{pendingAction.label}” — optional note:
+            </p>
+            {pendingAction.incrementCounter && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted">Count:</span>
+                {[1, 2, 3, 5].map((count) => (
                   <button
+                    key={count}
                     type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      if (def.requestOptionalNote) {
-                        setPendingAction(def);
-                        setOptionalNote("");
-                        setActionCount(1);
-                      } else {
-                        void executeQuickAction(def);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-foreground hover:bg-[var(--accent-soft)] hover:text-accent transition-colors cursor-pointer"
+                    aria-pressed={actionCount === count}
+                    onClick={() => setActionCount(count)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                      actionCount === count
+                        ? "bg-accent text-white dark:text-background"
+                        : "august-pill"
+                    }`}
                   >
-                    <Zap size={13} className="opacity-70" />
-                    {def.label}
+                    {count}
                   </button>
-                  {removingActions && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      aria-label={`Remove ${def.label}`}
-                      onClick={() =>
-                        void saveQuickActions(
-                          activeQuickActionDefs.filter((x) => x.label !== def.label),
-                        )
-                      }
-                      className="pr-3 py-2 text-muted hover:text-foreground cursor-pointer"
-                    >
-                      <X size={13} />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {/* Optional lightweight detail prompt (never mandatory!) */}
-            {pendingAction && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void executeQuickAction(
-                    pendingAction,
-                    optionalNote,
-                    pendingAction.incrementCounter ? actionCount : 1,
-                  );
-                }}
-                className="rounded-xl bg-[var(--surface-subtle)]/70 p-3.5 space-y-2.5 border border-border/60"
-              >
-                <p className="text-xs font-medium text-foreground">
-                  Logging “{pendingAction.label}” — add details if you want (optional):
-                </p>
-                {pendingAction.incrementCounter && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-muted">How many?</span>
-                    {[1, 2, 3, 5].map((count) => (
-                      <button
-                        key={count}
-                        type="button"
-                        aria-pressed={actionCount === count}
-                        onClick={() => setActionCount(count)}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                          actionCount === count
-                            ? "bg-accent text-white dark:text-background"
-                            : "august-pill"
-                        }`}
-                      >
-                        {count}
-                      </button>
-                    ))}
-                    <label className="inline-flex items-center gap-2 text-xs text-muted">
-                      Other
-                      <input
-                        type="number"
-                        min={1}
-                        max={100}
-                        value={actionCount}
-                        aria-label="Other count"
-                        onChange={(e) =>
-                          setActionCount(
-                            Math.max(1, Math.min(100, Number(e.target.value) || 1)),
-                          )
-                        }
-                        className="w-20 rounded-lg border border-border bg-surface px-2 py-1.5 text-foreground"
-                      />
-                    </label>
-                  </div>
-                )}
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="text"
-                    autoFocus
-                    value={optionalNote}
-                    onChange={(e) => setOptionalNote(e.target.value)}
-                    placeholder="Company, link, or quick note (optional)…"
-                    className="flex-1 rounded-xl border border-border bg-surface px-3.5 py-2 text-sm text-foreground outline-none focus:border-accent"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background cursor-pointer"
-                    >
-                      {optionalNote.trim() ? "Save with note" : "Log now"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingAction(null)}
-                      className="rounded-xl px-3 py-2 text-xs text-muted hover:text-foreground cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              </form>
-            )}
-
-            {/* Instant zero-LLM grounded acknowledgement + Undo */}
-            {receipt && (
-              <div
-                role="status"
-                className={`rounded-xl px-4 py-2.5 text-sm font-medium flex flex-wrap items-center justify-between gap-2 ${
-                  receipt.isMajorMilestone
-                    ? "bg-[var(--accent-soft)] text-accent ring-1 ring-accent/30"
-                    : "bg-[var(--sage-soft)] text-[var(--sage-ink)]"
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  {receipt.isMajorMilestone ? <Sparkles size={15} /> : <Check size={15} />}
-                  {receipt.text}
-                </span>
-                <div className="flex items-center gap-3 text-xs">
-                  {receipt.noteId && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void undoLastTap()}
-                      className="inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer"
-                    >
-                      <Undo2 size={12} /> Undo
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setReceipt(null)}
-                    className="opacity-75 hover:opacity-100 cursor-pointer"
-                  >
-                    Dismiss
-                  </button>
-                </div>
+                ))}
               </div>
             )}
-
-            {addingAction && (
-              <CustomActionBuilder
-                onAdd={async (newAction) => {
-                  const deduped = activeQuickActionDefs.filter(
-                    (a) => a.label.toLowerCase() !== newAction.label.toLowerCase(),
-                  );
-                  await saveQuickActions([...deduped, newAction]);
-                }}
-                onClose={() => setAddingAction(false)}
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                autoFocus
+                value={optionalNote}
+                onChange={(e) => setOptionalNote(e.target.value)}
+                placeholder="Company, ticker, or quick note (optional)…"
+                className="flex-1 rounded-xl border border-border bg-surface px-3.5 py-2 text-sm text-foreground outline-none focus:border-accent"
               />
-            )}
-          </section>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background cursor-pointer"
+                >
+                  {optionalNote.trim() ? "Save" : "Log now"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingAction(null)}
+                  className="rounded-xl px-3 py-2 text-xs text-muted hover:text-foreground cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
 
-          <QuickCapture
-            prefix={activity.name}
-            placeholder={`Add a note or update for ${activity.name}…`}
-            onSaved={refresh}
+        {addingAction && (
+          <CustomActionBuilder
+            onAdd={async (newAction) => {
+              const deduped = activeQuickActionDefs.filter(
+                (a) => a.label.toLowerCase() !== newAction.label.toLowerCase(),
+              );
+              await saveQuickActions([...deduped, newAction]);
+            }}
+            onClose={() => setAddingAction(false)}
           />
+        )}
 
-          {/* Expandable Chronological History */}
-          <section className="space-y-3">
-            <h2 className="text-xl font-serif font-medium text-foreground">History</h2>
-            <div className="august-card rounded-2xl divide-y divide-border/60">
-              {groupedTimeline.map((row) => {
-                if (row.kind === "repeat") {
-                  const isExpanded = Boolean(expandedGroups[row.key]);
-                  return (
-                    <div key={row.key} className="p-5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="text-[15px] font-medium text-foreground">
-                          {row.label} {row.entries.length} times{" "}
-                          <span className="font-normal text-muted">
-                            on{" "}
-                            {new Date(`${row.day}T00:00:00Z`).toLocaleDateString(undefined, {
-                              month: "short",
-                              day: "numeric",
-                            })}
-                          </span>
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedGroups((prev) => ({
-                              ...prev,
-                              [row.key]: !prev[row.key],
-                            }))
-                          }
-                          className="inline-flex items-center gap-1 text-xs font-medium text-accent cursor-pointer"
-                        >
-                          {isExpanded ? (
-                            <>
-                              Hide <ChevronUp size={13} />
-                            </>
-                          ) : (
-                            <>
-                              Expand ({row.entries.length}) <ChevronDown size={13} />
-                            </>
-                          )}
-                        </button>
-                      </div>
-                      {isExpanded && (
-                        <ul className="space-y-1.5 pl-3 border-l-2 border-border text-sm text-muted">
-                          {row.entries.map((e) => (
-                            <li key={e.observationId}>
-                              <span className="text-xs font-mono mr-2">
-                                {new Date(e.occurredAt).toLocaleTimeString([], {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}
-                              </span>
-                              <span className="text-foreground/90">{e.summary || e.source.quote}</span>
-                            </li>
-                          ))}
-                        </ul>
+        <QuickCapture
+          prefix={activity.name}
+          placeholder={`Drop a quick update, decision or note for ${activity.name}…`}
+          onSaved={refresh}
+        />
+      </section>
+
+      {/* Progress over time — ONLY renders when real milestones/progress/outcomes/actions exist (never "1 Interactions"!) */}
+      {detail.progressProfile && (
+        <ActivityProgressCard profile={detail.progressProfile} activityName={activity.name} />
+      )}
+
+      {/* Associated finite tasks & nested workspaces */}
+      {associatedTasks.length > 0 && (
+        <section className="space-y-3 pt-2 border-t border-border/60">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-serif font-medium text-foreground">Open tasks</h2>
+            <Link href="/tasks" className="text-xs text-accent hover:underline">
+              All tasks →
+            </Link>
+          </div>
+          <ul className="space-y-2">
+            {associatedTasks.map((t) => (
+              <li key={t.id} className="flex items-start gap-2.5 text-sm">
+                <button
+                  type="button"
+                  onClick={() => void updateTask(t.id, { completed: true })}
+                  aria-label={`Complete ${t.title}`}
+                  className="mt-0.5 text-accent hover:opacity-80 cursor-pointer shrink-0"
+                >
+                  <Circle size={16} />
+                </button>
+                <span className="text-foreground leading-snug">{t.title}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {children.length > 0 && (
+        <section className="space-y-3 pt-2 border-t border-border/60">
+          <h2 className="text-lg font-serif font-medium text-foreground">Sub-areas</h2>
+          <div className="divide-y divide-border/60 border-y border-border/60">
+            {children.map((c) => (
+              <Link
+                key={c.id}
+                href={`/activities/${encodeURIComponent(c.id)}`}
+                className="py-3 flex items-center justify-between gap-4 group"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground group-hover:text-accent truncate">
+                    {c.name}
+                  </p>
+                  <p className="text-xs text-muted truncate">
+                    {c.readableSummary || c.currentState}
+                  </p>
+                </div>
+                <span className="text-xs text-muted shrink-0">Open →</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Chronological History & Evolution — zero repetition when only the origin intro exists */}
+      <section className="space-y-3 pt-4 border-t border-border/60">
+        <h2 className="text-xl font-serif font-medium text-foreground">History</h2>
+        {isSingleIntroHistory && groupedTimeline[0].kind === "single" ? (
+          <p className="text-sm text-muted">
+            First captured on{" "}
+            {new Date(groupedTimeline[0].entry.occurredAt).toLocaleDateString(undefined, {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })}
+            . New updates, decisions and verified work will appear here chronologically.
+          </p>
+        ) : (
+          <div className="divide-y divide-border/60 border-t border-border/60">
+            {groupedTimeline.map((row) => {
+              if (row.kind === "repeat") {
+                const isExpanded = Boolean(expandedGroups[row.key]);
+                return (
+                  <div key={row.key} className="py-4 space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[15px] font-medium text-foreground">
+                        {row.label} {row.entries.length} times{" "}
+                        <span className="font-normal text-muted">
+                          on{" "}
+                          {new Date(`${row.day}T00:00:00Z`).toLocaleDateString(undefined, {
+                            month: "short",
+                            day: "numeric",
+                          })}
+                        </span>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedGroups((prev) => ({
+                            ...prev,
+                            [row.key]: !prev[row.key],
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 text-xs font-medium text-accent cursor-pointer"
+                      >
+                        {isExpanded ? (
+                          <>
+                            Hide <ChevronUp size={13} />
+                          </>
+                        ) : (
+                          <>
+                            Expand ({row.entries.length}) <ChevronDown size={13} />
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    {isExpanded && (
+                      <ul className="space-y-1.5 pl-3 border-l-2 border-border text-sm text-muted">
+                        {row.entries.map((e) => (
+                          <li key={e.observationId}>
+                            <span className="text-xs font-mono mr-2">
+                              {new Date(e.occurredAt).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                            <span className="text-foreground/90">{e.summary || e.source.quote}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                );
+              }
+
+              const h = row.entry;
+              return (
+                <article key={h.observationId} className="py-4 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                    <span>
+                      {new Date(h.occurredAt).toLocaleDateString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })}
+                      {" · "}
+                      {new Date(h.occurredAt).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {h.eventCategory === "effort" && !h.progress && (
+                        <span className="rounded-full bg-amber-500/12 px-2 py-0.5 text-amber-700 dark:text-amber-300 font-medium">
+                          Effort
+                        </span>
+                      )}
+                      {h.progress && (
+                        <span className="rounded-full bg-[var(--sage-soft)] px-2 py-0.5 text-[var(--sage-ink)] font-medium">
+                          {h.eventCategory === "milestone" ? "Milestone" : "Progress"}
+                        </span>
+                      )}
+                      {h.outcome && (
+                        <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-accent font-medium">
+                          Outcome
+                        </span>
+                      )}
+                      {h.role === "decision" && (
+                        <span className="rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 text-muted font-medium">
+                          Decision
+                        </span>
                       )}
                     </div>
-                  );
-                }
-
-                const h = row.entry;
-                return (
-                  <article key={h.observationId} className="p-5 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-                      <span>
-                        {new Date(h.occurredAt).toLocaleDateString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })}
-                        {" · "}
-                        {new Date(h.occurredAt).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        {h.eventCategory === "effort" && !h.progress && (
-                          <span className="rounded-full bg-amber-500/12 px-2.5 py-0.5 text-amber-700 dark:text-amber-300 font-medium">
-                            Effort
-                          </span>
-                        )}
-                        {h.progress && (
-                          <span className="rounded-full bg-[var(--sage-soft)] px-2.5 py-0.5 text-[var(--sage-ink)] font-medium">
-                            {h.eventCategory === "milestone" ? "Milestone" : "Progress"}
-                          </span>
-                        )}
-                        {h.outcome && (
-                          <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-accent font-medium">
-                            Outcome
-                          </span>
-                        )}
-                        {h.role === "decision" && (
-                          <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-muted font-medium">
-                            Decision
-                          </span>
-                        )}
-                      </div>
+                  </div>
+                  <p className="text-[15px] leading-relaxed text-foreground">
+                    {h.summary || h.source.quote}
+                  </p>
+                  {h.source.quote && h.summary && h.source.quote.trim() !== h.summary.trim() && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenQuoteId(openQuoteId === h.observationId ? null : h.observationId)
+                        }
+                        className="text-xs text-muted hover:text-accent cursor-pointer"
+                      >
+                        {openQuoteId === h.observationId ? "Hide original note" : "Original note"}
+                      </button>
+                      {openQuoteId === h.observationId && (
+                        <blockquote className="mt-2 text-sm text-muted border-l-2 border-accent pl-3">
+                          {h.source.quote}
+                        </blockquote>
+                      )}
                     </div>
-                    <p className="text-[15px] leading-relaxed text-foreground">
-                      {h.summary || h.source.quote}
-                    </p>
-                    {h.source.quote && h.summary && h.source.quote.trim() !== h.summary.trim() && (
-                      <div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOpenQuoteId(openQuoteId === h.observationId ? null : h.observationId)
-                          }
-                          className="text-xs text-muted hover:text-accent cursor-pointer"
-                        >
-                          {openQuoteId === h.observationId ? "Hide original note" : "Original note"}
-                        </button>
-                        {openQuoteId === h.observationId && (
-                          <blockquote className="mt-2 text-sm text-muted border-l-2 border-accent pl-3">
-                            {h.source.quote}
-                          </blockquote>
-                        )}
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          </section>
-        </div>
-      </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

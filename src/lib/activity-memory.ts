@@ -4,6 +4,7 @@ import type {
   ActivityNature,
   Observation,
   UserRelation,
+  WorkspaceSection,
   project,
 } from "./universe";
 import { normalizeNameToken } from "./universe";
@@ -158,6 +159,7 @@ export type ActivityProgressProfile = {
 export type ActivityRecord = {
   id: string;
   name: string;
+  description?: string;
   kind: string;
   nature: ActivityNature;
   userRelation: UserRelation;
@@ -197,6 +199,7 @@ export type ActivityRecord = {
   futureIntentions: ActivityHistoryEntry[];
   openQuestions: ActivityHistoryEntry[];
   resources: string[];
+  workspaceSections: WorkspaceSection[];
   parentId: string | null;
   childIds: string[];
   relatedEntities: string[];
@@ -869,6 +872,30 @@ function inferNature(
   return "observation";
 }
 
+function isPureBackgroundBio(item: {
+  name: string;
+  kind: string;
+  history: Observation[];
+}): boolean {
+  if (!item.history.length) return false;
+  const nameAndKind = `${item.name} ${item.kind}`.toLowerCase();
+  const isBioLabel =
+    /\b(b\.?tech|final year|degree|college|university|student|undergrad|graduation|semester|cgpa|gpa)\b/.test(
+      nameAndKind,
+    );
+  const everyEntryIsBackground = item.history.every(
+    (h) =>
+      !h.quickActionLabel &&
+      !h.progress &&
+      !h.outcome &&
+      (isBackgroundIntroduction(h) ||
+        /\b(currently in (my|your|their) final year|final year of b\.?tech|b\.?tech student|studying in)\b/i.test(
+          `${h.quote || ""} ${h.summary || ""}`,
+        )),
+  );
+  return isBioLabel && everyEntryIsBackground;
+}
+
 function computeActivityEligibility(params: {
   item: { name: string; kind: string; history: Observation[] };
   nature: ActivityNature;
@@ -950,6 +977,23 @@ function computeActivityEligibility(params: {
       eligible: false,
       tier: "universe_only",
       reason: `Activity is ${lifecycle}.`,
+      overriddenByUser: false,
+    };
+  }
+
+  // 4b. Pure education/background bio statements ("B.Tech final year") stay in Universe
+  // unless the user actively tracks work, intentions, issues, decisions, or pins/promotes them.
+  if (
+    isPureBackgroundBio(item) &&
+    childCount === 0 &&
+    !hasProgressOrDecision &&
+    !hasExplicitIntention &&
+    !hasUnresolvedIssue
+  ) {
+    return {
+      eligible: false,
+      tier: "universe_only",
+      reason: "Background profile context; preserved in Universe.",
       overriddenByUser: false,
     };
   }
@@ -1572,9 +1616,19 @@ export function buildActivities(
         history: historyEntries,
       });
 
+      const customDescription =
+        "description" in item && typeof item.description === "string" && item.description.trim()
+          ? item.description.trim()
+          : undefined;
+      const workspaceSections: WorkspaceSection[] =
+        "workspaceSections" in item && Array.isArray(item.workspaceSections)
+          ? (item.workspaceSections as WorkspaceSection[])
+          : [];
+
       return {
         id: item.id,
         name: item.name,
+        ...(customDescription ? { description: customDescription } : {}),
         kind: item.kind,
         nature,
         userRelation: dominantRelation,
@@ -1614,6 +1668,7 @@ export function buildActivities(
         futureIntentions,
         openQuestions,
         resources,
+        workspaceSections,
         parentId,
         childIds,
         relatedEntities,

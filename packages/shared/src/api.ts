@@ -297,9 +297,33 @@ export type ActivityShortcut = {
   url: string;
 };
 
+export type WorkspaceChecklistItem = {
+  id: string;
+  text: string;
+  done: boolean;
+};
+
+export type WorkspaceResourceItem = {
+  id: string;
+  label: string;
+  url?: string;
+  note?: string;
+};
+
+export type WorkspaceSection = {
+  id: string;
+  title: string;
+  kind: "notes" | "checklist" | "decisions" | "problems" | "resources";
+  body?: string;
+  items?: WorkspaceChecklistItem[];
+  resources?: WorkspaceResourceItem[];
+  updatedAt: string;
+};
+
 export type ActivitySummary = {
   id: string;
   name: string;
+  description?: string;
   kind: string;
   nature: ActivityNature;
   userRelation: UserRelation;
@@ -346,6 +370,7 @@ export type ActivityRecord = ActivitySummary & {
   futureIntentions: ActivityHistoryEntry[];
   openQuestions: ActivityHistoryEntry[];
   resources: string[];
+  workspaceSections?: WorkspaceSection[];
   history: ActivityHistoryEntry[];
   sameDayInteractionCount: Record<string, number>;
 };
@@ -585,6 +610,7 @@ export type UniverseAction =
   | "activity_meta"
   | "create_activity"
   | "description"
+  | "workspace_sections"
   | "external_url"
   | "reorder"
   | "hide_from_home"

@@ -155,6 +155,109 @@ export type Change = {
   value: string;
   id?: string;
 };
+
+export type WorkspaceChecklistItem = {
+  id: string;
+  text: string;
+  done: boolean;
+};
+
+export type WorkspaceResourceItem = {
+  id: string;
+  label: string;
+  url?: string;
+  note?: string;
+};
+
+export type WorkspaceSection = {
+  id: string;
+  title: string;
+  kind: "notes" | "checklist" | "decisions" | "problems" | "resources";
+  body?: string;
+  items?: WorkspaceChecklistItem[];
+  resources?: WorkspaceResourceItem[];
+  updatedAt: string;
+};
+
+const WORKSPACE_SECTION_KINDS = new Set<WorkspaceSection["kind"]>([
+  "notes",
+  "checklist",
+  "decisions",
+  "problems",
+  "resources",
+]);
+
+export function sanitizeWorkspaceSections(raw: unknown): WorkspaceSection[] {
+  if (!Array.isArray(raw)) return [];
+  const sections: WorkspaceSection[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const obj = entry as Record<string, unknown>;
+    const kind =
+      typeof obj.kind === "string" &&
+      WORKSPACE_SECTION_KINDS.has(obj.kind as WorkspaceSection["kind"])
+        ? (obj.kind as WorkspaceSection["kind"])
+        : null;
+    const title = typeof obj.title === "string" ? obj.title.trim().slice(0, 80) : "";
+    if (!kind || !title) continue;
+    const id =
+      typeof obj.id === "string" && obj.id.trim()
+        ? obj.id.trim().slice(0, 64)
+        : `sec-${sections.length + 1}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const updatedAt =
+      typeof obj.updatedAt === "string" && Number.isFinite(Date.parse(obj.updatedAt))
+        ? obj.updatedAt
+        : new Date().toISOString();
+    const clean: WorkspaceSection = { id, title, kind, updatedAt };
+    if (kind === "notes") {
+      clean.body = typeof obj.body === "string" ? obj.body.slice(0, 3000) : "";
+    } else if (kind === "resources") {
+      const resources: WorkspaceResourceItem[] = [];
+      if (Array.isArray(obj.resources)) {
+        for (const r of obj.resources) {
+          if (!r || typeof r !== "object") continue;
+          const ro = r as Record<string, unknown>;
+          const label = typeof ro.label === "string" ? ro.label.trim().slice(0, 120) : "";
+          if (!label) continue;
+          const urlRaw = typeof ro.url === "string" ? ro.url.trim().slice(0, 400) : "";
+          const url = /^https?:\/\/\S+$/i.test(urlRaw) ? urlRaw : undefined;
+          const note = typeof ro.note === "string" ? ro.note.trim().slice(0, 200) : undefined;
+          resources.push({
+            id: typeof ro.id === "string" && ro.id.trim() ? ro.id.trim().slice(0, 64) : `res-${resources.length + 1}`,
+            label,
+            ...(url ? { url } : {}),
+            ...(note ? { note } : {}),
+          });
+          if (resources.length >= 30) break;
+        }
+      }
+      clean.resources = resources;
+    } else {
+      const items: WorkspaceChecklistItem[] = [];
+      if (Array.isArray(obj.items)) {
+        for (const it of obj.items) {
+          if (!it || typeof it !== "object") continue;
+          const io = it as Record<string, unknown>;
+          const text = typeof io.text === "string" ? io.text.trim().slice(0, 280) : "";
+          if (!text) continue;
+          items.push({
+            id: typeof io.id === "string" && io.id.trim() ? io.id.trim().slice(0, 64) : `it-${items.length + 1}`,
+            text,
+            done: Boolean(io.done),
+          });
+          if (items.length >= 40) break;
+        }
+      }
+      clean.items = items;
+    }
+    sections.push(clean);
+    if (sections.length >= 15) break;
+  }
+  return sections;
+}
 const string = { type: "string" },
   list = { type: "array", items: string };
 const properties = {
@@ -554,6 +657,7 @@ export function project(rows: Observation[], changes: Change[]) {
   const activityDescriptions = new Map<string, string>();
   const activityLinks = new Map<string, string>();
   const activityOrder = new Map<string, number>();
+  const workspaceSectionsBySubject = new Map<string, WorkspaceSection[]>();
   const correctedFacts = new Map<string, string>();
   const hiddenFromHome = new Set<string>();
   const excludedFromDiscovery = new Set<string>();
@@ -590,6 +694,12 @@ export function project(rows: Observation[], changes: Change[]) {
     }
     if (c.action === "description") {
       activityDescriptions.set(c.target, c.value);
+      continue;
+    }
+    if (c.action === "workspace_sections") {
+      try {
+        workspaceSectionsBySubject.set(c.target, sanitizeWorkspaceSections(JSON.parse(c.value)));
+      } catch {}
       continue;
     }
     if (c.action === "external_url") {
@@ -787,6 +897,9 @@ export function project(rows: Observation[], changes: Change[]) {
         : {}),
       ...(activityDescriptions.has(id)
         ? { description: activityDescriptions.get(id) }
+        : {}),
+      ...(workspaceSectionsBySubject.has(id)
+        ? { workspaceSections: workspaceSectionsBySubject.get(id) }
         : {}),
       ...(activityLinks.has(id)
         ? { externalUrl: activityLinks.get(id) }
