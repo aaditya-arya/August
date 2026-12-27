@@ -6,6 +6,8 @@ const {
   transition,
   parseReport,
   counts,
+  countCareerUpdates,
+  inferActivityWorkflow,
 } = require("../.test-build/work");
 const { classifyEventCategory } = require("../.test-build/activity-memory");
 function stream() {
@@ -22,6 +24,66 @@ function stream() {
   return { read, write };
 }
 const feature = { ...blank, id: "a", project: "p", title: "Voice recognition" };
+test("Activities select their workspace from activity context, not the work-board default", () => {
+  assert.equal(
+    inferActivityWorkflow({
+      name: "Job Hunt",
+      kind: "career",
+      nature: "project",
+      paths: [["Career"]],
+      readableSummary: "Searching for a software development role",
+    }),
+    "Career",
+  );
+  assert.equal(
+    inferActivityWorkflow({
+      name: "Swing trading",
+      kind: "ongoing_activity",
+      nature: "ongoing_activity",
+      paths: [["Investing"]],
+      readableSummary: "Checking portfolio positions",
+    }),
+    "Markets",
+  );
+  assert.equal(
+    inferActivityWorkflow({
+      name: "GestureOS",
+      kind: "project",
+      nature: "project",
+      paths: [["Projects"]],
+      readableSummary: "Developing a Linux desktop application",
+    }),
+    "Software",
+  );
+  assert.equal(
+    inferActivityWorkflow({
+      name: "Weekend plans",
+      kind: "ongoing_activity",
+      nature: "ongoing_activity",
+    }),
+    "General",
+  );
+});
+test("Career counts include only explicit action records and honor count increments", () => {
+  assert.deepEqual(
+    countCareerUpdates([
+      { quickActionLabel: "Found opportunity", attentionCount: 1 },
+      { quickActionLabel: "Applied", attentionCount: 3 },
+      { quickActionLabel: "Received response", attentionCount: null },
+      { quickActionLabel: "Interview scheduled", attentionCount: 1 },
+      { quickActionLabel: "Offer received", attentionCount: 1 },
+      { quickActionLabel: "Rejected", attentionCount: 1 },
+      { quickActionLabel: undefined, attentionCount: 99 },
+    ]),
+    {
+      opportunities: 1,
+      applications: 3,
+      responses: 1,
+      interviews: 1,
+      offers: 1,
+    },
+  );
+});
 test("Reports are contextual and are never a human test result", () => {
   const { write, read } = stream();
   const first = write({ ...feature, owner: "Agent", state: "Delegated" });

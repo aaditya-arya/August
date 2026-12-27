@@ -19,6 +19,7 @@ import {
   useReopenOverview, useActivities,
 } from "@/lib/use-activity-hub";
 import { WorkOverview } from "@/components/WorkBoard";
+import type { ActivityQuickAction } from "@august/shared";
 
 function greetingForHour(hour: number) {
   if (hour < 12) return "Good morning";
@@ -59,6 +60,41 @@ export default function HomePage() {
       await runUniverseAction("attention_state", id, value);
       if (toast) showNotice(toast);
       refresh();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleHomeQuickAction(
+    activityId: string,
+    action: ActivityQuickAction,
+  ) {
+    setBusyId(activityId);
+    try {
+      const result = await runUniverseAction(
+        "quick_action_log",
+        activityId,
+        JSON.stringify({
+          actionId: action.id,
+          label: action.label,
+          behavior: action.behavior,
+          nextState: action.nextState,
+          setsVerificationPending: action.setsVerificationPending,
+          clearsVerificationPending: action.clearsVerificationPending,
+          incrementCounter: action.incrementCounter,
+          createFollowUp: action.createFollowUp,
+          count: action.incrementCounter ? 1 : undefined,
+          eventId: `home:${activityId}:${action.id}:${crypto.randomUUID()}`,
+          occurredAt: new Date().toISOString(),
+        }),
+      );
+      showNotice(result?.acknowledgement || `${action.label} recorded.`);
+      refresh();
+      refreshActivities();
+    } catch (err) {
+      showNotice(
+        err instanceof Error ? err.message : "Could not record that update.",
+      );
     } finally {
       setBusyId(null);
     }
@@ -135,7 +171,15 @@ export default function HomePage() {
         </p>
       ) : data && snap ? (
         <>
-          {!isBrandNew && <WorkOverview activities={activities} />}
+          {!isBrandNew && (
+            <WorkOverview
+              activities={activities}
+              resume={data.resume}
+              developments={data.developments}
+              busyActivityId={busyId}
+              onQuickAction={handleHomeQuickAction}
+            />
+          )}
           {isBrandNew && !onboardingSkipped ? (
             <ZeroPressureOnboarding
               onCreated={()=>{refresh();refreshActivities()}}
@@ -170,7 +214,7 @@ export default function HomePage() {
                 <section aria-labelledby="attention-heading" className="space-y-3.5">
                   <SectionHeading
                     id="attention-heading"
-                    title="Other reminders"
+                    title="Needs your attention"
                     icon={<Bell size={17} className="text-accent" />}
                     rightSlot={
                       snap.attentionItems.length > 3 ? (

@@ -78,6 +78,7 @@ export default function ActivityDetailPage({
   // Optional note prompt for actions with requestOptionalNote (NEVER forced!)
   const [pendingAction, setPendingAction] = useState<ActivityQuickAction | null>(null);
   const [optionalNote, setOptionalNote] = useState("");
+  const [actionCount, setActionCount] = useState(1);
   const [receipt, setReceipt] = useState<TapReceipt | null>(null);
 
   // Identity & shortcuts editor state
@@ -175,7 +176,11 @@ export default function ActivityDetailPage({
     }
   }
 
-  async function executeQuickAction(actionDef: ActivityQuickAction, noteText = "") {
+  async function executeQuickAction(
+    actionDef: ActivityQuickAction,
+    noteText = "",
+    count = 1,
+  ) {
     if (!activity || busy) return;
     setBusy(true);
     setPendingAction(null);
@@ -194,6 +199,7 @@ export default function ActivityDetailPage({
           clearsVerificationPending: actionDef.clearsVerificationPending,
           incrementCounter: actionDef.incrementCounter,
           createFollowUp: actionDef.createFollowUp,
+          count: actionDef.incrementCounter ? count : 1,
           note: noteText.trim() || undefined,
           eventId,
           occurredAt: new Date().toISOString(),
@@ -446,7 +452,12 @@ export default function ActivityDetailPage({
           </div>
         </div>
       </header>
-      <Workspace key={activity.id} activity={activity} tasks={associatedTasks}/>
+      <Workspace
+        key={activity.id}
+        activity={activity}
+        tasks={associatedTasks}
+        history={activity.history}
+      />
 
       {/* Optional tucked Identity & Shortcuts drawer */}
       {customizeOpen && (
@@ -704,7 +715,7 @@ export default function ActivityDetailPage({
         <div className="xl:col-span-7 space-y-6">
           <section className="august-card rounded-2xl p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-foreground">Activity log</h2>
+              <h2 className="text-base font-semibold text-foreground">Quick actions</h2>
               <div className="flex items-center gap-3 text-xs">
                 <button
                   type="button"
@@ -748,6 +759,7 @@ export default function ActivityDetailPage({
                       if (def.requestOptionalNote) {
                         setPendingAction(def);
                         setOptionalNote("");
+                        setActionCount(1);
                       } else {
                         void executeQuickAction(def);
                       }
@@ -781,13 +793,53 @@ export default function ActivityDetailPage({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void executeQuickAction(pendingAction, optionalNote);
+                  void executeQuickAction(
+                    pendingAction,
+                    optionalNote,
+                    pendingAction.incrementCounter ? actionCount : 1,
+                  );
                 }}
                 className="rounded-xl bg-[var(--surface-subtle)]/70 p-3.5 space-y-2.5 border border-border/60"
               >
                 <p className="text-xs font-medium text-foreground">
                   Logging “{pendingAction.label}” — add details if you want (optional):
                 </p>
+                {pendingAction.incrementCounter && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-muted">How many?</span>
+                    {[1, 2, 3, 5].map((count) => (
+                      <button
+                        key={count}
+                        type="button"
+                        aria-pressed={actionCount === count}
+                        onClick={() => setActionCount(count)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                          actionCount === count
+                            ? "bg-accent text-white dark:text-background"
+                            : "august-pill"
+                        }`}
+                      >
+                        {count}
+                      </button>
+                    ))}
+                    <label className="inline-flex items-center gap-2 text-xs text-muted">
+                      Other
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={actionCount}
+                        aria-label="Other count"
+                        onChange={(e) =>
+                          setActionCount(
+                            Math.max(1, Math.min(100, Number(e.target.value) || 1)),
+                          )
+                        }
+                        className="w-20 rounded-lg border border-border bg-surface px-2 py-1.5 text-foreground"
+                      />
+                    </label>
+                  </div>
+                )}
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"

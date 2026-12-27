@@ -48,11 +48,36 @@ type SpeechRecognitionLike = {
   interimResults: boolean;
   lang: string;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onstart: (() => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
 };
+
+function voiceErrorMessage(code = "") {
+  switch (code) {
+    case "not-allowed":
+    case "service-not-allowed":
+    case "NotAllowedError":
+    case "SecurityError":
+      return "Microphone access is blocked. Allow it in this site's browser permissions, then try again.";
+    case "audio-capture":
+    case "NotFoundError":
+    case "DevicesNotFoundError":
+      return "No microphone was detected. Connect or enable a microphone, then try again.";
+    case "no-speech":
+      return "No speech was detected. Check your microphone and try again.";
+    case "network":
+      return "Speech recognition could not reach the browser's speech service. Check your internet connection.";
+    case "language-not-supported":
+      return "Speech recognition does not support your browser's current language.";
+    case "unsupported":
+      return "This browser does not support speech recognition. Try a recent Chrome or Edge window over HTTPS.";
+    default:
+      return "Voice input could not start. Check microphone permission and try again.";
+  }
+}
 
 const noopSubscribe = () => () => {};
 function getSpeechSupported() {
@@ -135,12 +160,17 @@ export function QuickCapture({
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
     };
     const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!Ctor) return;
+    if (!Ctor) {
+      setError(voiceErrorMessage("unsupported"));
+      return;
+    }
+    setError(null);
     try {
       const rec = new Ctor();
       rec.continuous = false;
       rec.interimResults = false;
       rec.lang = navigator.language || "en-US";
+      rec.onstart = () => setListening(true);
       rec.onresult = (event) => {
         const parts: string[] = [];
         for (let i = 0; i < event.results.length; i++) {
@@ -152,13 +182,17 @@ export function QuickCapture({
           setText(text.trim() ? `${text.trim()} ${spoken}` : spoken);
         }
       };
-      rec.onerror = () => setListening(false);
+      rec.onerror = (event) => {
+        setListening(false);
+        if (event.error !== "aborted") setError(voiceErrorMessage(event.error));
+      };
       rec.onend = () => setListening(false);
       recognitionRef.current = rec;
       setListening(true);
       rec.start();
-    } catch {
+    } catch (err) {
       setListening(false);
+      setError(voiceErrorMessage(err instanceof Error ? err.name : ""));
     }
   }
 
@@ -316,25 +350,30 @@ export function QuickCapture({
             e.target.value=""
             if(!file)return
             if(file.size>16000||!/[.](txt|md)$/i.test(file.name)){setError("Choose a .txt or .md file under 16 KB.");return}
-            try{const content=await file.text();setText([inputRef.current?.value,content].filter(Boolean).join("\n"))}catch{setError("Couldn?t read this file.")}
+            try{const content=await file.text();setText([inputRef.current?.value,content].filter(Boolean).join("\n"))            }catch{setError("Could not read this file.")}
           }}/>
         </label>
-        {speechSupported && (
-          <button
-            type="button"
-            onClick={toggleVoice}
-            disabled={saving}
-            aria-label={listening ? "Stop voice input" : "Start voice note"}
-            title={listening ? "Stop voice input" : "Speak a quick note"}
-            className={`rounded-xl p-2 transition-colors cursor-pointer shrink-0 ${
-              listening
-                ? "bg-rose-500/15 text-rose-500"
-                : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
-            }`}
-          >
-            {listening ? <MicOff size={18} /> : <Mic size={18} />}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={toggleVoice}
+          disabled={saving}
+          aria-label={listening ? "Stop voice input" : "Start voice note"}
+          aria-pressed={listening}
+          title={
+        !speechSupported
+          ? "Speech recognition is not supported in this browser"
+          : listening
+            ? "Stop voice input"
+            : "Speak a quick note"
+          }
+          className={`rounded-xl p-2 transition-colors cursor-pointer shrink-0 ${
+        listening
+          ? "bg-rose-500/15 text-rose-500"
+          : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
+          }`}
+        >
+          {listening ? <MicOff size={18} /> : <Mic size={18} />}
+        </button>
         <button
           type="submit"
           disabled={!preferencesReady || saving || !text.trim()}

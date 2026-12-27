@@ -121,6 +121,53 @@ test("TEST 1 — NEW USER: zero personal disclosure -> create 1 activity in seco
   assert.equal(snap.ongoingActivities[0].name, "Operating System Project");
 });
 
+test("Existing activities get relevant quick actions without a manual work-item setup", () => {
+  const jobId = key("job", "Job Hunt", "self");
+  const job = buildActivities(
+    project(
+      [
+        makeObs("job-1", jobId, "job-note", "2026-12-26T10:00:00Z", {
+          name: "Job Hunt",
+          kind: "job search",
+          nature: "project",
+          summary: "Searching for a full-time software development role",
+        }),
+      ],
+      [],
+    ),
+    { now: NOW },
+  )[0];
+  assert.deepEqual(job.suggestedQuickActions, [
+    "Found opportunity",
+    "Applied",
+    "Received response",
+    "Interview scheduled",
+    "Received offer",
+    "Rejected",
+  ]);
+
+  const marketId = key("market", "Swing trading", "self");
+  const markets = buildActivities(
+    project(
+      [
+        makeObs("market-1", marketId, "market-note", "2026-12-26T10:00:00Z", {
+          name: "Swing trading",
+          kind: "investing",
+          nature: "ongoing_activity",
+          summary: "Reviewing portfolio positions",
+        }),
+      ],
+      [],
+    ),
+    { now: NOW },
+  )[0];
+  assert.deepEqual(markets.suggestedQuickActions, [
+    "Checked portfolio",
+    "No trade",
+    "Record observation",
+  ]);
+});
+
 test("TEST 2 — MULTIPLE PROJECTS: 8 ongoing activities produce manageable Home selection, clear attention, and full access", () => {
   const names = [
     "GestureOS",

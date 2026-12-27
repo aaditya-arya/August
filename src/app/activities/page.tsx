@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { runUniverseAction, useActivities } from "@/lib/use-activity-hub";
 import { ActivityBadge } from "@/components/ActivityIdentity";
+import type { ActivityQuickAction } from "@/lib/quick-actions";
 
 const VIEWS = [
   ["active", "Active"],
@@ -38,6 +39,7 @@ export default function ActivitiesPage() {
   const { activities, loading, error, refresh } = useActivities(true);
   const {board}=useBoard();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState("");
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
@@ -76,6 +78,38 @@ export default function ActivitiesPage() {
     try {
       await runUniverseAction(action, id, action);
       refresh();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function recordQuickAction(activityId: string, action: ActivityQuickAction) {
+    setBusyId(activityId);
+    setActionNotice("");
+    try {
+      const result = await runUniverseAction(
+        "quick_action_log",
+        activityId,
+        JSON.stringify({
+          actionId: action.id,
+          label: action.label,
+          behavior: action.behavior,
+          nextState: action.nextState,
+          setsVerificationPending: action.setsVerificationPending,
+          clearsVerificationPending: action.clearsVerificationPending,
+          incrementCounter: action.incrementCounter,
+          createFollowUp: action.createFollowUp,
+          count: action.incrementCounter ? 1 : undefined,
+          eventId: `${activityId}:${action.id}:${crypto.randomUUID()}`,
+          occurredAt: new Date().toISOString(),
+        }),
+      );
+      setActionNotice(result?.acknowledgement || `${action.label} recorded.`);
+      refresh();
+    } catch (err) {
+      setActionNotice(
+        err instanceof Error ? err.message : "Could not record that update.",
+      );
     } finally {
       setBusyId(null);
     }
@@ -166,6 +200,12 @@ export default function ActivitiesPage() {
         </div>
       )}
 
+      {actionNotice && (
+        <p role="status" className="text-sm text-muted">
+          {actionNotice}
+        </p>
+      )}
+
       {/* Clean 4-tab view switcher */}
       <div className="flex flex-wrap gap-2" role="group" aria-label="Activity view">
         {VIEWS.map(([val, label]) => (
@@ -227,9 +267,41 @@ export default function ActivitiesPage() {
 
               {(() => {
                 const work = board.items.filter(i=>i.project===a.id && i.state!=="Completed")
-                return <div className="space-y-2">
+                const actions = a.quickActionDefs?.length
+                  ? a.quickActionDefs
+                  : a.suggestedQuickActionDefs || []
+                const overviewActions = actions.filter(
+                  action =>
+                    action.behavior !== "issue" &&
+                    !action.setsVerificationPending &&
+                    !action.clearsVerificationPending,
+                )
+                return <div className="space-y-3">
+                  <p className="text-sm text-muted line-clamp-2">
+                    {a.todayActionSummary || a.readableSummary || a.currentState}
+                  </p>
                   {work.slice(0,3).map(w=><Link key={w.id} className="flex gap-3 items-center justify-between hover:text-accent text-sm" href={`/activities/${a.id}?work=${w.id}#work`}><span>{w.title}</span><span className="text-xs text-muted">{w.state}</span></Link>)}
-                  <Link className="inline-block text-accent text-sm" href={`/activities/${a.id}#work`}>{work.length? "View all work ("+work.length+")":"Open workspace"} &rarr;</Link>
+                  {overviewActions.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {overviewActions.slice(0,2).map(action => (
+                        <button
+                          key={action.id}
+                          type="button"
+                          disabled={busyId === a.id}
+                          onClick={() => void recordQuickAction(a.id, action)}
+                          aria-label={`${action.label} for ${a.name}`}
+                          className="august-pill rounded-full px-3 py-1.5 text-xs font-medium cursor-pointer disabled:opacity-50"
+                        >
+                          {action.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {work.length > 0 && (
+                    <Link className="inline-block text-accent text-sm" href={`/activities/${a.id}#work`}>
+                      View all work ({work.length}) &rarr;
+                    </Link>
+                  )}
                 </div>
               })()}
 

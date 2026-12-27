@@ -481,6 +481,7 @@ async function handle(request: Request) {
           incrementCounter?: boolean;
           createFollowUp?: boolean;
           note?: string;
+          count?: number;
           eventId?: string;
           occurredAt?: string;
         };
@@ -500,6 +501,14 @@ async function handle(request: Request) {
           createFollowUp: payload.createFollowUp,
         });
         if (!normalized) return invalid();
+        const count = payload.count ?? 1;
+        if (
+          !Number.isInteger(count) ||
+          count < 1 ||
+          count > 100 ||
+          (!normalized.incrementCounter && count !== 1)
+        )
+          return invalid();
         const eventId =
           typeof payload.eventId === "string" && payload.eventId.trim()
             ? payload.eventId.trim().slice(0, 120)
@@ -538,6 +547,7 @@ async function handle(request: Request) {
           activityPaths: itemPaths,
           action: normalized,
           optionalNote: payload.note,
+          count,
         });
 
         // Zero LLM calls: persist source note + done job + structured fact directly!
@@ -571,17 +581,19 @@ async function handle(request: Request) {
           .throwOnError();
         // Compute calm, grounded contextual acknowledgement (zero LLM!)
         const todayDay = nowIso.slice(0, 10);
-        const priorTodaySame = item.history.filter(
-          (h) =>
-            h.at.slice(0, 10) === todayDay &&
-            (h.quickActionLabel || h.intent || "").toLowerCase() === normalized.label.toLowerCase(),
-        ).length;
+        const priorTodaySame = item.history
+          .filter(
+            (h) =>
+              h.at.slice(0, 10) === todayDay &&
+              (h.quickActionLabel || h.intent || "").toLowerCase() === normalized.label.toLowerCase(),
+          )
+          .reduce((total, h) => total + (h.attentionCount ?? 1), 0);
         const priorMilestoneCount = item.history.filter((h) => h.role === "milestone").length;
         const hadPendingVerification = item.history.some((h) => Boolean(h.verificationPending));
         const ack = buildActionAcknowledgement({
           activityName: item.name,
           action: normalized,
-          todayCountIncludingThis: priorTodaySame + 1,
+          todayCountIncludingThis: priorTodaySame + count,
           priorMilestoneCount,
           hadPendingVerification,
           optionalNote: payload.note,

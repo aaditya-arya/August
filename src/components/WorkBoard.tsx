@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
+import { isSameDay } from "date-fns";
 import {
   Check,
   Plus,
@@ -15,6 +16,9 @@ import {
   empty,
   waiting,
   nextAction,
+  inferActivityWorkflow,
+  countCareerUpdates,
+  type CareerUpdateCounts,
   workflows,
   states,
   parseReport,
@@ -23,9 +27,18 @@ import {
   type Flow,
   type Board,
 } from "@/lib/work";
-import { notifyUniverseUpdated } from "@/lib/use-activity-hub";
-import { useActivities } from "@/lib/use-activity-hub";
-import type { ActivitySummary } from "@august/shared";
+import {
+  notifyUniverseUpdated,
+  useActivities,
+  useReopenOverview,
+} from "@/lib/use-activity-hub";
+import type {
+  ActivityQuickAction,
+  ActivityHistoryEntry,
+  RecentDevelopments,
+  ActivitySummary,
+  ResumeSnapshot,
+} from "@august/shared";
 
 const button =
   "rounded-xl px-3 py-2 text-sm font-medium august-pill hover:text-accent disabled:opacity-50 cursor-pointer";
@@ -124,7 +137,7 @@ function Totals({ items, since }: { items: WorkItem[]; since: Date }) {
     </div>
   ) : (
     <p className="text-sm text-muted">
-      No completed actions recorded in this period.
+      No manually tracked work in this period.
     </p>
   );
 }
@@ -177,9 +190,17 @@ function Progress({ items }: { items: WorkItem[] }) {
 export function WorkOverview({
   activities,
   journey = false,
+  resume = [],
+  developments,
+  onQuickAction,
+  busyActivityId = null,
 }: {
   activities: ActivitySummary[];
   journey?: boolean;
+  resume?: ResumeSnapshot[];
+  developments?: RecentDevelopments;
+  onQuickAction?: (activityId: string, action: ActivityQuickAction) => void;
+  busyActivityId?: string | null;
 }) {
   const { board, error } = useBoard();
   const visible = activities.filter(
@@ -196,6 +217,28 @@ export function WorkOverview({
     .filter(waiting)
     .sort((a, b) => (a.deadline || "z").localeCompare(b.deadline || "z"));
   const active = items.filter((w) => w.state !== "Completed" && !waiting(w));
+  const manualWorkProjects = new Set(
+    [...inbox, ...active].map((item) => item.project),
+  );
+  const resumeByActivity = new Map(resume.map((item) => [item.activityId, item]));
+  const memoryActivities = visible
+    .filter(
+      (activity) =>
+        activity.eligibility.eligible &&
+        ["project", "ongoing_activity", "long_term_ambition", "temporary_responsibility", "research", "interest"].includes(activity.nature) &&
+        (journey ||
+          (["active", "exploring"].includes(activity.lifecycle) &&
+            !manualWorkProjects.has(activity.id))),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.pinned) - Number(a.pinned) ||
+        b.relevanceScore - a.relevanceScore ||
+        b.lastInvolvedAt.localeCompare(a.lastInvolvedAt),
+    );
+  const homeMemoryActivities = journey
+    ? memoryActivities
+    : memoryActivities.slice(0, 6);
   const access = visible
     .filter(
       (a) =>
@@ -205,6 +248,12 @@ export function WorkOverview({
     .sort((a, b) => Number(b.pinned) - Number(a.pinned));
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+  const todayDevelopments = (developments?.items || []).filter(
+    (item) =>
+      isSameDay(new Date(item.at), today) &&
+      (item.progress || item.outcome),
+  );
+  const manualProgressToday = counts(items, today);
   const resolved = items
     .filter(
       (i) =>
@@ -221,9 +270,9 @@ export function WorkOverview({
         </div>
         {!rows.length && (
           <p className="text-sm text-muted">
-            {title === "Waiting for you"
-              ? "No open requests for you."
-              : "Open an activity in My World to add work."}
+            {title === "Work items to review"
+              ? "No work items currently need review."
+              : "No manually tracked work items are active."}
           </p>
         )}
         <div className="divide-y divide-border">
@@ -263,18 +312,27 @@ export function WorkOverview({
       </section>
     );
   }
-  if (error) return <p role="alert">{error}</p>;
   if (journey)
     return (
       <section className="space-y-5 my-6">
+        {error && (
+          <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+            {error}
+          </p>
+        )}
         <h2 className={heading}>Your journey</h2>
-        <Totals items={items} since={new Date(0)} />
+        <div className={panel}>
+          <h3 className="text-base font-semibold">Work-board history</h3>
+          <Totals items={items} since={new Date(0)} />
+        </div>
         <div className="grid md:grid-cols-2 gap-4">
-          {visible.map((a) => {
+          {memoryActivities.map((a) => {
             const work = items.filter((i) => i.project === a.id);
-            if (!work.length) return null;
-            const repeated = work.filter((w) => w.operation === "Log");
-            const initiatives = work.filter((w) => w.operation !== "Log");
+            const initiatives = work.filter((w) => w.kind !== "Log");
+            const repeated = work.filter((w) => w.kind === "Log");
+            const snapshot = resumeByActivity.get(a.id);
+            const summary =
+              a.todayActionSummary || a.readableSummary || a.currentState;
             return (
               <section key={a.id} className={panel}>
                 <Link
@@ -283,6 +341,31 @@ export function WorkOverview({
                 >
                   {a.name}
                 </Link>
+                {summary && <p className="text-sm text-muted">{summary}</p>}
+                {snapshot?.hasExplicitNextStep && snapshot.plannedNext && (
+                  <p className="text-sm text-foreground">
+                    <span className="font-medium">Next:</span> {snapshot.plannedNext}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+                  <span>{a.signals.progressEvents} recorded progress events</span>
+                  <span>{a.signals.outcomeEvents} outcomes</span>
+                  {a.gapDays !== null && (
+                    <span>
+                      Last updated{" "}
+                      {a.gapDays === 0
+                        ? "today"
+                        : a.gapDays === 1
+                          ? "yesterday"
+                          : `${a.gapDays} days ago`}
+                    </span>
+                  )}
+                </div>
+                {a.signals.effortSessions !== undefined && a.signals.effortSessions > 0 && (
+                  <span className="text-xs text-muted">
+                    {a.signals.effortSessions} effort sessions recorded
+                  </span>
+                )}
                 {initiatives.length > 0 && <Progress items={initiatives} />}
                 {repeated.length > 0 && (
                   <Totals items={repeated} since={new Date(0)} />
@@ -335,13 +418,124 @@ export function WorkOverview({
     );
   return (
     <div className="space-y-6">
+      {error && (
+        <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+          {error}
+        </p>
+      )}
       <div className="grid lg:grid-cols-2 gap-5 items-start">
-        {list("Waiting for you", inbox)}
-        {list("Work in progress", active)}
+        {list("Work items to review", inbox)}
+        <section className={panel}>
+          <div className="flex items-baseline justify-between">
+            <h2 className={heading}>Work in progress</h2>
+            <span className="text-sm text-muted">{active.length + homeMemoryActivities.length}</span>
+          </div>
+          {active.map((w) => (
+            <Link
+              key={w.id}
+              href={address(w)}
+              className="group block border-b border-border py-3 last:border-0"
+            >
+              <span className="text-xs text-muted">{names.get(w.project)}</span>
+              <span className="mt-1 block font-semibold group-hover:text-accent">{w.title}</span>
+              <span className="mt-1 block text-xs text-muted">
+                {w.owner} · {date(w.at)} · {w.state}
+              </span>
+              {w.next && <span className="mt-1 block text-sm text-muted">{w.next}</span>}
+            </Link>
+          ))}
+          {homeMemoryActivities.map((activity) => {
+            const snapshot = resumeByActivity.get(activity.id);
+            const summary =
+              activity.todayActionSummary ||
+              activity.readableSummary ||
+              activity.currentState;
+            const actions = activity.quickActionDefs?.length
+              ? activity.quickActionDefs
+              : activity.suggestedQuickActionDefs || [];
+            const overviewActions = actions.filter(
+              (action) =>
+                action.behavior !== "issue" &&
+                !action.setsVerificationPending &&
+                !action.clearsVerificationPending,
+            );
+            return (
+              <div key={activity.id} className="border-b border-border py-3 last:border-0">
+                <div className="flex items-center justify-between gap-3">
+                  <Link
+                    href={"/activities/" + encodeURIComponent(activity.id)}
+                    className="font-semibold hover:text-accent"
+                  >
+                    {activity.name}
+                  </Link>
+                  <span className="shrink-0 text-xs text-muted">
+                    {activity.lifecycle === "exploring" ? "Exploring" : "Active"}
+                  </span>
+                </div>
+                {summary && <p className="mt-1 text-sm text-muted">{summary}</p>}
+                {snapshot?.hasExplicitNextStep && snapshot.plannedNext && (
+                  <p className="mt-1 text-sm text-foreground">
+                    <span className="font-medium">Next:</span> {snapshot.plannedNext}
+                  </p>
+                )}
+                <p className="mt-1 text-xs text-muted">
+                  {activity.gapDays === null
+                    ? "No update date"
+                    : `Last reported ${activity.gapDays === 0 ? "today" : activity.gapDays === 1 ? "yesterday" : `${activity.gapDays} days ago`}`}
+                </p>
+                {onQuickAction && overviewActions.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {overviewActions.slice(0, 2).map((action) => (
+                      <button
+                        key={action.id}
+                        type="button"
+                        disabled={busyActivityId === activity.id}
+                        onClick={() => onQuickAction(activity.id, action)}
+                        className={button}
+                      >
+                        {action.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {active.length === 0 && homeMemoryActivities.length === 0 && (
+            <p className="text-sm text-muted">
+              No recent active work or activity updates are recorded.
+            </p>
+          )}
+        </section>
       </div>
       <section className="space-y-3">
         <h2 className={heading}>Your progress today</h2>
-        <Totals items={items} since={today} />
+        {todayDevelopments.length > 0 && (
+          <div className="august-card rounded-2xl divide-y divide-border/50">
+            {todayDevelopments.slice(0, 6).map((item) => (
+              <Link
+                key={item.source.observationId}
+                href={`/activities/${encodeURIComponent(item.activityId)}`}
+                className="block p-4 hover:bg-[var(--surface-subtle)]"
+              >
+                <span className="text-xs font-medium text-muted">
+                  {item.activityName} · {item.kind}
+                </span>
+                <span className="mt-1 block text-sm text-foreground">
+                  {item.summary}
+                </span>
+              </Link>
+            ))}
+          </div>
+        )}
+        {manualProgressToday.length > 0 && (
+          <Totals items={items} since={today} />
+        )}
+        {todayDevelopments.length === 0 && manualProgressToday.length === 0 && (
+          <p className="text-sm text-muted">
+            No progress or outcomes have been recorded today yet.
+          </p>
+        )}
       </section>
       <nav
         aria-label="Quick access"
@@ -366,7 +560,15 @@ export function WorkOverview({
 }
 export function WorkJourney() {
   const { activities } = useActivities(true);
-  return <WorkOverview activities={activities} journey />;
+  const { data } = useReopenOverview();
+  return (
+    <WorkOverview
+      activities={activities}
+      resume={data?.resume}
+      developments={data?.developments}
+      journey
+    />
+  );
 }
 
 function Editor({
@@ -568,18 +770,47 @@ function Editor({
 }
 
 type Preview = ReturnType<typeof parseReport>;
+function CareerUpdateSummary({ counts }: { counts: CareerUpdateCounts }) {
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        {([
+          ["Opportunities", counts.opportunities],
+          ["Applications", counts.applications],
+          ["Responses", counts.responses],
+          ["Interviews", counts.interviews],
+          ["Offers", counts.offers],
+        ] as const).map(([label, count]) => (
+          <div
+            key={label}
+            className="rounded-xl bg-[var(--surface-subtle)] px-3 py-2.5"
+          >
+            <strong className="block text-xl font-serif text-foreground">{count}</strong>
+            <span className="text-xs text-muted">{label}</span>
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-muted">
+        These totals include explicit quick-action records only; unrecorded or earlier activity is not assumed.
+      </p>
+    </div>
+  );
+}
 export function Workspace({
   activity,
   tasks = [],
+  history = [],
 }: {
   activity: ActivitySummary;
   tasks?: { title: string; id: string }[];
+  history?: ActivityHistoryEntry[];
 }) {
   const { board, load, error, ready } = useBoard();
   const items = board.items.filter((i) => i.project === activity.id);
-  const flow =
-    board.flows[activity.id] ||
-    (activity.nature === "project" ? "Software" : "General");
+  const configuredFlow = board.flows[activity.id];
+  const flow = configuredFlow || inferActivityWorkflow(activity);
+  const careerCounts = countCareerUpdates(history);
+  const hasCareerUpdates = Object.values(careerCounts).some((count) => count > 0);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const [draft, edit] = useState<EventData | null>(null),
@@ -685,6 +916,33 @@ export function Workspace({
     });
   }
   const kinds = workflows[flow];
+  const primaryAddLabel: Record<Flow, string> = {
+    General: "Add item",
+    Software: "Add work item",
+    Career: "Add opportunity",
+    Markets: "Add research",
+    Competition: "Add deliverable",
+    Learning: "Add learning item",
+    Movies: "Add watchlist item",
+    Fitness: "Add session",
+  };
+  const primaryKind = flow === "Markets" ? "Research" : kinds[0];
+  const emptyWorkspaceMessage =
+    flow === "Career"
+      ? "Use activity quick actions to record applications and responses. Add a named opportunity only when useful."
+      : flow === "Markets"
+        ? "Use activity quick actions for portfolio checks and decisions. Add a named position or research item only when useful."
+        : flow === "Competition"
+          ? "Track a research topic, prototype, or submission when you want more detail."
+          : flow === "Learning"
+            ? "Use quick actions for everyday practice. Add a concept or learning project when it needs more detail."
+            : flow === "Movies"
+              ? "Use quick actions to record what you watched or want to try."
+              : flow === "Fitness"
+                ? "Use quick actions to record a session or rest day."
+                : flow === "Software"
+                  ? "Add a feature, issue, or investigation when it needs ongoing tracking."
+                  : "Add a responsibility or deliverable when it needs ongoing tracking.";
   const openStages =
     flow === "Career"
       ? [
@@ -907,10 +1165,25 @@ export function Workspace({
       </div>
     );
   }
+  if (
+        !configuredFlow &&
+        !items.length &&
+        ["Career", "Markets", "Competition", "Learning", "Movies", "Fitness"].includes(flow)
+  ) {
+    if (flow === "Career" && hasCareerUpdates) {
+      return (
+        <section id="work" className={panel + " scroll-mt-6"}>
+          <h2 className={heading}>Job-search updates</h2>
+          <CareerUpdateSummary counts={careerCounts} />
+        </section>
+      );
+    }
+    return null;
+  }
   return (
     <section id="work" className={panel + " scroll-mt-6"}>
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h2 className={heading}>Current work</h2>
+        <h2 className={heading}>{flow === "Career" ? "Job search" : "Current work"}</h2>
         <select
           className={field + " w-auto!"}
           value={flow}
@@ -930,6 +1203,12 @@ export function Workspace({
           ))}
         </select>
       </div>
+      {flow === "Career" && hasCareerUpdates && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold">Recorded job-search updates</h3>
+          <CareerUpdateSummary counts={careerCounts} />
+        </div>
+      )}
       {(error || problem) && (
         <p role="alert" className="text-rose-500">
           {error || problem}
@@ -975,9 +1254,7 @@ export function Workspace({
           </div>
         )}
         {items.length === 0 && (
-          <p className="text-sm text-muted">
-            Add a title to start. Track each assignment and test here.
-          </p>
+          <p className="text-sm text-muted">{emptyWorkspaceMessage}</p>
         )}
 
         <div className="flex flex-wrap gap-2">
@@ -985,23 +1262,25 @@ export function Workspace({
             className={primary}
             onClick={() => {
               log("");
-              edit(create("", kinds[0]));
+              edit(create("", primaryKind));
               select("");
             }}
           >
             <Plus size={16} />
-            Add work
+            {primaryAddLabel[flow]}
           </button>
-          <button
-            className={button + " flex gap-2 items-center"}
-            onClick={() => {
-              log("report");
-              edit(null);
-            }}
-          >
-            <ClipboardPaste size={15} />
-            Paste agent report
-          </button>
+          {flow === "Software" && (
+            <button
+              className={button + " flex gap-2 items-center"}
+              onClick={() => {
+                log("report");
+                edit(null);
+              }}
+            >
+              <ClipboardPaste size={15} />
+              Paste agent report
+            </button>
+          )}
           {flow === "Competition" &&
             ["Research", "Idea", "Prototype", "Submission"].map((k) => (
               <button
@@ -1028,64 +1307,6 @@ export function Workspace({
                 {k}
               </button>
             ))}
-          {flow === "Movies" && (
-            <>
-              <button className={button} onClick={() => log("Watched")}>
-                Watched
-              </button>
-              <button
-                className={button}
-                onClick={() => {
-                  edit(create("", "Watchlist"));
-                  select("");
-                }}
-              >
-                Save to watchlist
-              </button>
-            </>
-          )}
-          {flow === "Markets" && (
-            <>
-              <button
-                className={button}
-                onClick={() => record("Portfolio check", "Portfolio check")}
-              >
-                Portfolio check
-              </button>
-              {["No trade", "Research", "Observation"].map((k) => (
-                <button
-                  className={button}
-                  key={k}
-                  onClick={() => log(k)}
-                >
-                  {k}
-                </button>
-              ))}
-            </>
-          )}
-          {flow === "General" && (
-            <button className={button} onClick={() => log("Observation")}>
-              Record observation
-            </button>
-          )}
-          {flow === "Markets" && (
-            <button className={button} onClick={() => log("Decision")}>
-              Decision
-            </button>
-          )}
-          {flow === "Career" && (
-            <>
-              <button
-                className={button}
-                onClick={() => record("Application", "Application submitted")}
-              >
-                Applied
-              </button>
-              <button className={button} onClick={() => log("Application")}>
-                Add application details
-              </button>
-            </>
-          )}
         </div>
         {items.length > 0 && (
           <form

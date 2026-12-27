@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { project, key } = require("../.test-build/universe");
+const { countCareerUpdates } = require("../.test-build/work");
 const {
   buildQuickActionFact,
   describeQuickAction,
@@ -208,4 +209,37 @@ test("Part 7 Example 3 & 4 (Career + Unknown Learning German): Optional details 
   assert.equal(german.milestones.length, 1);
   assert.ok(describeQuickAction(lessonDone).includes("milestone"));
   assert.deepEqual(sanitizeShortcuts([{ label: "Docs", url: "https://example.com" }]).length, 1);
+});
+
+test("Countable quick actions preserve a selected quantity in one recorded activity", () => {
+  const check = inferQuickActionFromLabel("Portfolio checked");
+  const applied = buildQuickActionFact({
+    activityName: "Job Hunt",
+    activityKind: "career",
+    activityPaths: [["Career"]],
+    action: inferQuickActionFromLabel("Applied"),
+    count: 3,
+  });
+
+  assert.equal(applied.attentionCount, 3);
+  assert.equal(applied.progress, true);
+  assert.equal(applied.outcome, false);
+  assert.equal(applied.summary, "Applied 3 times");
+  assert.match(applied.quote, /Applied 3 times/);
+  assert.equal(countCareerUpdates([applied]).applications, 3);
+
+  const groupedCheck = qaObs(
+    key("investing", "Markets", "self"),
+    "batch-check",
+    "2026-12-26T14:00:00Z",
+    buildQuickActionFact({
+      activityName: "Markets",
+      activityKind: "investing",
+      activityPaths: [["Finance", "Markets"]],
+      action: check,
+      count: 4,
+    }),
+  );
+  const markets = buildActivities(project([groupedCheck], []), { now: NOW })[0];
+  assert.equal(markets.todayActionSummary, "Portfolio checked 4 times today");
 });

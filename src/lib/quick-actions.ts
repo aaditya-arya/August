@@ -316,17 +316,22 @@ export function buildQuickActionFact(params: {
   activityPaths: string[][];
   action: ActivityQuickAction;
   optionalNote?: string;
+  count?: number;
 }): Fact & {
   quickActionId?: string;
   quickActionLabel?: string;
   resolvesVerificationOnly?: boolean;
 } {
   const { activityName, activityKind, activityPaths, action, optionalNote } = params;
+  const count = action.incrementCounter
+    ? Math.max(1, Math.min(100, Math.floor(params.count || 1)))
+    : 1;
   const note = (optionalNote || "").trim().slice(0, 240);
+  const countText = count > 1 ? ` ${count} times` : "";
   const quote = note
-    ? `${activityName}: ${action.label} — ${note}`
-    : `${activityName}: ${action.label}.`;
-  const summary = note ? `${action.label} — ${note}` : action.label;
+    ? `${activityName}: ${action.label}${countText} — ${note}`
+    : `${activityName}: ${action.label}${countText}.`;
+  const summary = `${action.label}${countText}${note ? ` — ${note}` : ""}`;
 
   let role: ActivityEventRole = "observation";
   let attention = true;
@@ -343,9 +348,14 @@ export function buildQuickActionFact(params: {
       progress = false;
       break;
     case "count_increment":
-      role = "observation";
+      if (/\b(applied|application)\b/i.test(action.label)) {
+        role = "observation";
+        progress = true;
+        status = action.nextState || action.label;
+      } else {
+        role = "observation";
+      }
       attention = true;
-      progress = false;
       break;
     case "state_transition":
       role = "observation";
@@ -412,7 +422,7 @@ export function buildQuickActionFact(params: {
     summary,
     verificationPending,
     attention,
-    attentionCount: action.incrementCounter ? 1 : null,
+    attentionCount: action.incrementCounter ? count : null,
     progress,
     progressSummary: progress ? summary : "",
     outcome,

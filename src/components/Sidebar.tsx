@@ -136,17 +136,43 @@ export function Sidebar() {
   const width = widthOverride ?? storedWidth;
   const [isDragging, setIsDragging] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
+  const [handleVisible, setHandleVisible] = useState(true);
+  const handleButtonRef = useRef<HTMLButtonElement>(null);
+  const hideHandleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastValidWidthRef = useRef(DEFAULT_WIDTH);
 
+  const revealHandle = useCallback(() => {
+    if (!isOpen) return;
+    setHandleVisible(true);
+    if (hideHandleTimerRef.current) clearTimeout(hideHandleTimerRef.current);
+    hideHandleTimerRef.current = setTimeout(() => {
+      if (document.activeElement !== handleButtonRef.current) {
+        setHandleVisible(false);
+      }
+    }, 5000);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (hideHandleTimerRef.current) clearTimeout(hideHandleTimerRef.current);
+    if (!isOpen) return;
+    hideHandleTimerRef.current = setTimeout(() => {
+      if (document.activeElement !== handleButtonRef.current) {
+        setHandleVisible(false);
+      }
+    }, 5000);
+    return () => {
+      if (hideHandleTimerRef.current) clearTimeout(hideHandleTimerRef.current);
+    };
+  }, [isOpen]);
+
   const toggleSidebar = useCallback(() => {
-    setIsOpen((prev) => {
-      const next = !(prev ?? readOpen());
-      try {
-        localStorage.setItem("august-sidebar-open", next ? "true" : "false");
-      } catch {}
-      return next;
-    });
-  }, []);
+    const next = !(openOverride ?? readOpen());
+    setIsOpen(next);
+    if (next) setHandleVisible(true);
+    try {
+      localStorage.setItem("august-sidebar-open", next ? "true" : "false");
+    } catch {}
+  }, [openOverride]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -178,6 +204,7 @@ export function Sidebar() {
         const maxW = Math.min(560, Math.floor(window.innerWidth * 0.55));
         const clamped = Math.max(MIN_WIDTH, Math.min(maxW, currentX));
         setIsOpen(true);
+        setHandleVisible(true);
         setWidth(clamped);
         lastValidWidthRef.current = clamped;
       }
@@ -203,6 +230,7 @@ export function Sidebar() {
         const maxW = Math.min(560, Math.floor(window.innerWidth * 0.55));
         const clamped = Math.max(MIN_WIDTH, Math.min(maxW, finalX));
         setIsOpen(true);
+        setHandleVisible(true);
         setWidth(clamped);
         try {
           localStorage.setItem("august-sidebar-open", "true");
@@ -219,8 +247,7 @@ export function Sidebar() {
 
   const handleDoubleClick = () => {
     if (!isOpen) {
-      setIsOpen(true);
-      setWidth(DEFAULT_WIDTH);
+      return;
     } else if (Math.abs(width - DEFAULT_WIDTH) > 10) {
       setWidth(DEFAULT_WIDTH);
       lastValidWidthRef.current = DEFAULT_WIDTH;
@@ -304,7 +331,9 @@ export function Sidebar() {
         })}
 
         <button
+          ref={handleButtonRef}
           type="button"
+          onFocus={revealHandle}
           onClick={openGlobalCapture}
           aria-label="Quick capture"
           className="flex h-11 w-11 items-center justify-center rounded-full bg-accent text-white dark:text-background shadow-md active:scale-95 transition-transform cursor-pointer"
@@ -353,6 +382,10 @@ export function Sidebar() {
           <aside
             id="app-sidebar"
             aria-hidden={!isOpen}
+            onMouseEnter={revealHandle}
+            onMouseMove={revealHandle}
+            onFocusCapture={revealHandle}
+            onClickCapture={revealHandle}
             className="w-full h-full bg-sidebar border-r border-border flex flex-col p-4 text-foreground overflow-y-auto overflow-x-hidden"
           >
             {/* Brand Header */}
@@ -445,15 +478,19 @@ export function Sidebar() {
 
         {/* RESIZER HANDLE */}
         <div
-          onMouseEnter={() => setIsHovered(true)}
+          onMouseEnter={() => {
+            setIsHovered(true);
+            revealHandle();
+          }}
+          onMouseMove={revealHandle}
           onMouseLeave={() => setIsHovered(false)}
           onMouseDown={handleDragStart}
           onDoubleClick={handleDoubleClick}
           className={cn(
             "absolute top-0 bottom-0 z-40 flex items-start select-none cursor-col-resize",
-            isOpen ? "right-0 translate-x-1/2 w-4 justify-center" : "left-0 w-8 justify-start",
+            isOpen ? "right-0 translate-x-1/2 w-4 justify-center" : "left-0 w-2 justify-start",
           )}
-          title="Drag to resize or collapse · Double-click to reset"
+          title={isOpen ? "Drag to resize or collapse · Double-click to reset" : "Drag right to open sidebar"}
         >
           <div
             className={cn(
@@ -466,23 +503,29 @@ export function Sidebar() {
                   : "w-[2.5px] bg-border opacity-70",
             )}
           />
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleSidebar();
-            }}
-            title={isOpen ? "Collapse Sidebar (Ctrl + B)" : "Expand Sidebar (Ctrl + B)"}
-            aria-label={isOpen ? "Collapse Sidebar" : "Expand Sidebar"}
-            aria-expanded={isOpen}
-            className={cn(
-              "mt-7 relative z-50 flex items-center justify-center rounded-md border border-border bg-surface text-foreground shadow-sm transition-all duration-150 cursor-pointer hover:scale-105 active:scale-95",
-              "w-6 h-7",
-              isOpen ? "translate-x-0" : "ml-2.5",
-            )}
-          >
-            <span className="w-[2px] h-3.5 bg-foreground/80 rounded-full" />
-          </button>
+          {isOpen && (
+            <button
+              type="button"
+              onMouseEnter={revealHandle}
+              onMouseMove={revealHandle}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleSidebar();
+              }}
+              title="Collapse Sidebar (Ctrl + B)"
+              aria-label="Collapse Sidebar"
+              aria-expanded={isOpen}
+              aria-hidden={!handleVisible}
+              tabIndex={handleVisible ? 0 : -1}
+              className={cn(
+                "mt-7 relative z-50 flex items-center justify-center rounded-md border border-border bg-surface text-foreground shadow-sm transition-[opacity,transform] duration-300 ease-in-out cursor-pointer hover:scale-105 active:scale-95",
+                "w-6 h-7",
+                handleVisible ? "translate-x-0 opacity-100" : "translate-x-1 opacity-0 pointer-events-none",
+              )}
+            >
+              <span className="w-[2px] h-3.5 bg-foreground/80 rounded-full" />
+            </button>
+          )}
         </div>
       </div>
     </>

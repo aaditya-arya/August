@@ -38,8 +38,87 @@ export const workflows = {
   ],
   Learning: ["Concept", "Practice", "Demonstration", "Project"],
   Movies: ["Watchlist", "Watched", "Preference"],
+  Fitness: ["Session", "Rest", "Result", "Practice"],
 };
 export type Flow = keyof typeof workflows;
+export type CareerUpdateCounts = {
+  opportunities: number;
+  applications: number;
+  responses: number;
+  interviews: number;
+  offers: number;
+};
+
+export function countCareerUpdates(
+  history: Array<{ quickActionLabel?: string; attentionCount: number | null }>,
+): CareerUpdateCounts {
+  const counts: CareerUpdateCounts = {
+    opportunities: 0,
+    applications: 0,
+    responses: 0,
+    interviews: 0,
+    offers: 0,
+  };
+  for (const entry of history) {
+    const label = entry.quickActionLabel?.toLowerCase() || "";
+    const count = entry.attentionCount && entry.attentionCount > 0
+      ? entry.attentionCount
+      : 1;
+    if (/\b(found opportunity|opportunity found|saved opportunity)\b/.test(label))
+      counts.opportunities += count;
+    else if (/\b(applied|application)\b/.test(label))
+      counts.applications += count;
+    else if (/\b(response|responded)\b/.test(label))
+      counts.responses += count;
+    else if (/\b(interview)\b/.test(label))
+      counts.interviews += count;
+    else if (/\b(offer|offered)\b/.test(label))
+      counts.offers += count;
+  }
+  return counts;
+}
+
+export type ActivityWorkflowHint = {
+  name: string;
+  kind: string;
+  nature: string;
+  paths?: string[][];
+  readableSummary?: string;
+  quickActions?: string[];
+  suggestedQuickActions?: string[];
+};
+export function inferActivityWorkflow(activity: ActivityWorkflowHint): Flow {
+  const identity = [
+    activity.name,
+    activity.kind,
+    ...(activity.paths || []).flat(),
+  ]
+    .join(" ")
+    .toLowerCase();
+  const context = [
+    identity,
+    activity.readableSummary || "",
+    ...(activity.quickActions || []),
+    ...(activity.suggestedQuickActions || []),
+  ]
+    .join(" ")
+    .toLowerCase();
+  if (/\b(job search|job hunt|career|employment|recruit(?:ment|ing)?|job seeking)\b/.test(context))
+    return "Career";
+  if (/\b(portfolio|invest(?:ment|ing)?|trading|stock market|commodit(?:y|ies)|brokerage)\b/.test(context))
+    return "Markets";
+  if (/\b(competition|contest|hackathon|tournament|submission|problem statement)\b/.test(context))
+    return "Competition";
+  if (/\b(fitness|workout|running|gym|exercise|training session)\b/.test(context))
+    return "Fitness";
+  if (/\b(movie|movies|film|films|gaming|video game|watchlist)\b/.test(context))
+    return "Movies";
+  if (/\b(learning|learn|study|language|lesson|revision|exam|practice|practise|course)\b/.test(context))
+    return "Learning";
+  if (/\b(linux|software|development|developer|coding|codebase|programming|repository|feature|bug|desktop app(?:lication)?|operating system)\b/.test(context))
+    return "Software";
+  return "General";
+}
 export type EventData = {
   id: string;
   project: string;

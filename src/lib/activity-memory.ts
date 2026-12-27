@@ -1148,12 +1148,41 @@ function resolveLifecycle(
   return { lifecycle: "active", source: "inferred", inactivityNote: null };
 }
 
-function defaultStarterQuickActions(nature: ActivityNature, userRelation: UserRelation): string[] {
+function defaultStarterQuickActions(
+  nature: ActivityNature,
+  userRelation: UserRelation,
+  context: string,
+): string[] {
+  if (/\b(job search|job hunt|career|employment|recruit(?:ment|ing)?|job seeking|job application)\b/i.test(context)) {
+    return [
+      "Found opportunity",
+      "Applied",
+      "Received response",
+      "Interview scheduled",
+      "Received offer",
+      "Rejected",
+    ];
+  }
+  if (/\b(portfolio|invest(?:ment|ing)?|trading|stock market|commodit(?:y|ies)|brokerage)\b/i.test(context)) {
+    return ["Checked portfolio", "No trade", "Record observation"];
+  }
+  if (/\b(competition|contest|hackathon|tournament|problem statement|submission)\b/i.test(context)) {
+    return ["Research continued", "Decision made", "Submitted"];
+  }
+  if (/\b(fitness|workout|running|gym|exercise|training session)\b/i.test(context)) {
+    return ["Completed session", "Rest", "Record result"];
+  }
+  if (/\b(movie|movies|film|films|gaming|video game|watchlist)\b/i.test(context)) {
+    return ["Watched", "Playing", "Want to try"];
+  }
+  if (/\b(learning|learn|study|language|lesson|revision|exam|practice|practise|course)\b/i.test(context)) {
+    return ["Practiced", "New topic", "Revision"];
+  }
   if (userRelation === "maintaining") {
     return ["Checked", "No change", "Observation recorded"];
   }
   if (nature === "project") {
-    return ["Decision recorded", "Research note"];
+    return ["Worked on it", "Issue", "Decision made"];
   }
   if (nature === "research" || nature === "interest") {
     return ["Explored", "Key insight", "Saved resource"];
@@ -1477,7 +1506,17 @@ export function buildActivities(
         "quickActionDefs" in item && Array.isArray(item.quickActionDefs)
           ? (item.quickActionDefs as ActivityQuickAction[])
           : customQuickActions.map(inferQuickActionFromLabel);
-      const suggestedQuickActions = defaultStarterQuickActions(nature, dominantRelation);
+      const actionContext = [
+        item.name,
+        item.kind,
+        ...(pathsByItem.get(item.id) || []).flat(),
+        ...item.history.slice(-5).flatMap((h) => [h.intent, h.summary, h.quote]),
+      ].join(" ");
+      const suggestedQuickActions = defaultStarterQuickActions(
+        nature,
+        dominantRelation,
+        actionContext,
+      );
       const suggestedQuickActionDefs = suggestedQuickActions.map(inferQuickActionFromLabel);
       const itemMeta: ActivityMeta =
         "meta" in item && item.meta && typeof item.meta === "object"

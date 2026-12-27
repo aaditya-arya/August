@@ -22,9 +22,42 @@ const projects = [
 ].map((name, i) => ({
   id: "p" + i,
   name,
+  kind:
+    name === "Job hunting"
+      ? "career"
+      : name === "Swing trading"
+        ? "investing"
+        : "project",
   nature: "project",
   lifecycle: "active",
   pinned: true,
+  eligibility: {
+    eligible: true,
+    tier: "ongoing",
+    reason: "Synthetic browser fixture",
+    overriddenByUser: false,
+  },
+  relevanceScore: 1,
+  lastInvolvedAt: new Date().toISOString(),
+  currentState: "Active",
+  readableSummary: `${name} has a recent recorded update.`,
+  quickActions: [],
+  quickActionDefs: [],
+  suggestedQuickActions: ["Worked on it"],
+  suggestedQuickActionDefs: [
+    {
+      id: "worked-on-it",
+      label: "Worked on it",
+      behavior: "interaction",
+    },
+  ],
+  signals: {
+    attentionEvents: 0,
+    reportedAttentionCount: 0,
+    progressEvents: 0,
+    outcomeEvents: 0,
+    zeroProgressSessions: 0,
+  },
 }));
 const user = "11111111-1111-4111-8111-111111111111";
 const second = "22222222-2222-4222-8222-222222222222";
@@ -153,7 +186,7 @@ insert into auth.users values ('${user}','a@example.test'),('${second}','b@examp
             }));
             b.onLoad({ filter: /.*/, namespace: "qa" }, () => ({
               contents:
-                "export default 'a';export function notifyUniverseUpdated(){};export function useActivities(){return {activities:[]}}",
+                "export default 'a';export function notifyUniverseUpdated(){};export function useActivities(){return {activities:[]}};export function useReopenOverview(){return {data:null}}",
             }));
           },
         },
@@ -297,10 +330,8 @@ insert into auth.users values ('${user}','a@example.test'),('${second}','b@examp
     await create("Resume editor", "Codex");
     await goto("activities/p4");
     await workflow("Markets");
-    for (let i = 0; i < 5; i++) await save("Portfolio check");
     await goto("activities/p3");
     await workflow("Career");
-    for (let i = 0; i < 3; i++) await save("Applied");
     await goto("activities/p5");
     await workflow("Competition");
     await click("Research");
@@ -308,12 +339,12 @@ insert into auth.users values ('${user}','a@example.test'),('${second}','b@examp
     await page.locator("form select").first().selectOption("Completed");
     await save("Create item");
     await goto("");
-    await page.getByText(/Portfolio checks recorded/).waitFor();
+    await page.getByRole("heading", { name: "Your progress today" }).waitFor();
     await shot("home");
     await goto("journey");
     await shot("journey");
     const before = await board();
-    assert.equal(before.length, 14);
+    assert.equal(before.length, 6);
     const stale = { ...before[0], version: 0, operation: "Update" };
     assert.equal(
       (
@@ -341,8 +372,6 @@ insert into auth.users values ('${user}','a@example.test'),('${second}','b@examp
     );
     assert.equal(find("Voice recognition").owner, "Codex");
     assert.equal(find("Application discovery").state, "Planned");
-    assert.equal(before.filter((w) => w.kind === "Portfolio check").length, 5);
-    assert.equal(before.filter((w) => w.kind === "Application").length, 3);
     await page.close();
     await signIn(second);
     assert.equal(
