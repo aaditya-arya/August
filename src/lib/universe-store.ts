@@ -44,6 +44,7 @@ export async function readUniverse(
     const { data, error } = await db
       .from("universe_changes")
       .select("id,action,target,value")
+      .neq("action","work_event")
       .eq("user_id", user)
       .order("created")
       .order("id")

@@ -33,6 +33,7 @@ import {
   useActivityDetail,
 } from "@/lib/use-activity-hub";
 import { inferQuickActionFromLabel, type ActivityQuickAction } from "@/lib/quick-actions";
+import { Workspace } from "@/components/WorkBoard";
 import { updateTask, useTasks } from "@/lib/use-tasks";
 
 const COLOR_SWATCHES = [
@@ -445,6 +446,7 @@ export default function ActivityDetailPage({
           </div>
         </div>
       </header>
+      <Workspace key={activity.id} activity={activity} tasks={associatedTasks}/>
 
       {/* Optional tucked Identity & Shortcuts drawer */}
       {customizeOpen && (
@@ -702,7 +704,7 @@ export default function ActivityDetailPage({
         <div className="xl:col-span-7 space-y-6">
           <section className="august-card rounded-2xl p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-foreground">One-tap actions</h2>
+              <h2 className="text-base font-semibold text-foreground">Activity log</h2>
               <div className="flex items-center gap-3 text-xs">
                 <button
                   type="button"
@@ -734,7 +736,7 @@ export default function ActivityDetailPage({
                 </a>
               ))}
 
-              {activeQuickActionDefs.map((def) => (
+              {activeQuickActionDefs.filter(def=>removingActions || !(def.setsVerificationPending||def.clearsVerificationPending||/^(progress made|awaiting verification|tested successfully|issue discovered|progress reported|tested successfully)$/i.test(def.label.trim()))).map((def) => (
                 <div
                   key={def.id + def.label}
                   className="inline-flex items-center rounded-full bg-[var(--surface-subtle)] overflow-hidden"

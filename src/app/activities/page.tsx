@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useBoard } from "@/components/WorkBoard";
 import Link from "next/link";
 import {
   Activity,
@@ -35,6 +36,7 @@ function formatGap(days: number | null) {
 export default function ActivitiesPage() {
   const [view, setView] = useState<(typeof VIEWS)[number][0]>("active");
   const { activities, loading, error, refresh } = useActivities(true);
+  const {board}=useBoard();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -49,7 +51,7 @@ export default function ActivitiesPage() {
         if (view === "concluded") return a.lifecycle === "concluded" || a.lifecycle === "archived";
         if (view === "paused") return a.eligibility.eligible && (a.lifecycle === "paused" || a.lifecycle === "dormant");
         return (
-          a.eligibility.eligible &&
+          (a.eligibility.eligible || board.items.some(w=>w.project===a.id)) &&
           a.lifecycle !== "paused" &&
           a.lifecycle !== "dormant" &&
           a.lifecycle !== "concluded" &&
@@ -63,7 +65,7 @@ export default function ActivitiesPage() {
         if (ao !== bo) return ao - bo;
         return b.relevanceScore - a.relevanceScore || b.lastInvolvedAt.localeCompare(a.lastInvolvedAt);
       });
-  }, [activities, view]);
+  }, [activities, view, board.items]);
 
   async function act(
     action: "pin" | "unpin" | "pause" | "resume" | "archive" | "conclude" | "promote" | "demote",
@@ -84,11 +86,9 @@ export default function ActivitiesPage() {
       <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div className="space-y-1.5">
           <h1 className="text-4xl md:text-5xl font-serif font-medium text-foreground tracking-tight">
-            Activities
+            My World
           </h1>
-          <p className="text-base text-muted">
-            Your ongoing work, projects, and threads — without forcing them into task checkboxes.
-          </p>
+
         </div>
         <button
           type="button"
@@ -194,15 +194,15 @@ export default function ActivitiesPage() {
           <Loader2 size={18} className="animate-spin text-accent" /> Loading activities…
         </p>
       ) : visible.length ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {visible.map((a, idx) => (
             <div
               key={a.id}
-              className="august-card august-card-interactive relative rounded-2xl p-6 flex flex-col gap-3"
+              className="august-card august-card-interactive relative rounded-2xl p-5 flex flex-col gap-3"
             >
               <div className="flex items-center justify-between gap-3">
                 <Link
-                  href={`/activities/${encodeURIComponent(a.id)}`}
+                  href={`/activities/${encodeURIComponent(a.id)}#work`}
                   className="text-base font-semibold text-foreground hover:text-accent transition-colors flex items-center gap-3 min-w-0"
                 >
                   <ActivityBadge name={a.name} icon={a.icon} color={a.color} />
@@ -225,13 +225,13 @@ export default function ActivitiesPage() {
                 </div>
               </div>
 
-              <Link
-                href={`/activities/${encodeURIComponent(a.id)}`}
-                className="text-sm leading-relaxed text-muted line-clamp-2 flex-1"
-              >
-                {a.todayActionSummary ? `${a.todayActionSummary} · ` : ""}
-                {a.readableSummary}
-              </Link>
+              {(() => {
+                const work = board.items.filter(i=>i.project===a.id && i.state!=="Completed")
+                return <div className="space-y-2">
+                  {work.slice(0,3).map(w=><Link key={w.id} className="flex gap-3 items-center justify-between hover:text-accent text-sm" href={`/activities/${a.id}?work=${w.id}#work`}><span>{w.title}</span><span className="text-xs text-muted">{w.state}</span></Link>)}
+                  <Link className="inline-block text-accent text-sm" href={`/activities/${a.id}#work`}>{work.length? "View all work ("+work.length+")":"Open workspace"} &rarr;</Link>
+                </div>
+              })()}
 
               {a.lifecycle !== "active" && (
                 <div className="pt-1">

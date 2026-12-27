@@ -193,7 +193,8 @@ export function parseExtraction(value: unknown, referenceTime: string, catalogue
         typeof raw.calendar_action.is_actionable !== "boolean") {
       throw new Error("Extraction returned an invalid item or category.");
     }
-    const category = canonicalCategory(raw.category)!;
+    const ordinaryCapture = /^(?:i )?(?:(?:booked|called|ordered|took) (?:an? |the )?(?:ride|taxi|cab|uber|lyft|ola)(?: ride)?(?: today)?|(?:used |opened )?(?:codex|antigravity))[.!]?$/i.test(raw.content.trim());
+    const category = ordinaryCapture && ["Hard_Truth","Milestone_HardWork"].includes(canonicalCategory(raw.category)!) ? "Daily_Log" : canonicalCategory(raw.category)!;
     if (category === "Idea_Desire") throw new Error("Ideas and Wishlist must be classified separately.");
     if (raw.calendar_action.kind !== undefined && !["task", "reminder", "event", "none"].includes(String(raw.calendar_action.kind))) throw new Error("Invalid scheduling intent.");
     const existing = catalogue.find((entry) => categoryIdentity(entry.category) === categoryIdentity(category));

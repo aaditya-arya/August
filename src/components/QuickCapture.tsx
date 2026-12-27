@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Paperclip } from "lucide-react";
+import { useAccount } from "./AuthBoundary";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -79,19 +81,38 @@ export function QuickCapture({
   const [saving, setSaving] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [retryingAi, setRetryingAi] = useState(false);
+  const [contextName,setContextName]=useState("")
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<SaveSummary | null>(null);
   const [listening, setListening] = useState(false);
 
   // Part 12 — Optional per-note privacy controls (collapsed by default)
+  const preferenceKey="august-capture-privacy:"+useAccount().id;
+  const [loadedKey,markReady]=useState("")
+  const preferencesReady=loadedKey===preferenceKey
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [skipAi, setSkipAi] = useState(false);
   const [hideFromHome, setHideFromHome] = useState(false);
   const [excludeFromDiscovery, setExcludeFromDiscovery] = useState(false);
 
+  useEffect(()=>{
+    queueMicrotask(()=>{
+    try{
+      const saved=JSON.parse(localStorage.getItem(preferenceKey)||"{}")
+      setSkipAi(saved.skipAi===true)
+      setHideFromHome(saved.hideFromHome===true)
+      setExcludeFromDiscovery(saved.excludeFromDiscovery===true)
+    }catch{setSkipAi(false);setHideFromHome(false);setExcludeFromDiscovery(false)}
+    markReady(preferenceKey)
+    })
+  },[preferenceKey])
+  useEffect(()=>{
+    if(preferencesReady)try{localStorage.setItem(preferenceKey,JSON.stringify({skipAi,hideFromHome,excludeFromDiscovery}))}catch{}
+  },[skipAi,hideFromHome,excludeFromDiscovery,preferencesReady,preferenceKey])
+
   const speechSupported = useSyncExternalStore(noopSubscribe, getSpeechSupported, () => false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     return () => {
@@ -144,7 +165,7 @@ export function QuickCapture({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const raw = text.trim();
-    if (!raw || saving) return;
+    if (!preferencesReady || !raw || saving) return;
     if (listening) {
       try {
         recognitionRef.current?.stop();
@@ -155,8 +176,8 @@ export function QuickCapture({
     setError(null);
     setSummary(null);
     const content =
-      prefix && !raw.toLowerCase().includes(prefix.toLowerCase())
-        ? `${prefix}: ${raw}`
+      (prefix||contextName) && !raw.toLowerCase().includes((prefix||contextName).toLowerCase())
+        ? `${prefix||contextName}: ${raw}`
         : raw;
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -194,7 +215,7 @@ export function QuickCapture({
           ? json.organizationStatus
           : "organized";
 
-      setText("");
+      setText("");setContextName("");
       setSummary({
         noteId: typeof json.noteId === "string" ? json.noteId : typeof json.note?.id === "string" ? json.note.id : undefined,
         originalText: raw,
@@ -262,13 +283,14 @@ export function QuickCapture({
           compact ? "py-2.5" : "py-3.5"
         } focus-within:border-accent`}
       >
-        <input
+        <textarea
+          rows={1}
           ref={inputRef}
-          type="text"
+          onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {setText(e.target.value);e.target.style.height="auto";e.target.style.height=Math.min(e.target.scrollHeight,150)+"px"}}
           placeholder={listening ? "Listening…" : placeholder}
-          disabled={saving}
+          disabled={saving || !preferencesReady}
           aria-label="Quick capture"
           className="flex-1 min-w-0 bg-transparent text-base text-foreground placeholder:text-muted/75 outline-none"
         />
@@ -277,7 +299,7 @@ export function QuickCapture({
           onClick={() => setPrivacyOpen((v) => !v)}
           disabled={saving}
           aria-expanded={privacyOpen}
-          aria-label="Privacy options for this note"
+          aria-label="Activity and privacy options"
           title="Privacy options (save without AI, hide from Home, exclude from Discover)"
           className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer shrink-0 ${
             activePrivacyCount > 0 || privacyOpen
@@ -288,6 +310,15 @@ export function QuickCapture({
           {skipAi ? <Lock size={14} /> : <Shield size={14} />}
           {activePrivacyCount > 0 && <span>{activePrivacyCount}</span>}
         </button>
+        <label className="p-2 text-muted hover:text-accent cursor-pointer" title="Attach a text or Markdown file">
+          <Paperclip size={16}/><input type="file" disabled={saving} aria-label="Attach text file" className="sr-only" accept=".txt,.md,text/plain,text/markdown" onChange={async e=>{
+            const file=e.target.files?.[0]
+            e.target.value=""
+            if(!file)return
+            if(file.size>16000||!/[.](txt|md)$/i.test(file.name)){setError("Choose a .txt or .md file under 16 KB.");return}
+            try{const content=await file.text();setText([inputRef.current?.value,content].filter(Boolean).join("\n"))}catch{setError("Couldn?t read this file.")}
+          }}/>
+        </label>
         {speechSupported && (
           <button
             type="button"
@@ -306,17 +337,17 @@ export function QuickCapture({
         )}
         <button
           type="submit"
-          disabled={saving || !text.trim()}
+          disabled={!preferencesReady || saving || !text.trim()}
           className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white dark:text-background transition-opacity disabled:opacity-40 cursor-pointer shrink-0"
         >
           {saving ? <Loader2 size={16} className="animate-spin" /> : <Send size={15} />}
           <span>{saving ? (skipAi ? "Saving…" : "Organizing…") : "Save"}</span>
         </button>
       </div>
-
       {/* Collapsible per-note privacy controls (Part 12) */}
       {privacyOpen && (
         <div className="rounded-2xl border border-border/70 bg-surface px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-foreground">
+          {!prefix&&<label className="flex items-center flex-wrap gap-2 w-full">Activity (optional)<input className="bg-background border border-border rounded-lg px-3 py-2" value={contextName} placeholder="Add activity name to your note" onChange={e=>setContextName(e.target.value)}/></label>}
           <label className="inline-flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
@@ -324,7 +355,7 @@ export function QuickCapture({
               onChange={(e) => setSkipAi(e.target.checked)}
             />
             <span className="inline-flex items-center gap-1">
-              <Lock size={12} className="text-accent" /> Save without AI
+              <Lock size={12} className="text-accent" /> Save without AI processing
             </span>
           </label>
           <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -334,7 +365,7 @@ export function QuickCapture({
               onChange={(e) => setHideFromHome(e.target.checked)}
             />
             <span className="inline-flex items-center gap-1">
-              <EyeOff size={12} className="text-muted" /> Hide from Home
+              <EyeOff size={12} className="text-muted" /> Keep off Home
             </span>
           </label>
           <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -343,7 +374,7 @@ export function QuickCapture({
               checked={excludeFromDiscovery}
               onChange={(e) => setExcludeFromDiscovery(e.target.checked)}
             />
-            <span>Exclude from Discover</span>
+            <span>Exclude from Discover suggestions</span>
           </label>
         </div>
       )}

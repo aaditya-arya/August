@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Award, CheckCircle2, Clock, Loader2, TrendingUp } from "lucide-react";
 import type { PersonalMilestone } from "@august/shared";
+import { WorkJourney } from "@/components/WorkBoard";
 import HistoryPage from "@/app/history/page";
 import SundayReviewPage from "@/app/digest/page";
 import { useReopenOverview } from "@/lib/use-activity-hub";
@@ -294,6 +295,7 @@ function JourneyContent() {
         </div>
       </div>
 
+      {tab !== "review" && <div className="mx-auto max-w-[1320px] px-6 md:px-10"><WorkJourney/></div>}
       {tab === "timeline" ? (
         <HistoryPage />
       ) : tab === "progress" ? (

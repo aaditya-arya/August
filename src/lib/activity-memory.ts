@@ -628,6 +628,9 @@ export function isTentativeIntention(text: string): boolean {
   );
 }
 
+const ordinary = /^(?:i )?(?:(?:booked|called|ordered|took) (?:an? |the )?(?:ride|taxi|cab|uber|lyft|ola)(?: ride)?(?: today)?|(?:used |opened )?(?:codex|antigravity))[.!]?$/i;
+const reported = /^(?!.*\bi (?:verified|tested successfully)\b).*\b(?:agent|assistant|codex|antigravity)\b.*\b(?:implemented|done|finished|completed)\b/i;
+
 /**
  * Classifies an observation into the coherent 9-category Part 9 event representation:
  * background_info | existing_activity | attention | effort | progress | milestone | outcome | decision | future_intention
@@ -648,6 +651,9 @@ export function classifyEventCategory(
       );
     return isPersonalContext ? "background_info" : "existing_activity";
   }
+
+  if (ordinary.test(quote)) return "attention";
+  if (reported.test(quote)) return "effort";
 
   // 7. Outcome
   if (sig.outcome || role === "outcome") return "outcome";
@@ -1051,13 +1057,13 @@ function inferSignals(obs: Observation, role: ActivityEventRole) {
     : obs.attention !== undefined
       ? obs.attention
       : role !== "outcome" || /\b(worked|spent|checked|watched|played|read|tried|debugged|studied)\b/.test(text);
-  const progress = bgIntro
+  const progress = bgIntro || ordinary.test((obs.quote||"").trim()) || reported.test((obs.quote||"").trim())
     ? false
     : obs.progress !== undefined
       ? obs.progress
       : ["milestone", "resolution"].includes(role) ||
         (role === "experiment" && /\b(worked|improved|learned|understood|clicked)\b/.test(text));
-  const outcome = bgIntro ? false : obs.outcome !== undefined ? obs.outcome : role === "outcome";
+  const outcome = bgIntro || ordinary.test((obs.quote||"").trim()) || reported.test((obs.quote||"").trim()) ? false : obs.outcome !== undefined ? obs.outcome : role === "outcome";
   return {
     attention,
     attentionCount: obs.attentionCount ?? null,
@@ -1147,7 +1153,7 @@ function defaultStarterQuickActions(nature: ActivityNature, userRelation: UserRe
     return ["Checked", "No change", "Observation recorded"];
   }
   if (nature === "project") {
-    return ["Progress made", "Awaiting verification", "Tested successfully", "Issue discovered"];
+    return ["Decision recorded", "Research note"];
   }
   if (nature === "research" || nature === "interest") {
     return ["Explored", "Key insight", "Saved resource"];

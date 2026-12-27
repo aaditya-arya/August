@@ -1,5 +1,7 @@
 # August
 
+[Web product vision and original brief](AUGUST_VISION.md) | [Work tracking and acceptance checks](docs/work/README.md)
+
 August is an AI-assisted life journal with categorized memories, source-grounded reflections, intention plans, a task board, and a graph of related thoughts. The web app and API use Next.js, React, and TypeScript on Vercel. Supabase provides Google sign-in and account-owned PostgreSQL storage, including pgvector for related memories. Gemini handles extraction, embeddings, and reflections. The native Android client uses Kotlin, Jetpack Compose, Material 3, and WorkManager.
 
 Open the [live journal](https://august-topaz.vercel.app/) or [download Android 0.16.0](https://august-topaz.vercel.app/downloads/august-android-preview.apk) for Android 8.0 or newer. Tap **Continue with Google** to connect to the public journal. Use the same account on web and Android to see your saved data. The live backend works while your PC is off. See [Android setup and updates](ANDROID.md) and [deployment and OAuth setup](AUTH_SETUP.md#4-deploy-and-verify).
