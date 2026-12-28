@@ -28,14 +28,24 @@ import { QuickCapture } from "@/components/QuickCapture";
 import { CustomActionBuilder } from "@/components/CustomActionBuilder";
 import { ActivityProgressCard } from "@/components/ActivityProgressCard";
 import { LivingWorkspace } from "@/components/LivingWorkspace";
-import { WorkspaceIcon } from "@/components/WorkspaceIcon";
+import { PracticeWorkspace } from "@/components/PracticeWorkspace";
+import {
+  WorkspaceIconPicker,
+  type WorkspaceIconSelection,
+} from "@/components/WorkspaceIconPicker";
 import { useBoard } from "@/components/WorkBoard";
 import {
   notifyUniverseUpdated,
   runUniverseAction,
+  useActivities,
   useActivityDetail,
 } from "@/lib/use-activity-hub";
 import { inferQuickActionFromLabel, type ActivityQuickAction } from "@/lib/quick-actions";
+import { isRecurringPracticeActivity } from "@/lib/practice-workspace";
+import {
+  formatWorkspaceDisplayTitle,
+  resolveWorkspaceIdentityMap,
+} from "@/lib/workspace-identity";
 import { blank, inferActivityWorkflow, workflows, type Flow } from "@/lib/work";
 import { updateTask, useTasks } from "@/lib/use-tasks";
 
@@ -47,8 +57,6 @@ const COLOR_SWATCHES = [
   { key: "violet", cls: "bg-violet-500/15 text-violet-700 dark:text-violet-300" },
   { key: "teal", cls: "bg-teal-500/15 text-teal-700 dark:text-teal-300" },
 ];
-
-const ICON_PRESETS = ["🖥️", "💼", "📈", "🧬", "🌿", "📚", "🎯", "⚡"];
 
 function normalizeCompare(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -67,8 +75,13 @@ export default function ActivityDetailPage({
 }) {
   const { id } = use(params);
   const { detail, loading, error, refresh } = useActivityDetail(decodeURIComponent(id));
+  const { activities: allActivities } = useActivities(true);
   const { tasks } = useTasks();
   const { board, load: reloadBoard } = useBoard();
+  const identityMap = useMemo(
+    () => resolveWorkspaceIdentityMap(allActivities),
+    [allActivities],
+  );
 
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -314,7 +327,7 @@ export default function ActivityDetailPage({
     }
   }
 
-  async function saveMeta(patch: { icon?: string; color?: string }) {
+  async function saveMeta(patch: Record<string, unknown>) {
     if (!activity) return;
     setBusy(true);
     try {
@@ -323,6 +336,10 @@ export default function ActivityDetailPage({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleIconSelect(patch: WorkspaceIconSelection) {
+    await saveMeta(patch);
   }
 
   if (loading) {
@@ -348,6 +365,22 @@ export default function ActivityDetailPage({
 
   const { parent, children, resumeContext } = detail;
   const activeFlow = board.flows[activity.id] || inferActivityWorkflow(activity);
+  const resolvedIdentity = identityMap.get(activity.id);
+
+  // Dynamically select the progressive recurring-practice experience when capabilities match
+  if (isRecurringPracticeActivity(activity, board.items, board.flows[activity.id])) {
+    return (
+      <PracticeWorkspace
+        activity={activity}
+        parent={parent}
+        resolvedIdentity={resolvedIdentity}
+        onRefresh={refresh}
+        onSwitchToProjectLayout={() => void switchWorkflow("General")}
+      />
+    );
+  }
+
+  const displayTitle = formatWorkspaceDisplayTitle(activity.name);
   const subtitle =
     activity.description?.trim() ||
     activity.readableSummary ||
@@ -511,14 +544,15 @@ export default function ActivityDetailPage({
         </p>
 
         <div className="flex items-start gap-3.5">
-          <button
-            type="button"
-            onClick={() => setCustomizeOpen((v) => !v)}
-            title="Change icon or template"
-            className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--surface-subtle)] border border-border/70 text-foreground hover:border-accent/50 transition-colors cursor-pointer"
-          >
-            <WorkspaceIcon activity={activity} icon={activity.icon} size={20} />
-          </button>
+          <div className="mt-1">
+            <WorkspaceIconPicker
+              activity={activity}
+              resolved={resolvedIdentity}
+              size={22}
+              disabled={busy}
+              onSelect={handleIconSelect}
+            />
+          </div>
 
           <div className="min-w-0 flex-1 space-y-1.5">
             {editingTitle ? (
@@ -542,13 +576,13 @@ export default function ActivityDetailPage({
             ) : (
               <h1
                 onClick={() => {
-                  setTitleDraft(activity.name);
+                  setTitleDraft(displayTitle);
                   setEditingTitle(true);
                 }}
                 title="Click to rename"
                 className="group inline-flex items-baseline gap-2.5 text-3xl md:text-[42px] leading-[1.15] font-serif font-medium text-foreground tracking-tight cursor-text hover:text-accent/90 transition-colors"
               >
-                <span>{activity.name}</span>
+                <span>{displayTitle}</span>
                 <Pencil size={15} className="opacity-0 group-hover:opacity-50 transition-opacity shrink-0" />
               </h1>
             )}
@@ -608,23 +642,6 @@ export default function ActivityDetailPage({
             </button>
           </div>
           <div className="flex flex-wrap gap-6">
-            <div className="space-y-1.5">
-              <p className="text-xs text-muted">Icon</p>
-              <div className="flex flex-wrap gap-1.5">
-                {ICON_PRESETS.map((ic) => (
-                  <button
-                    key={ic}
-                    type="button"
-                    onClick={() => void saveMeta({ icon: ic })}
-                    className={`h-9 w-9 rounded-xl text-base flex items-center justify-center cursor-pointer ${
-                      activity.icon === ic ? "bg-[var(--accent-soft)] ring-1 ring-accent" : "august-pill"
-                    }`}
-                  >
-                    {ic}
-                  </button>
-                ))}
-              </div>
-            </div>
             <div className="space-y-1.5">
               <p className="text-xs text-muted">Accent</p>
               <div className="flex flex-wrap gap-1.5">

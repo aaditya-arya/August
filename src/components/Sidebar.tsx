@@ -25,6 +25,10 @@ import { CalendarControl } from "@/components/CalendarConnection";
 import { openGlobalCapture } from "@/components/FloatingCapture";
 import { WorkspaceIcon } from "@/components/WorkspaceIcon";
 import { useActivities } from "@/lib/use-activity-hub";
+import {
+  formatWorkspaceDisplayTitle,
+  resolveWorkspaceIdentityMap,
+} from "@/lib/workspace-identity";
 
 function cn(...inputs: (string | undefined | null | false)[]) {
   return twMerge(clsx(inputs));
@@ -129,6 +133,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const [questions, setQuestions] = useState(0);
   const { activities } = useActivities(false);
+  const identityMap = useMemo(() => resolveWorkspaceIdentityMap(activities), [activities]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -554,11 +559,12 @@ export function Sidebar() {
                         >
                           <WorkspaceIcon
                             activity={ws}
-                            icon={ws.icon}
+                            resolved={identityMap.get(ws.id)}
                             size={15}
+                            hideWhenNone
                             className={isActive ? "text-accent" : "text-muted"}
                           />
-                          <span className="truncate">{ws.name}</span>
+                          <span className="truncate">{formatWorkspaceDisplayTitle(ws.name)}</span>
                         </Link>
                       );
                     })}
@@ -596,11 +602,12 @@ export function Sidebar() {
                       >
                         <WorkspaceIcon
                           activity={ws}
-                          icon={ws.icon}
+                          resolved={identityMap.get(ws.id)}
                           size={15}
+                          hideWhenNone
                           className={isActive ? "text-accent" : "text-muted"}
                         />
-                        <span className="truncate">{ws.name}</span>
+                        <span className="truncate">{formatWorkspaceDisplayTitle(ws.name)}</span>
                       </Link>
                     );
                   })}

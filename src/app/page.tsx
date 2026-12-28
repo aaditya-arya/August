@@ -16,6 +16,10 @@ import { QuickCapture } from "@/components/QuickCapture";
 import { ZeroPressureOnboarding } from "@/components/ZeroPressureOnboarding";
 import { shouldShowHomeOnboarding } from "@/lib/onboarding";
 import { WorkspaceIcon } from "@/components/WorkspaceIcon";
+import {
+  formatWorkspaceDisplayTitle,
+  resolveWorkspaceIdentityMap,
+} from "@/lib/workspace-identity";
 import { useAccount } from "@/components/AuthBoundary";
 import { useBoard } from "@/components/WorkBoard";
 import {
@@ -171,6 +175,10 @@ export default function HomePage() {
 
   const workspaceNames = useMemo(
     () => new Map(activities.map((a) => [a.id, a.name])),
+    [activities],
+  );
+  const identityMap = useMemo(
+    () => resolveWorkspaceIdentityMap(activities),
     [activities],
   );
 
@@ -773,11 +781,15 @@ export default function HomePage() {
                             className="flex items-center gap-3.5 min-w-0 flex-1 group"
                           >
                             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-subtle)] border border-border/60 text-muted group-hover:text-accent group-hover:border-accent/30 transition-colors">
-                              <WorkspaceIcon activity={activity} icon={activity.icon} size={17} />
+                              <WorkspaceIcon
+                                activity={activity}
+                                resolved={identityMap.get(activity.id)}
+                                size={17}
+                              />
                             </span>
                             <div className="min-w-0 flex-1">
                               <p className="text-[16px] font-semibold text-foreground group-hover:text-accent transition-colors truncate">
-                                {activity.name}
+                                {formatWorkspaceDisplayTitle(activity.name)}
                               </p>
                               <p className="text-sm text-muted truncate mt-0.5">{line}</p>
                             </div>

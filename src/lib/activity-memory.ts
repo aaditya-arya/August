@@ -15,6 +15,13 @@ import {
   type ActivityQuickAction,
   type ActivityShortcut,
 } from "./quick-actions";
+import {
+  sanitizeVisualIdentity,
+  type OutlineIconId,
+  type WorkspaceCoverTheme,
+  type WorkspaceIconMode,
+  type WorkspaceVisualIdentity,
+} from "./workspace-identity";
 
 export type ProjectedWorld = ReturnType<typeof project>;
 
@@ -177,6 +184,10 @@ export type ActivityRecord = {
   hiddenFromHome?: boolean;
   excludedFromDiscovery?: boolean;
   icon?: string;
+  iconMode?: WorkspaceIconMode;
+  outlineIcon?: OutlineIconId;
+  coverTheme?: WorkspaceCoverTheme;
+  visualIdentity?: WorkspaceVisualIdentity | null;
   color?: string;
   sortOrder?: number;
   shortcuts: ActivityShortcut[];
@@ -273,6 +284,10 @@ export type ResumeSnapshot = {
   hiddenFromHome?: boolean;
   excludedFromDiscovery?: boolean;
   icon?: string;
+  iconMode?: WorkspaceIconMode;
+  outlineIcon?: OutlineIconId;
+  coverTheme?: WorkspaceCoverTheme;
+  visualIdentity?: WorkspaceVisualIdentity | null;
   color?: string;
   sortOrder?: number;
   todayActionSummary: string | null;
@@ -1764,6 +1779,11 @@ export function buildActivities(
           }
         : null;
 
+      const stableVisualIdentity =
+        item.history
+          .map((h) => sanitizeVisualIdentity(h.visualIdentity))
+          .find((v): v is WorkspaceVisualIdentity => Boolean(v)) || null;
+
       return {
         id: item.id,
         name: item.name,
@@ -1781,6 +1801,10 @@ export function buildActivities(
         ...(item.hiddenFromHome ? { hiddenFromHome: true } : {}),
         ...(item.excludedFromDiscovery ? { excludedFromDiscovery: true } : {}),
         ...(itemMeta.icon ? { icon: itemMeta.icon } : {}),
+        ...(itemMeta.iconMode ? { iconMode: itemMeta.iconMode } : {}),
+        ...(itemMeta.outlineIcon ? { outlineIcon: itemMeta.outlineIcon } : {}),
+        ...(itemMeta.coverTheme ? { coverTheme: itemMeta.coverTheme } : {}),
+        ...(stableVisualIdentity ? { visualIdentity: stableVisualIdentity } : {}),
         ...(itemMeta.color ? { color: itemMeta.color } : {}),
         ...(sortOrder !== undefined ? { sortOrder } : {}),
         shortcuts,
@@ -2160,6 +2184,10 @@ function toResumeSnapshot(a: ActivityRecord): ResumeSnapshot {
     currentState: a.currentState,
     pinned: a.pinned,
     ...(a.icon ? { icon: a.icon } : {}),
+    ...(a.iconMode ? { iconMode: a.iconMode } : {}),
+    ...(a.outlineIcon ? { outlineIcon: a.outlineIcon } : {}),
+    ...(a.coverTheme ? { coverTheme: a.coverTheme } : {}),
+    ...(a.visualIdentity ? { visualIdentity: a.visualIdentity } : {}),
     ...(a.color ? { color: a.color } : {}),
     ...(a.sortOrder !== undefined ? { sortOrder: a.sortOrder } : {}),
     todayActionSummary: a.todayActionSummary,

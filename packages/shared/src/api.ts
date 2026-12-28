@@ -337,6 +337,17 @@ export type WorkspaceSection = {
   updatedAt: string;
 };
 
+export type WorkspaceIconMode = "auto" | "custom" | "none";
+
+export type WorkspaceCoverTheme = "sunrise" | "forest" | "dusk" | "linen" | "none";
+
+export type WorkspaceVisualIdentity = {
+  recommendedEmoji: string | null;
+  suggestedEmojis: string[];
+  outlineIcon: string;
+  preferOutline: boolean;
+};
+
 export type ActivitySummary = {
   id: string;
   name: string;
@@ -354,6 +365,10 @@ export type ActivitySummary = {
   hiddenFromHome?: boolean;
   excludedFromDiscovery?: boolean;
   icon?: string;
+  iconMode?: WorkspaceIconMode;
+  outlineIcon?: string;
+  coverTheme?: WorkspaceCoverTheme;
+  visualIdentity?: WorkspaceVisualIdentity | null;
   color?: string;
   sortOrder?: number;
   shortcuts?: ActivityShortcut[];
@@ -412,6 +427,10 @@ export type ResumeSnapshot = {
   hiddenFromHome?: boolean;
   excludedFromDiscovery?: boolean;
   icon?: string;
+  iconMode?: WorkspaceIconMode;
+  outlineIcon?: string;
+  coverTheme?: WorkspaceCoverTheme;
+  visualIdentity?: WorkspaceVisualIdentity | null;
   color?: string;
   sortOrder?: number;
   todayActionSummary?: string | null;
@@ -637,6 +656,7 @@ export type UniverseAction =
   | "discovery_feedback"
   | "quick_actions"
   | "quick_action_log"
+  | "update_quick_action"
   | "activity_meta"
   | "create_activity"
   | "description"

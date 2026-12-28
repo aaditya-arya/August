@@ -1,4 +1,9 @@
 import type { ActivityEventRole, Fact } from "./universe";
+import type {
+  OutlineIconId,
+  WorkspaceCoverTheme,
+  WorkspaceIconMode,
+} from "./workspace-identity";
 
 export type QuickActionBehavior =
   | "interaction"
@@ -43,6 +48,9 @@ export type ActivityShortcut = {
 
 export type ActivityMeta = {
   icon?: string;
+  iconMode?: WorkspaceIconMode;
+  outlineIcon?: OutlineIconId;
+  coverTheme?: WorkspaceCoverTheme;
   color?: string;
   shortcuts?: ActivityShortcut[];
 };
@@ -317,21 +325,34 @@ export function buildQuickActionFact(params: {
   action: ActivityQuickAction;
   optionalNote?: string;
   count?: number;
+  durationMinutes?: number | null;
+  isRestDay?: boolean;
+  practiceType?: string;
 }): Fact & {
   quickActionId?: string;
   quickActionLabel?: string;
   resolvesVerificationOnly?: boolean;
 } {
-  const { activityName, activityKind, activityPaths, action, optionalNote } = params;
+  const { activityName, activityKind, activityPaths, action, optionalNote, isRestDay } = params;
+  const durationMinutes =
+    typeof params.durationMinutes === "number" &&
+    Number.isFinite(params.durationMinutes) &&
+    params.durationMinutes >= 1 &&
+    params.durationMinutes <= 600
+      ? Math.round(params.durationMinutes)
+      : null;
+  const practiceType = (params.practiceType || "").trim().slice(0, 60);
   const count = action.incrementCounter
     ? Math.max(1, Math.min(100, Math.floor(params.count || 1)))
     : 1;
   const note = (optionalNote || "").trim().slice(0, 240);
   const countText = count > 1 ? ` ${count} times` : "";
+  const durationText = durationMinutes ? ` (${durationMinutes} min)` : "";
+  const typeText = practiceType ? ` · ${practiceType}` : "";
   const quote = note
-    ? `${activityName}: ${action.label}${countText} — ${note}`
-    : `${activityName}: ${action.label}${countText}.`;
-  const summary = `${action.label}${countText}${note ? ` — ${note}` : ""}`;
+    ? `${activityName}: ${action.label}${countText}${durationText}${typeText} — ${note}`
+    : `${activityName}: ${action.label}${countText}${durationText}${typeText}.`;
+  const summary = `${action.label}${countText}${durationText}${typeText}${note ? ` — ${note}` : ""}`;
 
   let role: ActivityEventRole = "observation";
   let attention = true;
@@ -433,7 +454,7 @@ export function buildQuickActionFact(params: {
     ...(() => {
       const lbl = action.label.toLowerCase();
       const base = {
-        durationMinutes: null as number | null,
+        durationMinutes,
         recurrence: null,
         schedulingRequested: false,
         reminderRequested: false,
@@ -441,8 +462,20 @@ export function buildQuickActionFact(params: {
         historical: false,
         certainty: "explicit" as const,
       };
+      if (isRestDay || /\b(rest day|intentional rest|skipped|taking a break)\b/.test(lbl)) {
+        return {
+          semantics: {
+            ...base,
+            durationMinutes: null,
+            kind: "skipped" as const,
+            performed: false,
+            quantity: null,
+            unit: "",
+          },
+        };
+      }
       if (
-        /\b(practiced|practice|session|worked out|meditated)\b/.test(lbl) ||
+        /\b(practiced|practised|practice|session|worked out|meditated|i practised|i practiced)\b/.test(lbl) ||
         (activityKind.toLowerCase() === "learning" && /\blesson completed\b/.test(lbl))
       ) {
         return {

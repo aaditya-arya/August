@@ -16,9 +16,16 @@ import {
   Plus,
 } from "lucide-react";
 import { useBoard } from "@/components/WorkBoard";
-import { WorkspaceIcon } from "@/components/WorkspaceIcon";
+import {
+  WorkspaceIconPicker,
+  type WorkspaceIconSelection,
+} from "@/components/WorkspaceIconPicker";
 import { runUniverseAction, useActivities } from "@/lib/use-activity-hub";
 import { inferActivityWorkflow, waiting } from "@/lib/work";
+import {
+  formatWorkspaceDisplayTitle,
+  resolveWorkspaceIdentityMap,
+} from "@/lib/workspace-identity";
 import type { ActivitySummary } from "@august/shared";
 
 const VIEWS = [
@@ -57,6 +64,17 @@ export default function ActivitiesPage({
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
   const [newNature, setNewNature] = useState("project");
+  const identityMap = useMemo(() => resolveWorkspaceIdentityMap(activities), [activities]);
+
+  async function updateWorkspaceIcon(id: string, patch: WorkspaceIconSelection) {
+    setBusyId(id);
+    try {
+      await runUniverseAction("activity_meta", id, JSON.stringify(patch));
+      refresh();
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   const visible = useMemo(() => {
     return activities
@@ -123,17 +141,22 @@ export default function ActivitiesPage({
         key={a.id}
         className="relative py-4 flex items-center justify-between gap-4 group"
       >
-        <Link
-          href={`/activities/${encodeURIComponent(a.id)}`}
-          className="flex items-center gap-3.5 min-w-0 flex-1"
-        >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-subtle)] border border-border/60 text-muted group-hover:text-accent group-hover:border-accent/30 transition-colors">
-            <WorkspaceIcon activity={a} icon={a.icon} size={17} />
-          </span>
-          <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          <WorkspaceIconPicker
+            activity={a}
+            resolved={identityMap.get(a.id)}
+            size={18}
+            compact
+            disabled={busyId === a.id}
+            onSelect={(patch) => updateWorkspaceIcon(a.id, patch)}
+          />
+          <Link
+            href={`/activities/${encodeURIComponent(a.id)}`}
+            className="min-w-0 flex-1"
+          >
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-[16px] font-semibold text-foreground group-hover:text-accent transition-colors truncate">
-                {a.name}
+                {formatWorkspaceDisplayTitle(a.name)}
               </span>
               {a.lifecycle !== "active" && (
                 <span className="rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] capitalize text-muted shrink-0">
@@ -149,8 +172,8 @@ export default function ActivitiesPage({
             {statusLine && (
               <p className="text-sm text-muted truncate mt-0.5">{statusLine}</p>
             )}
-          </div>
-        </Link>
+          </Link>
+        </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="hidden sm:inline text-xs text-muted mr-1">

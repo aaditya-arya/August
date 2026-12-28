@@ -12,6 +12,12 @@ import {
   type ActivityQuickAction,
 } from "@/lib/quick-actions";
 import {
+  sanitizeCoverTheme,
+  sanitizeIconMode,
+  sanitizeOutlineIcon,
+  sanitizeSingleEmoji,
+} from "@/lib/workspace-identity";
+import {
   buildActivities,
   buildResumeContext,
   getActivityDetail,
@@ -104,6 +110,10 @@ function respondForView(
           hiddenFromHome,
           excludedFromDiscovery,
           icon,
+          iconMode,
+          outlineIcon,
+          coverTheme,
+          visualIdentity,
           color,
           sortOrder,
           shortcuts,
@@ -143,6 +153,10 @@ function respondForView(
           hiddenFromHome,
           excludedFromDiscovery,
           icon,
+          iconMode,
+          outlineIcon,
+          coverTheme,
+          visualIdentity,
           color,
           sortOrder,
           shortcuts,
@@ -542,6 +556,9 @@ async function handle(request: Request) {
           createFollowUp?: boolean;
           note?: string;
           count?: number;
+          durationMinutes?: number | null;
+          isRestDay?: boolean;
+          practiceType?: string;
           eventId?: string;
           occurredAt?: string;
         };
@@ -608,6 +625,11 @@ async function handle(request: Request) {
           action: normalized,
           optionalNote: payload.note,
           count,
+          durationMinutes:
+            typeof payload.durationMinutes === "number" ? payload.durationMinutes : null,
+          isRestDay: payload.isRestDay === true,
+          practiceType:
+            typeof payload.practiceType === "string" ? payload.practiceType : undefined,
         });
 
         // Zero LLM calls: persist source note + done job + structured fact directly!
@@ -670,6 +692,83 @@ async function handle(request: Request) {
           isMajorMilestone: ack.isMajorMilestone,
         });
       }
+      else if (action === "update_quick_action") {
+        if (!target.trim()) return invalid();
+        let payload: {
+          durationMinutes?: number | null;
+          note?: string;
+          practiceType?: string;
+        };
+        try {
+          payload = JSON.parse(value);
+        } catch {
+          return invalid();
+        }
+        if (!payload || typeof payload !== "object") return invalid();
+        const { data: existing, error: fetchErr } = await db
+          .from("universe_facts")
+          .select("id, note, fact")
+          .eq("id", target)
+          .eq("user_id", user)
+          .maybeSingle();
+        if (fetchErr || !existing || !existing.fact) return invalid();
+        const currentFact = existing.fact as Observation;
+        const nextDuration =
+          payload.durationMinutes === null
+            ? null
+            : typeof payload.durationMinutes === "number" &&
+                Number.isFinite(payload.durationMinutes) &&
+                payload.durationMinutes >= 1 &&
+                payload.durationMinutes <= 600
+              ? Math.round(payload.durationMinutes)
+              : currentFact.semantics?.durationMinutes ?? null;
+        const noteText =
+          typeof payload.note === "string" ? payload.note.trim().slice(0, 240) : "";
+        const practiceType =
+          typeof payload.practiceType === "string"
+            ? payload.practiceType.trim().slice(0, 60)
+            : "";
+        const baseLabel = currentFact.quickActionLabel || "Practised";
+        const durationText = nextDuration ? ` (${nextDuration} min)` : "";
+        const typeText = practiceType ? ` · ${practiceType}` : "";
+        const nextSummary = `${baseLabel}${durationText}${typeText}${noteText ? ` — ${noteText}` : ""}`;
+        const nextQuote = noteText
+          ? `${currentFact.name}: ${baseLabel}${durationText}${typeText} — ${noteText}`
+          : `${currentFact.name}: ${baseLabel}${durationText}${typeText}.`;
+        const updatedFact: Observation = {
+          ...currentFact,
+          summary: nextSummary,
+          quote: nextQuote,
+          ...(currentFact.semantics
+            ? {
+                semantics: {
+                  ...currentFact.semantics,
+                  durationMinutes: nextDuration,
+                },
+              }
+            : {}),
+        };
+        await db
+          .from("universe_facts")
+          .update({ fact: updatedFact })
+          .eq("id", target)
+          .eq("user_id", user)
+          .throwOnError();
+        if (existing.note) {
+          await db
+            .from("notes")
+            .update({ content: nextQuote })
+            .eq("id", existing.note)
+            .throwOnError();
+        }
+        return json({
+          ok: true,
+          observationId: target,
+          noteId: existing.note,
+          summary: nextSummary,
+          durationMinutes: nextDuration,
+        });
+      }
       else if (action === "activity_meta") {
         const item = world.items.find((i) => i.id === target);
         if (!item) return invalid();
@@ -681,7 +780,35 @@ async function handle(request: Request) {
         }
         if (!parsed || typeof parsed !== "object") return invalid();
         const clean: Record<string, unknown> = {};
-        if (typeof parsed.icon === "string") clean.icon = parsed.icon.trim().slice(0, 8);
+        if (typeof parsed.icon === "string") {
+          const trimmed = parsed.icon.trim();
+          if (!trimmed) {
+            clean.icon = "";
+          } else {
+            const cleanEmoji = sanitizeSingleEmoji(trimmed);
+            if (!cleanEmoji) return invalid();
+            clean.icon = cleanEmoji;
+          }
+        }
+        if (parsed.iconMode !== undefined) {
+          const cleanMode = sanitizeIconMode(parsed.iconMode);
+          if (!cleanMode) return invalid();
+          clean.iconMode = cleanMode;
+        }
+        if (typeof parsed.outlineIcon === "string") {
+          if (!parsed.outlineIcon.trim()) {
+            clean.outlineIcon = "";
+          } else {
+            const cleanOutline = sanitizeOutlineIcon(parsed.outlineIcon);
+            if (!cleanOutline) return invalid();
+            clean.outlineIcon = cleanOutline;
+          }
+        }
+        if (parsed.coverTheme !== undefined) {
+          const cleanCover = sanitizeCoverTheme(parsed.coverTheme);
+          if (!cleanCover) return invalid();
+          clean.coverTheme = cleanCover;
+        }
         if (typeof parsed.color === "string") clean.color = parsed.color.trim().slice(0, 20);
         if (Array.isArray(parsed.shortcuts)) clean.shortcuts = sanitizeShortcuts(parsed.shortcuts);
         await db
