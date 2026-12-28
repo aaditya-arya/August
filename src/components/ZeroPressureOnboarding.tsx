@@ -9,7 +9,6 @@ import {
   Eye,
   Loader2,
   PenLine,
-  Plus,
   Sparkles,
   X,
   Zap,
@@ -254,12 +253,6 @@ export function ZeroPressureOnboarding({
           Or start another way
         </p>
         <div className="flex flex-wrap gap-2">
-          <Link
-            href="/world"
-            className="august-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium"
-          >
-            <Plus size={13} /> Start an activity
-          </Link>
           <button
             type="button"
             onClick={onStartQuickCapture}

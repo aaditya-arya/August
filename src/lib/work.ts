@@ -141,9 +141,17 @@ export function inferActivityWorkflow(activity: ActivityWorkflowHint): Flow {
   ]
     .join(" ")
     .toLowerCase();
-  if (/\b(job search|job hunt|career|employment|recruit(?:ment|ing)?|job seeking)\b/.test(context))
+  // Do not force the job-search Career pipeline onto profile/account setup or freelance setup activities
+  const isProfileSetup =
+    /\b(profile\s+setup|freelancer\s+profile|upwork\s+profile|fiverr\s+profile|linkedin\s+profile|account\s+setup|creating\s+(?:a\s+|my\s+)?(?:\w+\s+){0,2}profile|setting\s+up\s+(?:a\s+|my\s+)?(?:\w+\s+){0,2}profile)\b/.test(
+      identity,
+    ) && !/\b(job\s+hunt|job\s+search|applications?|interviews?)\b/.test(identity);
+  if (isProfileSetup) return "General";
+  if (/\b(job search|job hunt|employment|recruit(?:ment|ing)?|job seeking)\b/.test(context))
     return "Career";
-  if (/\b(portfolio|invest(?:ment|ing)?|trading|stock market|commodit(?:y|ies)|brokerage)\b/.test(context))
+  if (/\b(career)\b/.test(context) && !/\b(profile|setup|verify|showcase|portfolio)\b/.test(identity))
+    return "Career";
+  if (/\b(portfolio|invest(?:ment|ing)?|trading|stock market|commodit(?:y|ies)|brokerage)\b/.test(context) && !/\b(freelanc\w*|showcase|3d)\b/.test(context))
     return "Markets";
   if (/\b(competition|contest|hackathon|tournament|submission|problem statement)\b/.test(context))
     return "Competition";

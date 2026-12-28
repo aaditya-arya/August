@@ -318,6 +318,13 @@ export function describeQuickAction(action: ActivityQuickAction): string {
 /**
  * Deterministically builds a Fact from a 1-tap quick action press — ZERO LLM calls needed!
  */
+export type PracticeCheckInState =
+  | "completed"
+  | "partial"
+  | "intentional_rest"
+  | "not_done"
+  | "later";
+
 export function buildQuickActionFact(params: {
   activityName: string;
   activityKind: string;
@@ -327,13 +334,15 @@ export function buildQuickActionFact(params: {
   count?: number;
   durationMinutes?: number | null;
   isRestDay?: boolean;
+  checkInState?: PracticeCheckInState;
+  skipReason?: string;
   practiceType?: string;
 }): Fact & {
   quickActionId?: string;
   quickActionLabel?: string;
   resolvesVerificationOnly?: boolean;
 } {
-  const { activityName, activityKind, activityPaths, action, optionalNote, isRestDay } = params;
+  const { activityName, activityKind, activityPaths, action, optionalNote, isRestDay, checkInState } = params;
   const durationMinutes =
     typeof params.durationMinutes === "number" &&
     Number.isFinite(params.durationMinutes) &&
@@ -342,6 +351,7 @@ export function buildQuickActionFact(params: {
       ? Math.round(params.durationMinutes)
       : null;
   const practiceType = (params.practiceType || "").trim().slice(0, 60);
+  const skipReason = (params.skipReason || "").trim().slice(0, 60);
   const count = action.incrementCounter
     ? Math.max(1, Math.min(100, Math.floor(params.count || 1)))
     : 1;
@@ -349,10 +359,10 @@ export function buildQuickActionFact(params: {
   const countText = count > 1 ? ` ${count} times` : "";
   const durationText = durationMinutes ? ` (${durationMinutes} min)` : "";
   const typeText = practiceType ? ` · ${practiceType}` : "";
-  const quote = note
-    ? `${activityName}: ${action.label}${countText}${durationText}${typeText} — ${note}`
-    : `${activityName}: ${action.label}${countText}${durationText}${typeText}.`;
-  const summary = `${action.label}${countText}${durationText}${typeText}${note ? ` — ${note}` : ""}`;
+  const reasonText = skipReason ? ` — ${skipReason}` : "";
+  const detailSuffix = note ? `${skipReason ? ` · ${note}` : ` — ${note}`}` : "";
+  const quote = `${activityName}: ${action.label}${countText}${durationText}${typeText}${reasonText}${detailSuffix}.`;
+  const summary = `${action.label}${countText}${durationText}${typeText}${reasonText}${detailSuffix}`;
 
   let role: ActivityEventRole = "observation";
   let attention = true;
@@ -462,7 +472,42 @@ export function buildQuickActionFact(params: {
         historical: false,
         certainty: "explicit" as const,
       };
-      if (isRestDay || /\b(rest day|intentional rest|skipped|taking a break)\b/.test(lbl)) {
+      if (checkInState === "later" || /\b(check in later|deferred today|later today)\b/.test(lbl)) {
+        return {
+          semantics: {
+            ...base,
+            durationMinutes: null,
+            kind: "deferred_today" as const,
+            performed: false,
+            quantity: null,
+            unit: "",
+          },
+        };
+      }
+      if (checkInState === "not_done" || /\b(not today|did not practise|didn'?t do it|not performed)\b/.test(lbl)) {
+        return {
+          semantics: {
+            ...base,
+            durationMinutes: null,
+            kind: "not_performed" as const,
+            performed: false,
+            quantity: null,
+            unit: "",
+          },
+        };
+      }
+      if (checkInState === "partial" || /\b(partial|partly|some of it)\b/.test(lbl)) {
+        return {
+          semantics: {
+            ...base,
+            kind: "partial_session" as const,
+            performed: true,
+            quantity: count,
+            unit: "sessions",
+          },
+        };
+      }
+      if (checkInState === "intentional_rest" || isRestDay || /\b(rest day|intentional rest|skipped|taking a break)\b/.test(lbl)) {
         return {
           semantics: {
             ...base,
@@ -475,7 +520,8 @@ export function buildQuickActionFact(params: {
         };
       }
       if (
-        /\b(practiced|practised|practice|session|worked out|meditated|i practised|i practiced)\b/.test(lbl) ||
+        checkInState === "completed" ||
+        /\b(practiced|practised|practice|session|worked out|meditated|i practised|i practiced|logged session|yes)\b/.test(lbl) ||
         (activityKind.toLowerCase() === "learning" && /\blesson completed\b/.test(lbl))
       ) {
         return {

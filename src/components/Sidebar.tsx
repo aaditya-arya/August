@@ -526,21 +526,13 @@ export function Sidebar() {
               </div>
 
               {/* PINNED — Direct 1-click Living Workspaces */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between px-3">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted/80">
-                    {usingAutoPinned ? "Workspaces" : "Pinned"}
-                  </span>
-                  <Link
-                    href="/world?new=1"
-                    title="New workspace"
-                    aria-label="New workspace"
-                    className="text-muted/70 hover:text-accent p-0.5 rounded transition-colors"
-                  >
-                    <Plus size={13} />
-                  </Link>
-                </div>
-                {pinnedWorkspaces.length > 0 ? (
+              {pinnedWorkspaces.length > 0 && (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between px-3">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted/80">
+                      {usingAutoPinned ? "Workspaces" : "Pinned"}
+                    </span>
+                  </div>
                   <div className="space-y-0.5">
                     {pinnedWorkspaces.map((ws) => {
                       const href = `/activities/${encodeURIComponent(ws.id)}`;
@@ -569,15 +561,8 @@ export function Sidebar() {
                       );
                     })}
                   </div>
-                ) : (
-                  <Link
-                    href="/world?new=1"
-                    className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs text-muted hover:text-accent hover:bg-[var(--surface-subtle)] transition-colors"
-                  >
-                    <Plus size={13} /> Start a workspace
-                  </Link>
-                )}
-              </div>
+                </div>
+              )}
 
               {/* PERSONAL — Interests, Learning & Responsibilities */}
               <div className="space-y-1">

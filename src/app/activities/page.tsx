@@ -13,7 +13,6 @@ import {
   Pause,
   Pin,
   Play,
-  Plus,
 } from "lucide-react";
 import { useBoard } from "@/components/WorkBoard";
 import {
@@ -21,7 +20,13 @@ import {
   type WorkspaceIconSelection,
 } from "@/components/WorkspaceIconPicker";
 import { runUniverseAction, useActivities } from "@/lib/use-activity-hub";
-import { inferActivityWorkflow, waiting } from "@/lib/work";
+import { useTasks } from "@/lib/use-tasks";
+import {
+  matchLinkedTasksForActivity,
+  resolveWorkspaceCapabilities,
+  summarizeWorkspaceProgress,
+  type WorkspaceCapabilityInput,
+} from "@/lib/workspace-capabilities";
 import {
   formatWorkspaceDisplayTitle,
   resolveWorkspaceIdentityMap,
@@ -42,29 +47,53 @@ function formatGap(days: number | null) {
   return `${days}d ago`;
 }
 
-function shorten(text: string, max = 96) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max - 1);
-  const idx = cut.lastIndexOf(" ");
-  return (idx > max * 0.55 ? cut.slice(0, idx) : cut).trim() + "…";
+function toCapabilityInput(a: ActivitySummary): WorkspaceCapabilityInput {
+  return {
+    id: a.id,
+    name: a.name,
+    description: a.description,
+    kind: a.kind,
+    nature: a.nature,
+    paths: a.paths,
+    readableSummary: a.readableSummary,
+    firstMentionedAt: a.firstMentionedAt,
+    recurrencePreference: a.recurrencePreference,
+    history: a.history || [],
+    lifecycle: a.lifecycle,
+    workspaceSections: a.workspaceSections,
+    quickActions: a.quickActions,
+    suggestedQuickActions: a.suggestedQuickActions,
+    gapDays: a.gapDays,
+    unresolvedIssueCount: a.unresolvedIssueCount,
+  };
 }
 
-export default function ActivitiesPage({
-  initialCreating = false,
-}: {
-  initialCreating?: boolean;
-}) {
+export default function ActivitiesPage() {
   const [view, setView] = useState<(typeof VIEWS)[number][0]>("active");
   const { activities, loading, error, refresh } = useActivities(true);
   const { board } = useBoard();
+  const { tasks } = useTasks();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const [creating, setCreating] = useState(initialCreating);
-  const [newName, setNewName] = useState("");
-  const [newDesc, setNewDesc] = useState("");
-  const [newNature, setNewNature] = useState("project");
-  const identityMap = useMemo(() => resolveWorkspaceIdentityMap(activities), [activities]);
+  const [today] = useState(() => new Date());
+
+  const timezone = useMemo(() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+      return "UTC";
+    }
+  }, []);
+
+  const identityMap = useMemo(
+    () => resolveWorkspaceIdentityMap(activities),
+    [activities],
+  );
+
+  const byId = useMemo(
+    () => new Map(activities.map((a) => [a.id, a])),
+    [activities],
+  );
 
   async function updateWorkspaceIcon(id: string, patch: WorkspaceIconSelection) {
     setBusyId(id);
@@ -124,17 +153,35 @@ export default function ActivitiesPage({
   }
 
   function renderRow(a: ActivitySummary, idx: number, list: ActivitySummary[]) {
-    const projectWork = board.items.filter((w) => w.project === a.id && w.state !== "Completed");
-    const needsCheck = projectWork.filter(waiting).length;
-    const flow = board.flows[a.id] || inferActivityWorkflow(a);
+    const capInput = toCapabilityInput(a);
+    const projectWork = board.items.filter((w) => w.project === a.id);
+    const linkedTasks = matchLinkedTasksForActivity(capInput, tasks);
+    const childActivities = a.childIds
+      .map((cid) => byId.get(cid))
+      .filter((c): c is ActivitySummary => Boolean(c));
+    const resolution = resolveWorkspaceCapabilities(capInput, {
+      boardItems: board.items,
+      linkedTasks,
+      childActivities,
+      explicitFlow: board.flows[a.id],
+    });
+    const snapshot = summarizeWorkspaceProgress(capInput, {
+      resolution,
+      workItems: projectWork,
+      linkedTasks,
+      childActivities,
+      timezone,
+      now: today,
+    });
 
-    const statusLine =
-      needsCheck > 0
-        ? `${needsCheck} ${needsCheck === 1 ? "item" : "items"} waiting for verification · ${projectWork.length} open`
-        : projectWork.length > 0
-          ? `${projectWork[0].title}${projectWork.length > 1 ? ` · +${projectWork.length - 1} more` : ""}`
-          : a.todayActionSummary ||
-            (a.description?.trim() ? shorten(a.description) : shorten(a.readableSummary || a.currentState || ""));
+    const badgeCls =
+      snapshot.tone === "sage"
+        ? "bg-[var(--sage-soft)] text-[var(--sage-ink)]"
+        : snapshot.tone === "amber"
+          ? "bg-amber-500/12 text-amber-700 dark:text-amber-300"
+          : snapshot.tone === "accent"
+            ? "bg-[var(--accent-soft)] text-accent"
+            : "bg-[var(--surface-subtle)] text-muted";
 
     return (
       <div
@@ -158,25 +205,40 @@ export default function ActivitiesPage({
               <span className="text-[16px] font-semibold text-foreground group-hover:text-accent transition-colors truncate">
                 {formatWorkspaceDisplayTitle(a.name)}
               </span>
-              {a.lifecycle !== "active" && (
+              {a.lifecycle !== "active" && a.lifecycle !== "ongoing" as string && (
                 <span className="rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] capitalize text-muted shrink-0">
                   {a.lifecycle}
                 </span>
               )}
-              {flow !== "General" && (
-                <span className="hidden sm:inline text-[11px] text-muted/75 shrink-0">
-                  {flow}
+              {snapshot.badgeText && (
+                <span className={`hidden sm:inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium shrink-0 ${badgeCls}`}>
+                  {snapshot.badgeText}
                 </span>
               )}
             </div>
-            {statusLine && (
-              <p className="text-sm text-muted truncate mt-0.5">{statusLine}</p>
-            )}
+            <div className="flex items-center gap-2.5 mt-0.5 min-w-0">
+              <p className="text-sm text-muted truncate">{snapshot.statusLine}</p>
+              {snapshot.progressFraction && snapshot.progressFraction.total > 0 && (
+                <div
+                  aria-hidden="true"
+                  className="hidden sm:block h-1.5 w-14 rounded-full bg-[var(--surface-subtle)] overflow-hidden shrink-0"
+                >
+                  <div
+                    className="h-full rounded-full bg-accent transition-[width] duration-300"
+                    style={{
+                      width: `${Math.round(
+                        (snapshot.progressFraction.done / snapshot.progressFraction.total) * 100,
+                      )}%`,
+                    }}
+                  />
+                </div>
+              )}
+            </div>
           </Link>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="hidden sm:inline text-xs text-muted mr-1">
+          <span className="hidden sm:inline text-xs text-muted mr-1 tabular-nums">
             {formatGap(a.gapDays)}
           </span>
           <button
@@ -309,95 +371,14 @@ export default function ActivitiesPage({
 
   return (
     <div className="mx-auto w-full max-w-[900px] px-6 py-8 md:px-10 md:py-11 space-y-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-3xl md:text-[42px] leading-tight font-serif font-medium text-foreground tracking-tight">
-            My World
-          </h1>
-          <p className="text-sm text-muted">
-            Your living workspaces. Pin the ones you use daily to keep them in the sidebar.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setCreating((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white dark:text-background cursor-pointer hover:opacity-95"
-        >
-          <Plus size={15} /> New workspace
-        </button>
+      <header className="space-y-1">
+        <h1 className="text-3xl md:text-[42px] leading-tight font-serif font-medium text-foreground tracking-tight">
+          My World
+        </h1>
+        <p className="text-sm text-muted">
+          Everything you&apos;re pursuing, established automatically from your writing and updates.
+        </p>
       </header>
-
-      {creating && (
-        <div className="rounded-2xl border border-border bg-surface p-5 space-y-4">
-          <p className="text-sm font-semibold text-foreground">Create a living workspace</p>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!newName.trim()) return;
-              setBusyId("create");
-              try {
-                await runUniverseAction(
-                  "create_activity",
-                  "",
-                  JSON.stringify({
-                    name: newName.trim(),
-                    description: newDesc.trim(),
-                    nature: newNature,
-                  }),
-                );
-                setNewName("");
-                setNewDesc("");
-                setCreating(false);
-                refresh();
-              } finally {
-                setBusyId(null);
-              }
-            }}
-            className="grid grid-cols-1 md:grid-cols-3 gap-3"
-          >
-            <input
-              type="text"
-              autoFocus
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Workspace name (e.g. GestureOS, Job search)"
-              maxLength={80}
-              required
-              className="rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-accent"
-            />
-            <input
-              type="text"
-              value={newDesc}
-              onChange={(e) => setNewDesc(e.target.value)}
-              placeholder="One-line purpose (optional)"
-              maxLength={240}
-              className="rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-accent"
-            />
-            <div className="flex gap-2">
-              <select
-                value={newNature}
-                onChange={(e) => setNewNature(e.target.value)}
-                aria-label="Workspace type"
-                className="flex-1 rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none"
-              >
-                <option value="project">Project</option>
-                <option value="ongoing_activity">Ongoing activity</option>
-                <option value="long_term_ambition">Ambition</option>
-                <option value="temporary_responsibility">Responsibility</option>
-                <option value="research">Research / Learning</option>
-                <option value="interest">Personal interest</option>
-              </select>
-              <button
-                type="submit"
-                disabled={busyId === "create" || !newName.trim()}
-                className="rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white dark:text-background cursor-pointer disabled:opacity-40"
-              >
-                Create
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
 
       {/* Single clean filter strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
@@ -451,7 +432,7 @@ export default function ActivitiesPage({
             <section className="space-y-2">
               {pinnedList.length > 0 && (
                 <h2 className="text-xs font-semibold uppercase tracking-[0.1em] text-muted">
-                  Other active workspaces
+                  Active pursuits
                 </h2>
               )}
               <div className="divide-y divide-border/70 border-y border-border/70">
@@ -463,7 +444,13 @@ export default function ActivitiesPage({
       ) : (
         <div className="rounded-2xl border border-dashed border-border p-10 text-center text-sm text-muted flex flex-col items-center gap-3">
           <Activity size={22} className="text-accent/70" />
-          <p>Nothing here yet. Mention a project in Quick Capture or create a workspace above.</p>
+          <p>
+            Workspaces appear automatically as you write in{" "}
+            <Link href="/journal" className="text-accent hover:underline">
+              Journal
+            </Link>{" "}
+            or drop a note in Quick Capture.
+          </p>
         </div>
       )}
     </div>

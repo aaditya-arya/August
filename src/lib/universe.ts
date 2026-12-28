@@ -63,6 +63,7 @@ export type SemanticEventKind =
   | "commitment"
   | "tentative_intention"
   | "practice_session"
+  | "partial_session"
   | "action_performed"
   | "effort"
   | "outcome"
@@ -72,6 +73,8 @@ export type SemanticEventKind =
   | "observation"
   | "experience"
   | "skipped"
+  | "not_performed"
+  | "deferred_today"
   | "lifecycle_change"
   | "schedule_request"
   | "reminder_request";
@@ -547,10 +550,10 @@ function sanitizeOptionalFactFields(fact: Fact) {
 }
 
 const SEMANTIC_EVENT_KINDS = new Set<SemanticEventKind>([
-  "decision", "aspiration", "commitment", "tentative_intention", "practice_session",
+  "decision", "aspiration", "commitment", "tentative_intention", "practice_session", "partial_session",
   "action_performed", "effort", "outcome", "resolution", "reported_unverified",
-  "learning", "observation", "experience", "skipped", "lifecycle_change",
-  "schedule_request", "reminder_request",
+  "learning", "observation", "experience", "skipped", "not_performed", "deferred_today",
+  "lifecycle_change", "schedule_request", "reminder_request",
 ]);
 
 export function normalizeSemanticDetails(value: unknown): SemanticDetails | null {
@@ -572,7 +575,7 @@ export function normalizeSemanticDetails(value: unknown): SemanticDetails | null
         flexibilityNote: typeof recurrence.flexibilityNote === "string" ? recurrence.flexibilityNote.trim().slice(0, 160) : "",
       }
     : null;
-  const isPractice = raw.kind === "practice_session";
+  const isPractice = raw.kind === "practice_session" || raw.kind === "partial_session";
   return {
     kind: raw.kind as SemanticEventKind,
     performed: isPractice && raw.performed === true,

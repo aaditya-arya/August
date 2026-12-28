@@ -10,7 +10,7 @@ function WorldContent() {
   if (params.get("tab") === "universe") {
     return <UniversePage />;
   }
-  return <ActivitiesPage initialCreating={params.get("new") === "1"} />;
+  return <ActivitiesPage />;
 }
 
 export default function WorldPage() {

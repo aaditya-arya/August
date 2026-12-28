@@ -397,6 +397,9 @@ export type ActivitySummary = {
   childIds: string[];
   relatedEntities: string[];
   isLegacy?: boolean;
+  workspaceSections?: WorkspaceSection[];
+  history?: ActivityHistoryEntry[];
+  unresolvedIssueCount?: number;
 };
 
 export type ActivityRecord = ActivitySummary & {

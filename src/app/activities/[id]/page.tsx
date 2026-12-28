@@ -29,6 +29,7 @@ import { CustomActionBuilder } from "@/components/CustomActionBuilder";
 import { ActivityProgressCard } from "@/components/ActivityProgressCard";
 import { LivingWorkspace } from "@/components/LivingWorkspace";
 import { PracticeWorkspace } from "@/components/PracticeWorkspace";
+import { SetupWorkspace } from "@/components/SetupWorkspace";
 import {
   WorkspaceIconPicker,
   type WorkspaceIconSelection,
@@ -41,7 +42,10 @@ import {
   useActivityDetail,
 } from "@/lib/use-activity-hub";
 import { inferQuickActionFromLabel, type ActivityQuickAction } from "@/lib/quick-actions";
-import { isRecurringPracticeActivity } from "@/lib/practice-workspace";
+import {
+  matchLinkedTasksForActivity,
+  resolveWorkspaceCapabilities,
+} from "@/lib/workspace-capabilities";
 import {
   formatWorkspaceDisplayTitle,
   resolveWorkspaceIdentityMap,
@@ -367,8 +371,35 @@ export default function ActivityDetailPage({
   const activeFlow = board.flows[activity.id] || inferActivityWorkflow(activity);
   const resolvedIdentity = identityMap.get(activity.id);
 
-  // Dynamically select the progressive recurring-practice experience when capabilities match
-  if (isRecurringPracticeActivity(activity, board.items, board.flows[activity.id])) {
+  // Separate life area, objective, phase, and composable capabilities (never category-only!)
+  const linkedTasks = matchLinkedTasksForActivity(activity, tasks);
+  const resolution = resolveWorkspaceCapabilities(activity, {
+    boardItems: board.items,
+    linkedTasks,
+    childActivities: children,
+    explicitFlow: board.flows[activity.id],
+  });
+
+  if (resolution.primaryLayout === "setup") {
+    return (
+      <SetupWorkspace
+        activity={activity}
+        parent={parent}
+        childrenActivities={children}
+        linkedTasks={linkedTasks as typeof tasks}
+        resolution={resolution}
+        resolvedIdentity={resolvedIdentity}
+        onRefresh={refresh}
+        onTaskToggle={async (taskId, patch) => {
+          await updateTask(taskId, patch);
+          refresh();
+        }}
+        onSwitchToProjectLayout={() => void switchWorkflow("Software")}
+      />
+    );
+  }
+
+  if (resolution.primaryLayout === "practice") {
     return (
       <PracticeWorkspace
         activity={activity}

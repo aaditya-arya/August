@@ -136,6 +136,9 @@ function respondForView(
           childIds,
           relatedEntities,
           isLegacy,
+          workspaceSections,
+          history,
+          unresolvedIssues,
         }) => ({
           id,
           name,
@@ -179,6 +182,9 @@ function respondForView(
           childIds,
           relatedEntities,
           isLegacy,
+          workspaceSections,
+          history: history.slice(-40),
+          unresolvedIssueCount: unresolvedIssues.length,
         }),
       );
     return json({ activities, ...sampleFlag });
@@ -558,6 +564,8 @@ async function handle(request: Request) {
           count?: number;
           durationMinutes?: number | null;
           isRestDay?: boolean;
+          checkInState?: "completed" | "partial" | "intentional_rest" | "not_done" | "later";
+          skipReason?: string;
           practiceType?: string;
           eventId?: string;
           occurredAt?: string;
@@ -628,6 +636,16 @@ async function handle(request: Request) {
           durationMinutes:
             typeof payload.durationMinutes === "number" ? payload.durationMinutes : null,
           isRestDay: payload.isRestDay === true,
+          checkInState:
+            payload.checkInState === "completed" ||
+            payload.checkInState === "partial" ||
+            payload.checkInState === "intentional_rest" ||
+            payload.checkInState === "not_done" ||
+            payload.checkInState === "later"
+              ? payload.checkInState
+              : undefined,
+          skipReason:
+            typeof payload.skipReason === "string" ? payload.skipReason : undefined,
           practiceType:
             typeof payload.practiceType === "string" ? payload.practiceType : undefined,
         });
@@ -698,6 +716,8 @@ async function handle(request: Request) {
           durationMinutes?: number | null;
           note?: string;
           practiceType?: string;
+          checkInState?: "completed" | "partial" | "intentional_rest" | "not_done" | "later";
+          skipReason?: string;
         };
         try {
           payload = JSON.parse(value);
@@ -724,26 +744,56 @@ async function handle(request: Request) {
               : currentFact.semantics?.durationMinutes ?? null;
         const noteText =
           typeof payload.note === "string" ? payload.note.trim().slice(0, 240) : "";
+        const skipReason =
+          typeof payload.skipReason === "string" ? payload.skipReason.trim().slice(0, 60) : "";
         const practiceType =
           typeof payload.practiceType === "string"
             ? payload.practiceType.trim().slice(0, 60)
             : "";
-        const baseLabel = currentFact.quickActionLabel || "Practised";
-        const durationText = nextDuration ? ` (${nextDuration} min)` : "";
+
+        let nextSemanticKind = currentFact.semantics?.kind;
+        let nextPerformed = currentFact.semantics?.performed ?? false;
+        let nextLabel = currentFact.quickActionLabel || "Practised";
+        if (payload.checkInState === "intentional_rest") {
+          nextSemanticKind = "skipped";
+          nextPerformed = false;
+          nextLabel = "Rest day";
+        } else if (payload.checkInState === "not_done") {
+          nextSemanticKind = "not_performed";
+          nextPerformed = false;
+          nextLabel = "Not today";
+        } else if (payload.checkInState === "later") {
+          nextSemanticKind = "deferred_today";
+          nextPerformed = false;
+          nextLabel = "Later";
+        } else if (payload.checkInState === "partial") {
+          nextSemanticKind = "partial_session";
+          nextPerformed = true;
+          nextLabel = "Partial session";
+        } else if (payload.checkInState === "completed") {
+          nextSemanticKind = "practice_session";
+          nextPerformed = true;
+          nextLabel = "Practised";
+        }
+
+        const durationText = nextDuration && nextPerformed ? ` (${nextDuration} min)` : "";
         const typeText = practiceType ? ` · ${practiceType}` : "";
-        const nextSummary = `${baseLabel}${durationText}${typeText}${noteText ? ` — ${noteText}` : ""}`;
-        const nextQuote = noteText
-          ? `${currentFact.name}: ${baseLabel}${durationText}${typeText} — ${noteText}`
-          : `${currentFact.name}: ${baseLabel}${durationText}${typeText}.`;
+        const reasonText = skipReason ? ` — ${skipReason}` : "";
+        const noteSuffix = noteText ? (skipReason ? ` · ${noteText}` : ` — ${noteText}`) : "";
+        const nextSummary = `${nextLabel}${durationText}${typeText}${reasonText}${noteSuffix}`;
+        const nextQuote = `${currentFact.name}: ${nextLabel}${durationText}${typeText}${reasonText}${noteSuffix}.`;
         const updatedFact: Observation = {
           ...currentFact,
+          quickActionLabel: nextLabel,
           summary: nextSummary,
           quote: nextQuote,
-          ...(currentFact.semantics
+          ...(currentFact.semantics && nextSemanticKind
             ? {
                 semantics: {
                   ...currentFact.semantics,
-                  durationMinutes: nextDuration,
+                  kind: nextSemanticKind,
+                  performed: nextPerformed,
+                  durationMinutes: nextPerformed ? nextDuration : null,
                 },
               }
             : {}),

@@ -12,6 +12,7 @@ import {
   ChevronDown,
   ChevronUp,
   Image as ImageIcon,
+  MessageSquare,
   MoreHorizontal,
   Pause,
   Pencil,
@@ -33,6 +34,7 @@ import {
 } from "@/lib/use-activity-hub";
 import {
   buildPracticeGardenModel,
+  SKIP_REASON_OPTIONS,
   type PracticeGardenModel,
 } from "@/lib/practice-workspace";
 import {
@@ -163,7 +165,6 @@ function PracticeCoverArt({ theme }: { theme: WorkspaceCoverTheme }) {
     );
   }
 
-  // Warm linen
   return (
     <svg
       viewBox="0 0 960 180"
@@ -191,7 +192,8 @@ type JustLoggedSession = {
   observationId: string;
   noteId?: string;
   dayKey: string;
-  isRestDay: boolean;
+  kind: "completed" | "partial" | "intentional_rest" | "not_done" | "later";
+  reason: string;
   durationMinutes: number | null;
   note: string;
   acknowledgement: string;
@@ -244,15 +246,18 @@ export function PracticeWorkspace({
   const [customDurationOpen, setCustomDurationOpen] = useState(false);
   const [customDurationInput, setCustomDurationInput] = useState("");
   const [sessionNoteDraft, setSessionNoteDraft] = useState("");
+  const [feelingOpen, setFeelingOpen] = useState(false);
   const [earlierOpen, setEarlierOpen] = useState(false);
   const [earlierDate, setEarlierDate] = useState(() => model.todayKey);
   const [openQuoteId, setOpenQuoteId] = useState<string | null>(null);
   const [showSecondaryCapture, setShowSecondaryCapture] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [dismissedPattern, setDismissedPattern] = useState(false);
 
   const coverTheme: WorkspaceCoverTheme =
     activity.coverTheme || model.metaphor.defaultCover;
   const displayTitle = formatWorkspaceDisplayTitle(activity.name);
+  const isHealth = model.metaphor.isHealthRoutine;
 
   async function saveMeta(patch: Record<string, unknown>) {
     setBusy(true);
@@ -307,44 +312,84 @@ export function PracticeWorkspace({
 
   function occurredAtForDayKey(dayKey: string): string {
     if (dayKey === model.todayKey) return new Date().toISOString();
-    // Midday local-safe timestamp so the date stays firmly on dayKey across timezones
     return `${dayKey}T12:00:00.000Z`;
   }
 
-  async function recordPractice(targetDayKey = model.todayKey) {
+  async function recordCheckIn(
+    mode: "completed" | "partial" | "intentional_rest" | "not_done" | "later",
+    targetDayKey = model.todayKey,
+    skipReason?: string,
+  ) {
     if (busy) return;
     setBusy(true);
     setNotice(null);
     setEarlierOpen(false);
+    setFeelingOpen(false);
     try {
-      const eventId = `${activity.id}:practice:${targetDayKey}:${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const label =
+        mode === "completed"
+          ? isHealth
+            ? "Session recorded"
+            : "Practised"
+          : mode === "partial"
+            ? "Partial session"
+            : mode === "intentional_rest"
+              ? "Rest day"
+              : mode === "later"
+                ? "Later"
+                : "Not today";
+
+      const eventId = `${activity.id}:${mode}:${targetDayKey}:${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const res = await runUniverseAction(
         "quick_action_log",
         activity.id,
         JSON.stringify({
-          actionId: "practice_session",
-          label: model.metaphor.practisedLabel,
-          behavior: "interaction",
-          incrementCounter: true,
+          actionId: mode === "completed" ? "practice_session" : mode,
+          label,
+          behavior: mode === "completed" || mode === "partial" ? "interaction" : "observation",
+          incrementCounter: mode === "completed" || mode === "partial",
+          checkInState: mode,
+          skipReason,
           count: 1,
           eventId,
           occurredAt: occurredAtForDayKey(targetDayKey),
         }),
       );
-      setRecentlyBloomedDay(targetDayKey);
-      const isFirstEver = model.totalSessions === 0;
+
+      if (mode === "completed" || mode === "partial") {
+        setRecentlyBloomedDay(targetDayKey);
+      } else {
+        setRecentlyBloomedDay(null);
+      }
+
+      const ack =
+        mode === "completed"
+          ? model.totalSessions === 0
+            ? isHealth
+              ? "First session recorded."
+              : "First practice recorded."
+            : targetDayKey === model.todayKey
+              ? "Session recorded for today."
+              : `Session recorded for ${targetDayKey}.`
+          : mode === "partial"
+            ? "Partial session recorded."
+            : mode === "intentional_rest"
+              ? "Rest day recorded."
+              : mode === "later"
+                ? "Left open for later today."
+                : targetDayKey === model.todayKey
+                  ? "No practice recorded for today."
+                  : `Marked not practised for ${targetDayKey}.`;
+
       setJustLogged({
         observationId: typeof res?.observationId === "string" ? res.observationId : "",
         noteId: typeof res?.noteId === "string" ? res.noteId : undefined,
         dayKey: targetDayKey,
-        isRestDay: false,
+        kind: mode,
+        reason: skipReason || "",
         durationMinutes: null,
         note: "",
-        acknowledgement: isFirstEver
-          ? `First practice recorded. Your first ${model.metaphor.key === "lotus" ? "lotus" : "bloom"} is open.`
-          : targetDayKey === model.todayKey
-            ? "Practice recorded for today."
-            : `Practice recorded for ${targetDayKey}.`,
+        acknowledgement: ack,
       });
       setSessionNoteDraft("");
       setCustomDurationOpen(false);
@@ -356,71 +401,37 @@ export function PracticeWorkspace({
     }
   }
 
-  async function recordRestDay(targetDayKey = model.todayKey) {
-    if (busy) return;
-    setBusy(true);
-    setNotice(null);
-    setEarlierOpen(false);
-    try {
-      const eventId = `${activity.id}:rest:${targetDayKey}:${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const res = await runUniverseAction(
-        "quick_action_log",
-        activity.id,
-        JSON.stringify({
-          actionId: "rest_day",
-          label: "Rest day",
-          behavior: "observation",
-          isRestDay: true,
-          count: 1,
-          eventId,
-          occurredAt: occurredAtForDayKey(targetDayKey),
-        }),
-      );
-      setJustLogged({
-        observationId: typeof res?.observationId === "string" ? res.observationId : "",
-        noteId: typeof res?.noteId === "string" ? res.noteId : undefined,
-        dayKey: targetDayKey,
-        isRestDay: true,
-        durationMinutes: null,
-        note: "",
-        acknowledgement:
-          targetDayKey === model.todayKey
-            ? "Rest day noted. Nothing resets — come back whenever you're ready."
-            : `Rest day noted for ${targetDayKey}.`,
-      });
-      notifyUniverseUpdated();
-      onRefresh();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function attachSessionDetails(nextDuration: number | null, nextNote: string) {
-    if (!justLogged?.observationId || busy) return;
+  async function updateEntryDetails(
+    observationId: string,
+    patch: {
+      durationMinutes?: number | null;
+      note?: string;
+      checkInState?: "completed" | "partial" | "intentional_rest" | "not_done" | "later";
+      skipReason?: string;
+    },
+    ackText?: string,
+  ) {
+    if (!observationId || busy) return;
     setBusy(true);
     try {
-      await runUniverseAction(
-        "update_quick_action",
-        justLogged.observationId,
-        JSON.stringify({
-          durationMinutes: nextDuration,
-          note: nextNote.trim(),
-        }),
-      );
-      setJustLogged((prev) =>
-        prev
-          ? {
-              ...prev,
-              durationMinutes: nextDuration,
-              note: nextNote.trim(),
-              acknowledgement: nextDuration
-                ? `Saved — ${nextDuration} min recorded.`
-                : nextNote.trim()
-                  ? "Saved your session note."
-                  : prev.acknowledgement,
-            }
-          : null,
-      );
+      await runUniverseAction("update_quick_action", observationId, JSON.stringify(patch));
+      if (justLogged && justLogged.observationId === observationId) {
+        setJustLogged((prev) =>
+          prev
+            ? {
+                ...prev,
+                kind: patch.checkInState || prev.kind,
+                reason: patch.skipReason ?? prev.reason,
+                durationMinutes:
+                  patch.durationMinutes !== undefined ? patch.durationMinutes : prev.durationMinutes,
+                note: patch.note !== undefined ? patch.note : prev.note,
+                acknowledgement: ackText || prev.acknowledgement,
+              }
+            : null,
+        );
+      } else if (ackText) {
+        setNotice(ackText);
+      }
       setCustomDurationOpen(false);
       notifyUniverseUpdated();
       onRefresh();
@@ -448,7 +459,32 @@ export function PracticeWorkspace({
     }
   }
 
-  const showCumulativeSection = model.stage === "repeated" || model.stage === "established";
+  const showCumulativeSection =
+    !isHealth && (model.stage === "repeated" || model.stage === "established");
+
+  // Clear responsibility per section:
+  // Header = why it exists | Today = what happened today | Progress = over time | History = events | Original note = verbatim quote
+  const todayHeading = isHealth
+    ? model.practisedToday
+      ? model.totalSessions === 1
+        ? "You recorded your first session today."
+        : `Today's sessions — ${model.todaySessionCount}`
+      : model.notDoneToday
+        ? "No session recorded today."
+        : model.laterToday
+          ? "Check-in saved for later today."
+          : model.metaphor.promptTitle
+    : model.practisedToday
+      ? "Practised today."
+      : model.partialToday
+        ? "Partial session recorded today."
+        : model.restedToday
+          ? "Rest day recorded today."
+          : model.notDoneToday
+            ? "No practice recorded for today."
+            : model.laterToday
+              ? "Check-in saved for later today."
+              : model.metaphor.promptTitle;
 
   return (
     <div className="mx-auto w-full max-w-[820px] px-5 py-6 md:px-10 md:py-9 space-y-7">
@@ -529,7 +565,7 @@ export function PracticeWorkspace({
               }}
               className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-[var(--surface-subtle)] cursor-pointer"
             >
-              <Pencil size={14} /> Edit intention
+              <Pencil size={14} /> Edit purpose
             </button>
             {onSwitchToProjectLayout && (
               <button
@@ -585,7 +621,7 @@ export function PracticeWorkspace({
         )}
       </div>
 
-      {/* Optional Compact Panoramic Cover (stays compact so primary action is above the fold) */}
+      {/* Optional Compact Panoramic Cover */}
       {coverTheme !== "none" && (
         <div className="group relative h-24 sm:h-28 w-full overflow-hidden rounded-3xl border border-border/60">
           <div className="w-full h-full dark:opacity-75 transition-opacity">
@@ -633,7 +669,7 @@ export function PracticeWorkspace({
         </div>
       )}
 
-      {/* Calm Personal Identity Header */}
+      {/* HEADER — Why this activity exists (single activity-specific line) */}
       <header className="space-y-2.5">
         <div className="flex items-start gap-3.5">
           <WorkspaceIconPicker
@@ -703,7 +739,7 @@ export function PracticeWorkspace({
                     setIntentionDraft(model.intention.subtitle);
                     setEditingIntention(true);
                   }}
-                  title="Click to edit your intention"
+                  title="Click to edit purpose"
                   className="text-[15.5px] text-muted leading-relaxed cursor-text hover:text-foreground/85 transition-colors"
                 >
                   {model.intention.subtitle}
@@ -730,7 +766,7 @@ export function PracticeWorkspace({
         </div>
       </header>
 
-      {/* State E: Warm Welcome-Back Banner after an absence (>= 5 days) */}
+      {/* State E: Welcome Back Banner after absence (non-health habits only or calm wording) */}
       {model.isReturningAfterAbsence && model.welcomeBackMessage && (
         <section
           aria-label="Welcome back"
@@ -741,65 +777,198 @@ export function PracticeWorkspace({
         </section>
       )}
 
-      {/* Primary Daily Interaction — Above the Fold, One Click */}
+      {/* Voluntary Forgot-Pattern Insight (ONLY when user explicitly picked "Forgot" >= 3 times) */}
+      {model.patternNotice && !dismissedPattern && (
+        <section
+          aria-label="Pattern observation"
+          className="rounded-3xl bg-[var(--accent-soft)]/45 border border-accent/20 px-5 py-4 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium text-foreground">{model.patternNotice.headline}</p>
+            <p className="text-xs text-muted">{model.patternNotice.suggestion}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/tasks"
+              className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-background"
+            >
+              Set reminder
+            </Link>
+            <button
+              type="button"
+              onClick={() => setDismissedPattern(true)}
+              className="rounded-xl px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
+            >
+              Not now
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* TODAY — What happened today & immediate primary action */}
       <section
-        aria-label="Daily practice check-in"
+        aria-label="Today"
         className="rounded-3xl border border-border/80 bg-surface p-5 md:p-6 shadow-[var(--paper-shadow)] space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-0.5">
             <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-muted">
-              {format(today, "EEEE, d MMMM")}
+              Today · {format(today, "d MMMM")}
             </p>
             <h2 className="text-xl md:text-[22px] font-serif font-medium text-foreground">
-              {model.practisedToday
-                ? `You ${model.metaphor.unitVerb} today`
-                : model.restedToday
-                  ? "Rest day recorded for today"
-                  : model.metaphor.promptTitle}
+              {todayHeading}
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void recordPractice(model.todayKey)}
-              className="inline-flex items-center gap-2 rounded-2xl bg-accent px-5 py-2.5 text-sm font-semibold text-white dark:text-background hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50"
-            >
-              <span aria-hidden="true">{model.metaphor.bloomSymbol}</span>
-              {model.practisedToday
-                ? "Log another session"
-                : model.restedToday
-                  ? `${model.metaphor.practisedLabel} anyway`
-                  : model.metaphor.practisedLabel}
-            </button>
-
-            {!model.practisedToday && !model.restedToday && (
+          <div className="flex flex-wrap items-center gap-2">
+            {isHealth ? (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void recordCheckIn("completed", model.todayKey)}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-accent px-4 py-2.5 text-sm font-semibold text-white dark:text-background hover:opacity-95 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <Plus size={14} />
+                  {model.practisedToday ? "Log another session" : "Log session"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setFeelingOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-border bg-[var(--surface-subtle)]/70 px-4 py-2.5 text-sm font-medium text-foreground/85 hover:border-accent/45 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <MessageSquare size={14} /> Record how I felt
+                </button>
+              </>
+            ) : model.practisedToday || model.partialToday ? (
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void recordRestDay(model.todayKey)}
-                className="inline-flex items-center gap-1.5 rounded-2xl border border-border bg-[var(--surface-subtle)]/70 px-4 py-2.5 text-sm font-medium text-foreground/85 hover:border-accent/45 hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
+                onClick={() => void recordCheckIn("completed", model.todayKey)}
+                className="inline-flex items-center gap-2 rounded-2xl border border-border bg-[var(--surface-subtle)]/80 px-4 py-2.5 text-sm font-medium text-foreground hover:border-accent/45 transition-colors cursor-pointer disabled:opacity-50"
               >
-                <span aria-hidden="true">{model.metaphor.restSymbol}</span>
-                {model.metaphor.restLabel}
+                <Plus size={14} /> Log another session
               </button>
+            ) : model.notDoneToday || model.restedToday ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void recordCheckIn("completed", model.todayKey)}
+                className="inline-flex items-center gap-1.5 rounded-2xl border border-border bg-[var(--surface-subtle)]/80 px-4 py-2.5 text-sm font-medium text-foreground hover:border-accent/45 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Log a session
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void recordCheckIn("completed", model.todayKey)}
+                  className="inline-flex items-center gap-1.5 rounded-2xl bg-accent px-5 py-2.5 text-sm font-semibold text-white dark:text-background hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {model.metaphor.practisedLabel}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void recordCheckIn("not_done", model.todayKey)}
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-border bg-[var(--surface-subtle)]/70 px-4 py-2.5 text-sm font-medium text-foreground/85 hover:border-accent/45 hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {model.metaphor.notTodayLabel}
+                </button>
+                {!model.laterToday && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void recordCheckIn("later", model.todayKey)}
+                    className="inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2.5 text-sm font-medium text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {model.metaphor.laterLabel}
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
 
-        {/* Immediate Post-Tap Feedback + Optional Duration & Note (Never Forced!) */}
+        {/* Optional "Record how I felt" drawer for health exercises */}
+        {feelingOpen && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!sessionNoteDraft.trim()) return;
+              if (model.todayObservationId && model.practisedToday) {
+                await updateEntryDetails(
+                  model.todayObservationId,
+                  { note: sessionNoteDraft.trim() },
+                  "Observation saved.",
+                );
+              } else {
+                const res = await runUniverseAction(
+                  "quick_action_log",
+                  activity.id,
+                  JSON.stringify({
+                    actionId: "observation",
+                    label: "Observation",
+                    behavior: "observation",
+                    note: sessionNoteDraft.trim(),
+                    eventId: `${activity.id}:obs:${Date.now()}`,
+                    occurredAt: new Date().toISOString(),
+                  }),
+                );
+                if (res?.ok) {
+                  setNotice("Observation saved.");
+                  notifyUniverseUpdated();
+                  onRefresh();
+                }
+              }
+              setSessionNoteDraft("");
+              setFeelingOpen(false);
+            }}
+            className="rounded-2xl bg-[var(--surface-subtle)]/75 border border-border/60 p-3.5 flex flex-wrap items-center gap-2"
+          >
+            <input
+              type="text"
+              autoFocus
+              value={sessionNoteDraft}
+              onChange={(e) => setSessionNoteDraft(e.target.value)}
+              placeholder="How did you feel during or after the session? (optional)"
+              maxLength={200}
+              className="flex-1 min-w-[200px] rounded-xl border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none focus:border-accent"
+            />
+            <button
+              type="submit"
+              disabled={busy || !sessionNoteDraft.trim()}
+              className="rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background cursor-pointer disabled:opacity-40"
+            >
+              Save
+            </button>
+          </form>
+        )}
+
+        {/* Calm, factual feedback bar — NO celebratory banner for noncompletion! */}
         {justLogged && (
           <div
             role="status"
-            className="rounded-2xl bg-[var(--sage-soft)]/70 dark:bg-[var(--sage-soft)]/80 border border-border/50 p-4 space-y-3"
+            className={`rounded-2xl border p-4 space-y-3 ${
+              justLogged.kind === "completed" || justLogged.kind === "partial"
+                ? "bg-[var(--sage-soft)]/70 border-border/50 text-[var(--sage-ink)]"
+                : "bg-[var(--surface-subtle)]/75 border-border/70 text-foreground"
+            }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span className="inline-flex items-center gap-2 font-medium text-[var(--sage-ink)]">
-                <Check size={15} /> {justLogged.acknowledgement}
+              <span className="inline-flex items-center gap-2 font-medium">
+                {(justLogged.kind === "completed" || justLogged.kind === "partial") && (
+                  <Check size={15} />
+                )}
+                {justLogged.kind === "not_done" || justLogged.kind === "intentional_rest"
+                  ? justLogged.reason
+                    ? `Reason saved: ${justLogged.reason}`
+                    : "Anything you'd like to remember? (optional)"
+                  : justLogged.acknowledgement}
               </span>
-              <div className="flex items-center gap-3 text-xs text-[var(--sage-ink)]">
+              <div className="flex items-center gap-3 text-xs">
                 {justLogged.noteId && (
                   <button
                     type="button"
@@ -820,18 +989,60 @@ export function PracticeWorkspace({
               </div>
             </div>
 
-            {!justLogged.isRestDay && (
+            {/* Optional expandable reason chips after "Not today" — NEVER required, NEVER assumed */}
+            {(justLogged.kind === "not_done" || justLogged.kind === "intentional_rest") && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {SKIP_REASON_OPTIONS.map((reason) => {
+                    const selected =
+                      (reason === "Rest day" && justLogged.kind === "intentional_rest") ||
+                      justLogged.reason === reason;
+                    return (
+                      <button
+                        key={reason}
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void updateEntryDetails(
+                            justLogged.observationId,
+                            {
+                              checkInState: reason === "Rest day" ? "intentional_rest" : "not_done",
+                              skipReason: reason === "Rest day" ? "" : reason,
+                            },
+                            reason === "Rest day"
+                              ? "Updated to rest day."
+                              : `Noted — ${reason}.`,
+                          )
+                        }
+                        className={`rounded-xl px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                          selected
+                            ? "bg-accent text-white dark:text-background"
+                            : "bg-surface text-foreground border border-border/70 hover:border-accent/50"
+                        }`}
+                      >
+                        {reason}
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
+
+            {/* Optional duration & note after completed/partial session */}
+            {(justLogged.kind === "completed" || justLogged.kind === "partial") && (
               <div className="space-y-2.5 pt-1 border-t border-black/5 dark:border-white/10">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs text-[var(--sage-ink)]/85 mr-1">
-                    Duration (optional):
-                  </span>
+                  <span className="text-xs opacity-85 mr-1">Duration (optional):</span>
                   {DURATION_CHIPS.map((mins) => (
                     <button
                       key={mins}
                       type="button"
                       disabled={busy}
-                      onClick={() => void attachSessionDetails(mins, sessionNoteDraft)}
+                      onClick={() =>
+                        void updateEntryDetails(
+                          justLogged.observationId,
+                          { durationMinutes: mins, note: sessionNoteDraft },
+                          `Saved — ${mins} min recorded.`,
+                        )
+                      }
                       className={`rounded-xl px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                         justLogged.durationMinutes === mins
                           ? "bg-accent text-white dark:text-background"
@@ -848,6 +1059,22 @@ export function PracticeWorkspace({
                   >
                     Custom
                   </button>
+                  {!isHealth && justLogged.kind === "completed" && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void updateEntryDetails(
+                          justLogged.observationId,
+                          { checkInState: "partial" },
+                          "Marked as partial session.",
+                        )
+                      }
+                      className="rounded-xl px-2.5 py-1 text-xs font-medium bg-surface/75 text-muted hover:text-foreground border border-border/60 cursor-pointer ml-auto"
+                    >
+                      Mark partial
+                    </button>
+                  )}
                 </div>
 
                 {customDurationOpen && (
@@ -856,7 +1083,11 @@ export function PracticeWorkspace({
                       e.preventDefault();
                       const val = Number(customDurationInput);
                       if (Number.isFinite(val) && val >= 1 && val <= 600) {
-                        void attachSessionDetails(Math.round(val), sessionNoteDraft);
+                        void updateEntryDetails(
+                          justLogged.observationId,
+                          { durationMinutes: Math.round(val), note: sessionNoteDraft },
+                          `Saved — ${Math.round(val)} min recorded.`,
+                        );
                       }
                     }}
                     className="flex items-center gap-2"
@@ -884,7 +1115,11 @@ export function PracticeWorkspace({
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void attachSessionDetails(justLogged.durationMinutes, sessionNoteDraft);
+                    void updateEntryDetails(
+                      justLogged.observationId,
+                      { durationMinutes: justLogged.durationMinutes, note: sessionNoteDraft },
+                      "Saved your session note.",
+                    );
                   }}
                   className="flex items-center gap-2"
                 >
@@ -892,7 +1127,7 @@ export function PracticeWorkspace({
                     type="text"
                     value={sessionNoteDraft}
                     onChange={(e) => setSessionNoteDraft(e.target.value)}
-                    placeholder="Add an optional note (e.g. morning stretch, felt calm)…"
+                    placeholder="Add an optional note…"
                     maxLength={200}
                     className="flex-1 rounded-xl border border-border/70 bg-surface/90 px-3 py-1.5 text-xs text-foreground outline-none focus:border-accent"
                   />
@@ -917,7 +1152,7 @@ export function PracticeWorkspace({
           </p>
         )}
 
-        {/* Quiet Earlier-Date Option */}
+        {/* Quiet Earlier-Date Option & factual summary */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <button
             type="button"
@@ -929,10 +1164,11 @@ export function PracticeWorkspace({
           </button>
 
           {model.totalSessions > 0 && (
-            <p className="text-xs text-muted">
+            <p className="text-xs text-muted tabular-nums">
               {model.totalSessions} {model.totalSessions === 1 ? "session" : "sessions"} across{" "}
               {model.distinctPracticeDays} {model.distinctPracticeDays === 1 ? "day" : "days"}
               {model.totalKnownMinutes > 0 ? ` · ${model.totalKnownMinutes} min` : ""}
+              {model.intention.frequencyLabel ? ` · ${model.intention.frequencyLabel}` : ""}
             </p>
           )}
         </div>
@@ -953,24 +1189,24 @@ export function PracticeWorkspace({
             <button
               type="button"
               disabled={busy || !earlierDate}
-              onClick={() => void recordPractice(earlierDate)}
+              onClick={() => void recordCheckIn("completed", earlierDate)}
               className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer disabled:opacity-50"
             >
-              {model.metaphor.practisedLabel}
+              Log session
             </button>
             <button
               type="button"
               disabled={busy || !earlierDate}
-              onClick={() => void recordRestDay(earlierDate)}
+              onClick={() => void recordCheckIn("not_done", earlierDate)}
               className="rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted hover:text-foreground cursor-pointer disabled:opacity-50"
             >
-              Rest day
+              Not done
             </button>
           </div>
         )}
       </section>
 
-      {/* Practice Garden — 7-day by default, expandable Month view */}
+      {/* PROGRESS — Garden / session log over time */}
       <PracticeGarden
         model={model}
         viewMode={viewMode}
@@ -979,13 +1215,17 @@ export function PracticeWorkspace({
         onMonthOffsetChange={setMonthOffset}
         recentlyBloomedDay={recentlyBloomedDay}
         busy={busy}
-        onLogForDay={(dayKey, isRest) => {
-          if (isRest) void recordRestDay(dayKey);
-          else void recordPractice(dayKey);
-        }}
+        onLogForDay={(dayKey, mode) => void recordCheckIn(mode, dayKey)}
+        onCorrectEntry={(obsId, nextState, reason) =>
+          void updateEntryDetails(
+            obsId,
+            { checkInState: nextState, skipReason: reason || "" },
+            "Updated entry.",
+          )
+        }
       />
 
-      {/* State D: Personal Evolution Reflection (only when grounded history supports it) */}
+      {/* State D: Personal Evolution Reflection (non-health habits only) */}
       {model.evolution && (
         <section
           aria-label="Personal evolution"
@@ -1009,7 +1249,7 @@ export function PracticeWorkspace({
         </section>
       )}
 
-      {/* State C & D: Earned Milestones ONLY (zero wall of locked achievements) */}
+      {/* Earned Milestones ONLY (zero wall of locked achievements; hidden for health routines) */}
       {showCumulativeSection && model.milestones.length > 1 && (
         <section aria-label="Milestones" className="space-y-3">
           <h2 className="text-lg font-serif font-medium text-foreground">Milestones earned</h2>
@@ -1032,7 +1272,7 @@ export function PracticeWorkspace({
         </section>
       )}
 
-      {/* Unified Chronological History (no overlapping "Recorded journey" box!) */}
+      {/* HISTORY — Individual recorded events */}
       <section aria-label="Practice history" className="space-y-3 pt-2">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-lg font-serif font-medium text-foreground">History</h2>
@@ -1051,11 +1291,17 @@ export function PracticeWorkspace({
                     <span aria-hidden="true" className="text-sm shrink-0">
                       {item.kind === "session" || item.kind === "return"
                         ? model.metaphor.bloomSymbol
-                        : item.kind === "rest"
-                          ? model.metaphor.restSymbol
-                          : item.kind === "commitment"
-                            ? "🌱"
-                            : "·"}
+                        : item.kind === "partial"
+                          ? model.metaphor.partialSymbol
+                          : item.kind === "rest"
+                            ? model.metaphor.restSymbol
+                            : item.kind === "not_done"
+                              ? model.metaphor.notDoneSymbol
+                              : item.kind === "later"
+                                ? model.metaphor.laterSymbol
+                                : item.kind === "commitment"
+                                  ? "🌱"
+                                  : "·"}
                     </span>
                     <span className="text-sm font-medium text-foreground">{item.title}</span>
                   </div>
@@ -1076,7 +1322,7 @@ export function PracticeWorkspace({
                       className="inline-flex items-center gap-1 text-xs text-muted hover:text-accent transition-colors cursor-pointer"
                     >
                       {quoteOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                      {quoteOpen ? "Hide original journal entry" : "Original journal entry"}
+                      {quoteOpen ? "Hide original note" : "Original note"}
                     </button>
                     {quoteOpen && (
                       <blockquote className="mt-2 rounded-xl bg-[var(--surface-subtle)]/70 border-l-2 border-accent/60 px-3 py-2 text-xs text-foreground/85 italic">
@@ -1135,15 +1381,15 @@ export function PracticeWorkspace({
           >
             <Plus size={13} />
             {showSecondaryCapture
-              ? "Hide reflection box"
-              : `Write a reflection or note for ${displayTitle}`}
+              ? "Hide note box"
+              : `Write a note for ${displayTitle}`}
           </button>
 
           {showSecondaryCapture && (
             <div className="mt-3">
               <QuickCapture
                 prefix={displayTitle}
-                placeholder={`Write a thought, session note, or reflection for ${displayTitle}…`}
+                placeholder={`Write an observation or note for ${displayTitle}…`}
                 onSaved={() => onRefresh()}
               />
             </div>

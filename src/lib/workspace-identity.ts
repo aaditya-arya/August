@@ -257,6 +257,14 @@ function inferContextualProfile(activity: WorkspaceIdentityInput): ContextualPro
     };
   }
 
+  // Vestibular, physiotherapy, rehabilitation & balance exercises -> calm non-gym identity
+  if (/\b(vestibular|physio\w*|rehab\w*|physical therapy|balance exercise|vertigo|dizziness|eye exercise|bppv|mobility therapy)\b/.test(haystack)) {
+    return {
+      emojis: ["🌀", "🌿", "🕊️", "🤍", "🫧", "🌅", "🍃", "🧘"],
+      outlines: ["compass", "leaf", "heart", "sun", "sparkles"],
+    };
+  }
+
   // Yoga, meditation, breathwork, mindfulness
   if (/\b(yoga|pranayama|meditat\w*|mindful\w*|breathwork|stretch\w*|surya namaskar|asana)\b/.test(haystack)) {
     return {
