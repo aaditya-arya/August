@@ -172,10 +172,8 @@ export function Sidebar() {
     const eligibleCore = active.filter(
       (a) =>
         a.eligibility.eligible &&
-        !a.hiddenFromHome &&
-        ["project", "ongoing_activity", "long_term_ambition", "temporary_responsibility"].includes(
-          a.nature,
-        ),
+        a.eligibility.tier !== "finite_task" &&
+        !a.hiddenFromHome,
     );
     const pinnedList = explicitlyPinned.length > 0 ? explicitlyPinned.slice(0, 8) : eligibleCore.slice(0, 6);
     const pinnedIds = new Set(pinnedList.map((a) => a.id));

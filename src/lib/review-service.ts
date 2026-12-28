@@ -3,7 +3,43 @@ import { generateSundayReview } from "./gemini";
 import { readReviewEntries, readReviewSources } from "./review-data";
 import { localDay } from "./intention-state";
 import { inReviewPeriod, mergeIntentions, reviewPeriod, type ReviewResponse, type ReviewPeriod, type ReviewIntention } from "./review";
-import { accountResource } from './account-context';
+import { accountResource, currentAccount } from './account-context';
+import { readUniverse } from "./universe-store";
+import { buildActivities, getRecentDevelopments } from "./activity-memory";
+
+async function loadConvergedActivityContext(days: ReviewPeriod["days"], timezone: string) {
+  try {
+    const { database, userId } = currentAccount();
+    const world = await readUniverse(database, userId);
+    const windowDays = days === "7" ? 7 : days === "30" ? 30 : 365;
+    const activities = buildActivities(world, { timezone });
+    const devs = getRecentDevelopments(world, { recentDays: windowDays, timezone });
+    return {
+      activeCount: activities.filter((a) => a.eligibility.eligible && a.lifecycle === "active").length,
+      decisions: devs.items
+        .filter((d) => d.kind === "decision")
+        .slice(0, 6)
+        .map((d) => ({
+          activityId: d.activityId,
+          activityName: d.activityName,
+          summary: d.summary,
+          at: d.at,
+        })),
+      developments: devs.items
+        .filter((d) => d.kind === "milestone" || d.kind === "progress" || d.kind === "outcome")
+        .slice(0, 8)
+        .map((d) => ({
+          activityId: d.activityId,
+          activityName: d.activityName,
+          kind: d.kind,
+          summary: d.summary,
+          at: d.at,
+        })),
+    };
+  } catch {
+    return undefined;
+  }
+}
 
 const state = () => accountResource('review-service', () => ({
   cache: new Map<string, { response: ReviewResponse; time: number }>(),
@@ -15,12 +51,16 @@ export function lastReviewedIntentions() { return state().lastIntentions; }
 export async function buildReviewSummary(days: ReviewPeriod["days"], refresh = false): Promise<ReviewResponse> {
   const now = new Date();
   const period = reviewPeriod(days, now);
-  const entries = await readReviewEntries(refresh);
+  const [entries, activity_context] = await Promise.all([
+    readReviewEntries(refresh),
+    loadConvergedActivityContext(days, "UTC"),
+  ]);
   const selected = entries.filter(entry => inReviewPeriod(entry, period));
   return {
     review: null, status: "summary", period,
     entries: selected.slice(0, 40), selected_count: selected.length, context_count: entries.length,
     intentions: mergeIntentions(entries, []).slice(0, 12), generated_at: now.toISOString(),
+    ...(activity_context ? { activity_context } : {}),
   };
 }
 
@@ -44,11 +84,15 @@ export async function buildSundayReview(days: ReviewPeriod["days"], timezone: st
         return null;
       });
     }
+    const [activity_context] = await Promise.all([
+      loadConvergedActivityContext(days, timezone),
+    ]);
     if (generated) account.lastIntentions = generated.intentions;
     const response: ReviewResponse = {
       review: generated, status: generated ? "ready" : "unavailable", period,
       intentions: mergeIntentions(entries, generated?.intentions || account.lastIntentions),
       entries, selected_count: selected.length, context_count: entries.length, generated_at: now.toISOString(),
+      ...(activity_context ? { activity_context } : {}),
       ...(!generated ? { message: missingAiKey
         ? "Reflections need GEMINI_API_KEY in the August Vercel project's Production environment. Add it and redeploy; your saved moments are safe."
         : !selected.length ? "No saved moments fall in this period. Choose All time or save a new moment."

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { QuickCapture } from "@/components/QuickCapture";
 import { ZeroPressureOnboarding } from "@/components/ZeroPressureOnboarding";
+import { shouldShowHomeOnboarding } from "@/lib/onboarding";
 import { WorkspaceIcon } from "@/components/WorkspaceIcon";
 import { useAccount } from "@/components/AuthBoundary";
 import { useBoard } from "@/components/WorkBoard";
@@ -124,8 +125,8 @@ const ONBOARDING_SKIP_KEY = "august-onboarding-skipped";
 export default function HomePage() {
   const user = useAccount();
   const { data, loading, error, refresh } = useReopenOverview(14);
-  const { activities, refresh: refreshActivities } = useActivities(false);
-  const { board, load: reloadBoard } = useBoard();
+  const { activities, loading: activitiesLoading, error: activitiesError, sample: activitiesSample, refresh: refreshActivities } = useActivities(false);
+  const { board, error: boardError, ready: boardReady, load: reloadBoard } = useBoard();
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; noteId?: string } | null>(null);
@@ -156,10 +157,8 @@ export default function HomePage() {
           a.lifecycle !== "archived" &&
           a.lifecycle !== "concluded" &&
           a.lifecycle !== "paused" &&
-          (a.eligibility.eligible || board.items.some((w) => w.project === a.id && w.state !== "Completed")) &&
-          ["project", "ongoing_activity", "long_term_ambition", "temporary_responsibility", "research", "interest"].includes(
-            a.nature,
-          ),
+          ((a.eligibility.eligible && a.eligibility.tier !== "finite_task") ||
+            board.items.some((w) => w.project === a.id && w.state !== "Completed")),
       )
       .sort((a, b) => {
         if (Number(b.pinned) !== Number(a.pinned)) return Number(b.pinned) - Number(a.pinned);
@@ -193,6 +192,7 @@ export default function HomePage() {
   }, [board.items, activeWorkspaces]);
 
   const attentionItems = snap?.attentionItems || [];
+  const organization = data?.organization;
 
   // Today's real developments (completed work + real progress/outcomes/decisions recorded today)
   const todayItems = useMemo(() => {
@@ -230,12 +230,16 @@ export default function HomePage() {
     return (snap?.progressHighlights || []).slice(0, 2);
   }, [todayItems.length, snap?.progressHighlights]);
 
-  const isBrandNew =
-    Boolean(snap) &&
-    activeWorkspaces.length === 0 &&
-    waitingWork.length === 0 &&
-    attentionItems.length === 0 &&
-    (snap?.progressHighlights?.length ?? 0) === 0;
+  const isBrandNew = Boolean(snap) && shouldShowHomeOnboarding({
+    loading: loading || activitiesLoading || !boardReady,
+    requestFailed: Boolean(error || activitiesError || boardError),
+    sample: Boolean(data?.sample || activitiesSample),
+    activeActivities: activeWorkspaces.length,
+    waitingWork: waitingWork.length,
+    attentionItems: attentionItems.length,
+    progressHighlights: snap?.progressHighlights?.length ?? 0,
+    organization,
+  });
 
   async function updateWorkItem(
     item: WorkItem,
@@ -459,21 +463,35 @@ export default function HomePage() {
         />
       </section>
 
-      {error ? (
+      {organization?.state === "processing" && (
+        <p className="august-card rounded-2xl p-4 text-sm text-muted" role="status">
+          Your writing is saved. August is still organizing some of it.
+        </p>
+      )}
+      {organization?.state === "failed" && (
+        <p className="august-card rounded-2xl p-4 text-sm text-muted" role="status">
+          Some saved writing could not be organized yet. Your original entries are safe.
+        </p>
+      )}
+      {error || activitiesError || boardError ? (
         <div
           role="alert"
           className="august-card rounded-2xl p-6 text-base text-foreground flex items-center justify-between gap-4"
         >
-          <span>{error}</span>
+          <span>{error || activitiesError || boardError}</span>
           <button
             type="button"
-            onClick={refresh}
+            onClick={() => {
+              refresh();
+              refreshActivities();
+              void reloadBoard();
+            }}
             className="august-pill rounded-xl px-4 py-2 text-sm font-medium cursor-pointer"
           >
             Try again
           </button>
         </div>
-      ) : loading ? (
+      ) : loading || activitiesLoading || !boardReady ? (
         <p className="flex items-center gap-2.5 text-sm text-muted py-8" role="status">
           <Loader2 size={16} className="animate-spin text-accent" /> Opening your desk…
         </p>

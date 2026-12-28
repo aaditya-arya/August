@@ -10,7 +10,7 @@ import type { OrganizationStatus, OrganizedCaptureUpdate, SaveNoteResponse } fro
 import { detectedEvents, taskList } from "@/lib/tasks";
 import { currentAccount } from "@/lib/account-context";
 import { webDraftId } from "@/lib/web-draft";
-import { organize, readUniverse } from "@/lib/universe-store";
+import { ensureNoteQueued, organize, readUniverse } from "@/lib/universe-store";
 import { summarizeNoteUpdates } from "@/lib/activity-memory";
 
 export const maxDuration = 300;
@@ -112,7 +112,6 @@ async function handlePOST(request: Request) {
       hideFromHome = false,
       excludeFromDiscovery = false,
       preserveOnAiFailure = false,
-      quickCapture = false,
     } = body;
     if (typeof content !== "string" || !content.trim()) {
       return NextResponse.json({ error: "Content is required" }, { status: 400 });
@@ -165,24 +164,26 @@ async function handlePOST(request: Request) {
         excludeFromDiscovery: Boolean(excludeFromDiscovery),
       });
 
-      let organizationStatus: OrganizationStatus = "organized";
+      let organizationStatus: OrganizationStatus = "saved_pending_ai";
       let organizedUpdates: OrganizedCaptureUpdate[] = [];
 
-      // Part 13: For Quick Capture, organize inline (bounded to 12s) so the user
-      // gets crisp per-activity feedback immediately instead of an opaque "saved".
-      if (quickCapture && process.env.UNIVERSE_ENABLED === "true") {
+      // Organize inline (bounded to 12s) so both Quick Capture and direct note saves
+      // populate Home/Sidebar workspaces immediately instead of silently staying pending.
+      if (!skipAi) {
         const { database: db, userId } = currentAccount();
         try {
+          await ensureNoteQueued(db, userId, result.noteId);
           const organizedInline = await Promise.race<boolean>([
             organize(db, userId),
             new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 12_000)),
           ]);
           const world = await readUniverse(db, userId);
           organizedUpdates = summarizeNoteUpdates(world, result.noteId);
-          if (!organizedInline && !organizedUpdates.length && world.jobs.some((j) => j.note === result.noteId)) {
-            organizationStatus = "saved_pending_ai";
-          }
-        } catch {
+          const stillQueued = world.jobs.some((j) => j.note === result.noteId);
+          const hasFacts = world.items.some((item) => item.history.some((entry) => entry.note === result.noteId));
+          organizationStatus = organizedInline || (!stillQueued && hasFacts) ? "organized" : "saved_pending_ai";
+        } catch (orgErr) {
+          console.error("Note inline organization error:", orgErr instanceof Error ? orgErr.message : "unknown");
           organizationStatus = "saved_pending_ai";
         }
       }

@@ -66,6 +66,13 @@ function ProgressMilestonesTab() {
   const comparisons = (overview?.snapshot?.progressHighlights || []).filter((h) =>
     Boolean(h.comparison),
   );
+  const decisionsAndPractices = useMemo(
+    () =>
+      (overview?.developments?.items || [])
+        .filter((d) => d.kind === "decision" || d.kind === "progress")
+        .slice(0, 8),
+    [overview?.developments?.items],
+  );
   const forgotten = (overview?.forgotten || []).slice(0, 4);
   const loading = loadingOverview && loadingMilestones;
 
@@ -209,6 +216,40 @@ function ProgressMilestonesTab() {
               </div>
             )}
           </section>
+
+          {decisionsAndPractices.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-lg font-serif font-medium text-foreground flex items-center gap-2">
+                <TrendingUp size={17} className="text-accent" /> Decisions, practices &amp; steps forward
+              </h2>
+              <div className="august-card rounded-2xl divide-y divide-border/60">
+                {decisionsAndPractices.map((d) => (
+                  <article key={`${d.activityId}:${d.source.observationId}`} className="p-4 sm:p-5 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href={`/activities/${encodeURIComponent(d.activityId)}`}
+                          className="font-semibold text-foreground hover:text-accent"
+                        >
+                          {d.activityName}
+                        </Link>
+                        <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 font-medium capitalize text-muted">
+                          {d.kind === "decision" ? "Decision" : "Progress"}
+                        </span>
+                      </div>
+                      <span className="text-muted">
+                        {new Date(d.at).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                        })}
+                      </span>
+                    </div>
+                    <p className="text-[15px] text-foreground/90">{d.summary}</p>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
 
           {forgotten.length > 0 && (
             <section className="space-y-3">

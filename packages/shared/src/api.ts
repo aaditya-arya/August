@@ -175,6 +175,20 @@ export type ProgressEventCategory =
   | "decision"
   | "future_intention";
 
+export type SemanticDetails = {
+  kind: string;
+  performed: boolean;
+  durationMinutes: number | null;
+  quantity: number | null;
+  unit: string;
+  recurrence: { frequency: string; interval: number | null; flexible: boolean; flexibilityNote: string } | null;
+  schedulingRequested: boolean;
+  reminderRequested: boolean;
+  scheduledFor: string;
+  historical: boolean | null;
+  certainty: "explicit" | "inferred" | "uncertain";
+};
+
 export type ProgressPeriodBucket = {
   interactions: number;
   progress: number;
@@ -205,6 +219,8 @@ export type ActivityProgressProfile = {
     total: number;
   }>;
   practiceDays: string[];
+  practiceSessions: number;
+  totalPracticeMinutes?: number;
   totals: {
     milestones: number;
     progressEvents: number;
@@ -240,6 +256,7 @@ export type ActivityHistoryEntry = {
   day: string;
   role: string;
   eventCategory?: ProgressEventCategory;
+  semantics?: SemanticDetails | null;
   isExploratoryIntention?: boolean;
   intent: string;
   status: string;
@@ -345,6 +362,13 @@ export type ActivitySummary = {
   suggestedQuickActions: string[];
   suggestedQuickActionDefs?: ActivityQuickAction[];
   todayActionSummary?: string | null;
+  recurrencePreference?: {
+    frequency: string;
+    interval: number | null;
+    flexible: boolean;
+    flexibilityNote: string;
+    updatedAt: string;
+  } | null;
   currentState: string;
   readableSummary: string;
   relevanceScore: number;
@@ -580,6 +604,12 @@ export type ReopenOverviewResponse = {
   resume: ResumeSnapshot[];
   evolution: EvolutionOverview;
   changes: ChangesSinceResult | null;
+  organization?: {
+    state: "empty" | "processing" | "organized" | "failed";
+    pendingCount: number;
+    failedCount: number;
+    hasContext: boolean;
+  };
   sample?: boolean;
 };
 
@@ -617,6 +647,7 @@ export type UniverseAction =
   | "exclude_discovery"
   | "retry_pending"
   | "reinterpret"
+  | "reinterpret_note"
   | "undo"
   | "history"
   | "retry"

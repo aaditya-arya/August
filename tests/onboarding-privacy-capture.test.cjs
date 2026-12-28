@@ -4,6 +4,7 @@ const { project, key } = require("../.test-build/universe");
 const {
   OPTIONAL_ONBOARDING_EXAMPLES,
   suggestActivityFromInput,
+  shouldShowHomeOnboarding,
 } = require("../.test-build/onboarding");
 const {
   buildActivities,
@@ -77,6 +78,21 @@ test("Part 11: Zero-pressure onboarding suggests clean activity name & quick act
 
   assert.equal(suggestActivityFromInput("   "), null);
   assert.ok(OPTIONAL_ONBOARDING_EXAMPLES.length >= 2);
+});
+
+test("Home onboarding distinguishes empty, saved, processing, failed, loading, and failed requests", () => {
+  const base = {
+    loading: false, requestFailed: false, sample: false, activeActivities: 0,
+    waitingWork: 0, attentionItems: 0, progressHighlights: 0,
+  };
+  const empty = { state: "empty", pendingCount: 0, failedCount: 0, hasContext: false };
+  assert.equal(shouldShowHomeOnboarding({ ...base, organization: empty }), true);
+  assert.equal(shouldShowHomeOnboarding({ ...base, organization: { ...empty, state: "organized", hasContext: true } }), false);
+  assert.equal(shouldShowHomeOnboarding({ ...base, organization: { ...empty, state: "processing", pendingCount: 1 } }), false);
+  assert.equal(shouldShowHomeOnboarding({ ...base, organization: { ...empty, state: "failed", failedCount: 1 } }), false);
+  assert.equal(shouldShowHomeOnboarding({ ...base, loading: true, organization: empty }), false);
+  assert.equal(shouldShowHomeOnboarding({ ...base, requestFailed: true, organization: empty }), false);
+  assert.equal(shouldShowHomeOnboarding({ ...base, sample: true, organization: empty }), false);
 });
 
 test("Part 12: Privacy controls hide sensitive items from Home and exclude notes/activities from Discover reversibly", () => {

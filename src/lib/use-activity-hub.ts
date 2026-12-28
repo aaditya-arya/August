@@ -64,8 +64,9 @@ export function useReopenOverview(days = 14) {
 
     fetch(`/api/universe?${qs}`, { signal: controller.signal, cache: "no-store" })
       .then(async (res) => {
-        if (!res.ok) throw new Error("Could not load your overview.");
-        return (await res.json()) as ReopenOverviewResponse;
+        const body = await res.json();
+        if (!res.ok) throw new Error(body?.error || "Could not load your overview.");
+        return body as ReopenOverviewResponse;
       })
       .then((json) => {
         if (!controller.signal.aborted) {
@@ -157,7 +158,8 @@ export function useActivityDetail(id: string) {
   useEffect(() => {
     if (!id) return;
     const controller = new AbortController();
-    fetch(`/api/universe?view=activity&id=${encodeURIComponent(id)}`, {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    fetch(`/api/universe?view=activity&id=${encodeURIComponent(id)}&timezone=${encodeURIComponent(timezone)}`, {
       signal: controller.signal,
       cache: "no-store",
     })

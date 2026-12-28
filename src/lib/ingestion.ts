@@ -51,12 +51,29 @@ export const ingestNote: typeof ingest = async (content, options) => {
  const result=await ingest(content, {
   ...options, namespace: `${currentAccount().userId}:${options.namespace || 'ledger'}`,
 });
- if(!result.reused && process.env.UNIVERSE_ENABLED==='true'){
+if(!result.reused){
  const {database,userId}=currentAccount()
  try{
  const {after}=await import('next/server')
- after(async()=>{const {organize}=await import('./universe-store');await organize(database,userId)})
- }catch{ /* Queue remains available to the scheduled worker. */ }
+after(async()=>{
+ try {
+  const {organize}=await import('./universe-store')
+  await organize(database,userId)
+ } catch (error) {
+  const failure = error as { code?: string; status?: number }
+  console.error("Universe post-save processing failed", JSON.stringify({
+   stage: "schedule_or_organize",
+   reasonCode: failure.code || (failure.status ? `HTTP_${failure.status}` : "UNIVERSE_PROCESSING_FAILED"),
+  }))
+ }
+})
+}catch(error){
+ const failure = error as { code?: string; status?: number }
+ console.error("Universe post-save processing could not be scheduled", JSON.stringify({
+  stage: "schedule",
+  reasonCode: failure.code || (failure.status ? `HTTP_${failure.status}` : "AFTER_CALLBACK_UNAVAILABLE"),
+ }))
+}
  }
  return result
 }
@@ -68,7 +85,7 @@ export async function saveManualTask(task: TaskMetadata, key: string, timezone: 
     extract: async (content, { currentTime }): Promise<ExtractedItem[]> => [{
       category: 'Task', life_texture: getClassification({ category: 'Task' }).texture,
       content, tags: [], sentiment_or_mood: '', event_timestamp: currentTime, is_future_actionable: false,
-      calendar_action: { is_actionable: false, kind: 'none', task },
+      calendar_action: { is_actionable: false, kind: 'none', task_intent: true, task },
     }],
     embed: async () => [],
     connectGraph: async () => {},

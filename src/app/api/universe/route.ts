@@ -1,7 +1,6 @@
 import {
   key,
   observations,
-  project,
   sanitizeWorkspaceSections,
   type Observation,
 } from "@/lib/universe";
@@ -31,17 +30,15 @@ import {
 import {
   planLegacyReinterpretation,
   reinterpretLegacyNotes,
+  reinterpretSingleNote,
 } from "@/lib/memory-repair";
 import { after, NextResponse } from "next/server";
 import { withAccount } from "@/lib/auth-server";
 import { currentAccount } from "@/lib/account-context";
 import { organize, readUniverse, research } from "@/lib/universe-store";
+import { validTimezone } from "@/lib/time";
 export const maxDuration = 180;
 
-// Return a clean empty fallback if Universe tables are not installed yet (never populate fake items).
-function emptyUniverseFallback() {
-  return { ...project([], []), sample: true, jobs: [], lookup: false };
-}
 const json = NextResponse.json;
 const invalid = () =>
   json({ error: "That change is no longer available." }, { status: 400 });
@@ -51,9 +48,29 @@ function clampInt(raw: string | null, fallback: number, min: number, max: number
   return Math.max(min, Math.min(max, n));
 }
 
+function homeOrganizationState(world: Awaited<ReturnType<typeof readUniverse>>) {
+  const excluded = new Set([
+    ...world.hiddenFromHome,
+    ...world.excludedFromDiscovery,
+  ]);
+  const visibleJobs = world.jobs.filter((job) => !excluded.has(job.note));
+  const pendingCount = visibleJobs.filter((job) => job.state === "queued" || job.state === "running").length;
+  const failedCount = visibleJobs.filter((job) => job.state === "failed").length;
+  const hasContext = world.items.some((item) =>
+    !excluded.has(item.id) &&
+    item.history.some((entry) => entry.owner === "self" && !excluded.has(entry.note)),
+  );
+  return {
+    state: failedCount ? "failed" as const : pendingCount ? "processing" as const : hasContext ? "organized" as const : "empty" as const,
+    pendingCount,
+    failedCount,
+    hasContext,
+  };
+}
+
 function respondForView(
   url: URL,
-  world: ReturnType<typeof project> & { sample?: boolean },
+  world: Awaited<ReturnType<typeof readUniverse>> & { sample?: boolean },
 ) {
   const view = url.searchParams.get("view");
   if (!view) return null;
@@ -95,6 +112,7 @@ function respondForView(
           suggestedQuickActions,
           suggestedQuickActionDefs,
           todayActionSummary,
+          recurrencePreference,
           currentState,
           readableSummary,
           relevanceScore,
@@ -133,6 +151,7 @@ function respondForView(
           suggestedQuickActions,
           suggestedQuickActionDefs,
           todayActionSummary,
+          recurrencePreference,
           currentState,
           readableSummary,
           relevanceScore,
@@ -153,7 +172,8 @@ function respondForView(
 
   if (view === "activity") {
     const id = url.searchParams.get("id") || "";
-    const detail = getActivityDetail(world, id);
+    const timezone = validTimezone(url.searchParams.get("timezone")) || "UTC";
+    const detail = getActivityDetail(world, id, { timezone });
     if (!detail)
       return json({ error: "Activity not found." }, { status: 404 });
     return json({ ...detail, ...sampleFlag });
@@ -194,6 +214,7 @@ function respondForView(
       resume: getResumeSnapshots(world),
       evolution: getEvolutionOverview(world),
       changes: validSince ? getChangesSince(world, validSince) : null,
+      organization: homeOrganizationState(world),
       ...sampleFlag,
     });
   }
@@ -268,7 +289,16 @@ async function handle(request: Request) {
     const world = await readUniverse(db, user);
     if (request.method === "GET" && url.searchParams.has("view")) {
       const viewRes = respondForView(url, world);
-      if (viewRes) return viewRes;
+      if (viewRes) {
+        if (world.jobs.some((j) => j.state === "queued")) {
+          after(async () => {
+            try {
+              await organize(db, user);
+            } catch {}
+          });
+        }
+        return viewRes;
+      }
     }
     if (request.method === "POST") {
       const { action, target = "", value = "" } = await request.json();
@@ -389,6 +419,11 @@ async function handle(request: Request) {
         const dryRun = !applyMatch;
         const limit = applyMatch?.[1] ? Math.min(5, Math.max(1, Number(applyMatch[1]))) : 3;
         return json(await reinterpretLegacyNotes(db, user, { dryRun, limit }));
+      }
+      if (action === "reinterpret_note") {
+        if (!target.trim()) return invalid();
+        const dryRun = value.trim() !== "apply";
+        return json(await reinterpretSingleNote(db, user, target.trim(), { dryRun }));
       }
       if (action === "research") {
         if (
@@ -784,16 +819,11 @@ async function handle(request: Request) {
       });
     return json(result satisfies import("@august/shared").UniverseData);
   } catch (error) {
-    if (
-      request.method === "GET" &&
-      (error as { code?: string })?.code === "PGRST205"
-    ) {
-      const sample = emptyUniverseFallback();
-      if (url.searchParams.has("view")) {
-        const viewRes = respondForView(url, sample);
-        if (viewRes) return viewRes;
-      }
-      return json(sample);
+    if (["PGRST205", "PGRST202", "42P01", "42883", "3F000"].includes((error as { code?: string })?.code || "")) {
+      return json(
+        { code: "UNIVERSE_SCHEMA_MISSING", error: "August's memory setup is incomplete. Your saved writing is safe; please contact support to finish the database setup." },
+        { status: 503 },
+      );
     }
     return json(
       { error: "Universe is unavailable. Your journal is safe." },

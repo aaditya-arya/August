@@ -3,6 +3,7 @@ import type {
   ActivityLifecycleAction,
   ActivityNature,
   Observation,
+  SemanticDetails,
   UserRelation,
   WorkspaceSection,
   project,
@@ -70,6 +71,7 @@ export type ActivityHistoryEntry = {
   day: string;
   role: ActivityEventRole;
   eventCategory: ProgressEventCategory;
+  semantics?: SemanticDetails | null;
   isExploratoryIntention?: boolean;
   userRelation: UserRelation;
   intent: string;
@@ -146,6 +148,8 @@ export type ActivityProgressProfile = {
     total: number;
   }>;
   practiceDays: string[];
+  practiceSessions: number;
+  totalPracticeMinutes: number;
   totals: {
     milestones: number;
     progressEvents: number;
@@ -181,6 +185,13 @@ export type ActivityRecord = {
   suggestedQuickActions: string[];
   suggestedQuickActionDefs: ActivityQuickAction[];
   todayActionSummary: string | null;
+  recurrencePreference: {
+    frequency: string;
+    interval: number | null;
+    flexible: boolean;
+    flexibilityNote: string;
+    updatedAt: string;
+  } | null;
   currentState: string;
   readableSummary: string;
   relevanceScore: number;
@@ -469,6 +480,7 @@ export type PersonalMilestone = {
 
 export type ActivityOptions = {
   now?: Date;
+  timezone?: string;
   dormantAfterDays?: number;
   recentDays?: number;
   forgottenAfterDays?: number;
@@ -480,6 +492,33 @@ function toDay(iso: string): string {
   const parsed = Date.parse(iso);
   if (!Number.isFinite(parsed)) return iso.slice(0, 10);
   return new Date(parsed).toISOString().slice(0, 10);
+}
+
+const DAY_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+function localDayAt(iso: string, timezone: string): string {
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return iso.slice(0, 10);
+  if (!timezone || timezone === "UTC" || timezone === "Etc/UTC") {
+    return new Date(parsed).toISOString().slice(0, 10);
+  }
+  try {
+    let formatter = DAY_FORMATTERS.get(timezone);
+    if (!formatter) {
+      formatter = new Intl.DateTimeFormat("en-US", {
+        timeZone: timezone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      });
+      DAY_FORMATTERS.set(timezone, formatter);
+    }
+    const parts = formatter.formatToParts(new Date(parsed));
+    const part = (type: string) => parts.find((entry) => entry.type === type)?.value || "";
+    return `${part("year")}-${part("month")}-${part("day")}`;
+  } catch {
+    return new Date(parsed).toISOString().slice(0, 10);
+  }
 }
 
 function diffDays(fromIso: string, toDate: Date): number | null {
@@ -616,10 +655,12 @@ export function buildReadableSummary(entry: {
 }
 
 function inferVerificationPending(obs: Observation): boolean {
+  if (obs.semantics?.kind === "reported_unverified") return true;
+  if (obs.semantics?.kind === "resolution" && obs.semantics.performed) return false;
   if (obs.verificationPending) return true;
   const text = `${obs.intent} ${obs.status} ${obs.quote}`.toLowerCase();
   return (
-    /\b(testing pending|verification pending|awaiting verification|needs? testing|need to test|manual testing pending|not tested yet|verify later|check if it works|agent finished)\b/.test(
+    /\b(testing pending|verification pending|awaiting verification|needs? testing|need to test|manual testing pending|not tested yet|haven'?t tested|verify later|check if it works|agent finished)\b/.test(
       text,
     ) && !/\b(tested successfully|verified|confirmed working|working reliably)\b/.test(text)
   );
@@ -656,7 +697,20 @@ export function classifyEventCategory(
   }
 
   if (ordinary.test(quote)) return "attention";
-  if (reported.test(quote)) return "effort";
+  if (reported.test(quote) || obs.semantics?.kind === "reported_unverified") return "effort";
+  if (obs.semantics?.kind === "skipped") return "attention";
+  if (obs.semantics?.kind === "aspiration" || obs.semantics?.kind === "tentative_intention") {
+    return "future_intention";
+  }
+  if (
+    (obs.semantics?.kind === "decision" || obs.semantics?.kind === "commitment") &&
+    !obs.semantics.performed
+  ) {
+    return "decision";
+  }
+  if (obs.semantics?.kind === "practice_session" && obs.semantics.performed) {
+    return "progress";
+  }
 
   // 7. Outcome
   if (sig.outcome || role === "outcome") return "outcome";
@@ -998,6 +1052,49 @@ function computeActivityEligibility(params: {
     };
   }
 
+  // 4c. Explicit ongoing commitments, recurrence preferences, or repeated performed sessions
+  // automatically establish an ongoing activity even if the model set isStandaloneActivity=false
+  // or nature="decision" / userRelation="exploring".
+  const hasExplicitCommitmentOrRecurrence = item.history.some(
+    (h) =>
+      (h.semantics?.kind === "commitment" ||
+        (h.semantics?.kind === "decision" && Boolean(h.semantics.recurrence)) ||
+        Boolean(h.semantics?.recurrence)) &&
+      h.owner === "self",
+  );
+  const performedSessionCount = item.history.filter(
+    (h) =>
+      h.semantics?.performed &&
+      (h.semantics.kind === "practice_session" || h.semantics.kind === "action_performed") &&
+      h.owner === "self",
+  ).length;
+  const onlyAspirationOrTentative =
+    item.history.length > 0 &&
+    item.history.every(
+      (h) =>
+        h.semantics?.kind === "aspiration" || h.semantics?.kind === "tentative_intention",
+    );
+
+  if (onlyAspirationOrTentative && childCount === 0 && !hasUnresolvedIssue) {
+    return {
+      eligible: false,
+      tier: "universe_only",
+      reason: "Aspiration or tentative wish; preserved in Universe without forcing a workspace.",
+      overriddenByUser: false,
+    };
+  }
+
+  if (hasExplicitCommitmentOrRecurrence || performedSessionCount >= 2) {
+    return {
+      eligible: true,
+      tier: "ongoing",
+      reason: hasExplicitCommitmentOrRecurrence
+        ? "Ongoing personal commitment established in your notes."
+        : "Repeated recorded sessions established ongoing continuity.",
+      overriddenByUser: false,
+    };
+  }
+
   // 5. Explicit model assessment (when reasoningVersion >= 2) if false AND no strong user pursuit signals.
   const latestStandalone = item.history
     .slice()
@@ -1096,18 +1193,39 @@ function computeActivityEligibility(params: {
 function inferSignals(obs: Observation, role: ActivityEventRole) {
   const bgIntro = isBackgroundIntroduction(obs);
   const text = `${obs.intent} ${obs.status} ${obs.quote}`.toLowerCase();
+  const semKind = obs.semantics?.kind;
+  const nonProgressSemantic =
+    semKind === "reported_unverified" ||
+    semKind === "skipped" ||
+    semKind === "aspiration" ||
+    semKind === "tentative_intention" ||
+    ((semKind === "decision" || semKind === "commitment") && !obs.semantics?.performed);
   const attention = bgIntro
     ? false
     : obs.attention !== undefined
       ? obs.attention
       : role !== "outcome" || /\b(worked|spent|checked|watched|played|read|tried|debugged|studied)\b/.test(text);
-  const progress = bgIntro || ordinary.test((obs.quote||"").trim()) || reported.test((obs.quote||"").trim())
-    ? false
-    : obs.progress !== undefined
-      ? obs.progress
-      : ["milestone", "resolution"].includes(role) ||
-        (role === "experiment" && /\b(worked|improved|learned|understood|clicked)\b/.test(text));
-  const outcome = bgIntro || ordinary.test((obs.quote||"").trim()) || reported.test((obs.quote||"").trim()) ? false : obs.outcome !== undefined ? obs.outcome : role === "outcome";
+  const progress =
+    bgIntro ||
+    ordinary.test((obs.quote || "").trim()) ||
+    reported.test((obs.quote || "").trim()) ||
+    nonProgressSemantic
+      ? false
+      : obs.semantics?.kind === "practice_session" && obs.semantics.performed
+        ? true
+        : obs.progress !== undefined
+          ? obs.progress
+          : ["milestone", "resolution"].includes(role) ||
+            (role === "experiment" && /\b(worked|improved|learned|understood|clicked)\b/.test(text));
+  const outcome =
+    bgIntro ||
+    ordinary.test((obs.quote || "").trim()) ||
+    reported.test((obs.quote || "").trim()) ||
+    nonProgressSemantic
+      ? false
+      : obs.outcome !== undefined
+        ? obs.outcome
+        : role === "outcome";
   return {
     attention,
     attentionCount: obs.attentionCount ?? null,
@@ -1289,12 +1407,19 @@ function computeRelevanceScore(a: {
   return score;
 }
 
+const ACTIVITIES_CACHE = new WeakMap<ProjectedWorld, Map<string, ActivityRecord[]>>();
+
 export function buildActivities(
   world: ProjectedWorld,
   options: ActivityOptions = {},
 ): ActivityRecord[] {
   const now = options.now || new Date();
+  const timezone = options.timezone || "UTC";
   const dormantAfterDays = options.dormantAfterDays ?? 45;
+  const cacheKey = `${Math.floor(now.getTime() / 1000)}|${timezone}|${dormantAfterDays}`;
+  const byOptions = ACTIVITIES_CACHE.get(world);
+  const cached = byOptions?.get(cacheKey);
+  if (cached) return cached;
 
   const nameToId = new Map<string, string>();
   const idSet = new Set(world.items.map((i) => i.id));
@@ -1341,7 +1466,7 @@ export function buildActivities(
     }
   }
 
-  return world.items
+  const result = world.items
     .map((item): ActivityRecord => {
       const childIds = childrenMap.get(item.id) || [];
       const parentId = parentMap.get(item.id) || null;
@@ -1385,6 +1510,7 @@ export function buildActivities(
             day: toDay(source.occurredAt),
             role,
             eventCategory,
+            ...(obs.semantics ? { semantics: obs.semantics } : {}),
             ...(exploratory ? { isExploratoryIntention: true } : {}),
             userRelation: relations[idx],
             intent: obs.intent,
@@ -1583,10 +1709,10 @@ export function buildActivities(
           : undefined;
 
       // Summarize repeated same-day interactions cleanly (e.g. "Portfolio checked 4 times today")
-      const todayKey = toDay(now.toISOString());
+      const todayKey = localDayAt(now.toISOString(), timezone);
       const todayCounts = new Map<string, number>();
       for (const entry of historyEntries) {
-        if (entry.day !== todayKey) continue;
+        if (localDayAt(entry.occurredAt, timezone) !== todayKey) continue;
         const label = entry.quickActionLabel?.trim();
         if (!label) continue;
         todayCounts.set(label, (todayCounts.get(label) || 0) + (entry.attentionCount ?? 1));
@@ -1625,6 +1751,19 @@ export function buildActivities(
           ? (item.workspaceSections as WorkspaceSection[])
           : [];
 
+      const latestRecurrenceEntry = [...historyEntries]
+        .reverse()
+        .find((h) => Boolean(h.semantics?.recurrence));
+      const recurrencePreference = latestRecurrenceEntry?.semantics?.recurrence
+        ? {
+            frequency: latestRecurrenceEntry.semantics.recurrence.frequency,
+            interval: latestRecurrenceEntry.semantics.recurrence.interval,
+            flexible: latestRecurrenceEntry.semantics.recurrence.flexible,
+            flexibilityNote: latestRecurrenceEntry.semantics.recurrence.flexibilityNote,
+            updatedAt: latestRecurrenceEntry.occurredAt,
+          }
+        : null;
+
       return {
         id: item.id,
         name: item.name,
@@ -1650,6 +1789,7 @@ export function buildActivities(
         suggestedQuickActions,
         suggestedQuickActionDefs,
         todayActionSummary,
+        recurrencePreference,
         currentState: item.status,
         readableSummary,
         relevanceScore,
@@ -1678,6 +1818,10 @@ export function buildActivities(
       };
     })
     .sort((a, b) => b.lastInvolvedAt.localeCompare(a.lastInvolvedAt));
+  const cacheMap = byOptions ?? new Map<string, ActivityRecord[]>();
+  if (!byOptions) ACTIVITIES_CACHE.set(world, cacheMap);
+  cacheMap.set(cacheKey, result);
+  return result;
 }
 
 export function buildResumeContext(
@@ -1827,6 +1971,7 @@ export function buildResumeContext(
 export function buildActivityProgressProfile(
   activity: ActivityRecord,
   now: Date = new Date(),
+  timezone = "UTC",
 ): ActivityProgressProfile {
   const emptyBucket = (): ProgressPeriodBucket => ({
     interactions: 0,
@@ -1841,7 +1986,7 @@ export function buildActivityProgressProfile(
   const weekBucket = emptyBucket();
   const monthBucket = emptyBucket();
 
-  const todayKey = toDay(now.toISOString());
+  const todayKey = localDayAt(now.toISOString(), timezone);
   const weekSince = now.getTime() - 7 * MS_PER_DAY;
   const monthSince = now.getTime() - 30 * MS_PER_DAY;
 
@@ -1850,6 +1995,8 @@ export function buildActivityProgressProfile(
     { label: string; today: number; week: number; month: number; total: number }
   >();
   const practiceDaysSet = new Set<string>();
+  let practiceSessions = 0;
+  let totalPracticeMinutes = 0;
 
   const bump = (bucket: ProgressPeriodBucket, h: ActivityHistoryEntry) => {
     if (h.eventCategory === "background_info" || h.eventCategory === "existing_activity") return;
@@ -1863,7 +2010,8 @@ export function buildActivityProgressProfile(
 
   for (const h of activity.history) {
     const ms = Date.parse(h.occurredAt);
-    const inToday = h.day === todayKey;
+    const localDay = localDayAt(h.occurredAt, timezone);
+    const inToday = localDay === todayKey;
     const inWeek = Number.isFinite(ms) ? ms >= weekSince : false;
     const inMonth = Number.isFinite(ms) ? ms >= monthSince : false;
 
@@ -1871,8 +2019,12 @@ export function buildActivityProgressProfile(
     if (inWeek) bump(weekBucket, h);
     if (inMonth) bump(monthBucket, h);
 
-    if (h.eventCategory !== "background_info" && h.eventCategory !== "existing_activity") {
-      practiceDaysSet.add(h.day);
+    if (h.semantics?.kind === "practice_session" && h.semantics.performed && h.source.owner === "self") {
+      practiceSessions += h.semantics.unit === "sessions" ? h.semantics.quantity || 1 : 1;
+      if (h.semantics.durationMinutes && h.semantics.durationMinutes > 0) {
+        totalPracticeMinutes += h.semantics.durationMinutes;
+      }
+      practiceDaysSet.add(localDay);
     }
 
     const label = h.quickActionLabel?.trim();
@@ -1924,7 +2076,12 @@ export function buildActivityProgressProfile(
 
   // Adaptive visual style based on actual recorded evidence (zero hardcoded domain names!)
   let visualStyle: ActivityProgressProfile["visualStyle"] = "continuous_pulse";
-  if (activity.nature === "research" || activity.nature === "interest") {
+  if (
+    activity.nature === "research" ||
+    activity.nature === "interest" ||
+    practiceSessions > 0 ||
+    Boolean(activity.recurrencePreference)
+  ) {
     visualStyle = "learning_log";
   } else if (
     actionBreakdown.length >= 2 &&
@@ -1942,6 +2099,8 @@ export function buildActivityProgressProfile(
     periods: { today: todayBucket, week: weekBucket, month: monthBucket },
     actionBreakdown,
     practiceDays: [...practiceDaysSet].sort().slice(-14),
+    practiceSessions,
+    totalPracticeMinutes,
     totals: {
       milestones: activity.milestones.length,
       progressEvents: activity.signals.progressEvents,
@@ -1966,7 +2125,7 @@ export function getActivityDetail(
     : null;
   const children = activities.filter((a) => a.parentId === activity.id);
   const resumeContext = buildResumeContext(world, activityId, options);
-  const progressProfile = buildActivityProgressProfile(activity, options.now || new Date());
+  const progressProfile = buildActivityProgressProfile(activity, options.now || new Date(), options.timezone || "UTC");
   return {
     activity,
     parent: parent

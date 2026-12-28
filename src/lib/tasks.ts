@@ -30,6 +30,15 @@ export function assessQuestionableTask(
   if (due) return { questionable: false, reason: '' };
   const text = (item.content || '').trim();
   if (!text) return { questionable: false, reason: '' };
+  // Flexible ongoing habits/routines are NEVER finite one-off checkboxes (even if phrased as "build a daily habit").
+  if (
+    !/\b(remind me|reminder|before friday|before monday|tomorrow|by tonight|deadline|submit|pay |call |email )\b/i.test(text) &&
+    /\b(build\s+(a\s+)?(daily|weekly|regular|consistent|new)?\s*[a-z\s]{0,24}\s*habit|form\s+a\s+habit|aadat\s+banan[ai]|daily\s+karne\s+ki\s+koshish|try\s+to\s+(do|practice)\s+[a-z\s]{1,24}\s+(daily|every\s+day|regularly)|kabhi\s+skip\s+ho\s+gaya|even\s+if\s+(occasionally\s+)?skipped|make\s+(it|this)\s+a\s+(daily|regular)\s+habit)\b/i.test(
+      text,
+    )
+  ) {
+    return { questionable: true, reason: 'Ongoing personal habit or flexible routine, not a finite one-off task.' };
+  }
   // Never flag explicit finite actions, deliverables, deadlines, or reminders
   if (
     /\b(submit|finish|complete|fix|send|call|email|pay|buy|book|apply to|build a |create a |make a |write a |deploy|ship|test|verify|ask|search for|remind me|prepare|update|before friday|before monday|tomorrow|by tonight)\b/i.test(
@@ -68,6 +77,7 @@ function isOngoingAmbitionOrBio(item: LedgerItem, due: string | null): boolean {
 export function questionableStoredTasks(items: LedgerItem[], timezone = 'UTC'): QuestionableTaskCandidate[] {
   const results: QuestionableTaskCandidate[] = [];
   for (const item of items) {
+    if (item.calendar_action?.task_intent === false) continue;
     const plan = intentionState(item);
     if (plan?.status === 'completed' || plan?.status === 'released' || plan?.status === 'paused') continue;
     const metadata = taskMetadata(item.calendar_action?.task);
@@ -90,6 +100,7 @@ export function questionableStoredTasks(items: LedgerItem[], timezone = 'UTC'): 
 }
 
 export function toTask(item: LedgerItem, timezone = 'UTC'): JournalTask | null {
+  if (item.calendar_action?.task_intent === false) return null;
   const metadata = taskMetadata(item.calendar_action?.task);
   const category = canonicalCategory(item.category);
   const plan = intentionState(item);
@@ -100,8 +111,14 @@ export function toTask(item: LedgerItem, timezone = 'UTC'): JournalTask | null {
   const due = metadata ? metadata.due_at : plan?.target_date
     ? zonedDateTimeToUtc(`${plan.target_date}T09:00`, timezone)
     : item.calendar_action?.is_actionable ? item.calendar_action.start_time || null : null;
-  if (!plan && isOngoingAmbitionOrBio(item, due)) return null;
   const title = plan?.title || metadata?.title || item.memory?.title || memorySource(item.calendar_action?.memory)?.title || item.content.slice(0, 140);
+  if (
+    !plan &&
+    (isOngoingAmbitionOrBio(item, due) ||
+      isOngoingAmbitionOrBio({ ...item, content: title }, due))
+  ) {
+    return null;
+  }
   const deadline = taskMetadata({ version: 1, title, due_at: due })?.due_at || null;
   const kind = metadata?.kind ?? (category === 'Reminder' || item.calendar_action?.kind === 'reminder' ? 'reminder' : 'task');
   return { id: item.id, title, kind,
@@ -117,6 +134,7 @@ export function taskList(items: LedgerItem[], timezone = 'UTC'): JournalTask[] {
 }
 
 export function taskUpdate(item: LedgerItem, patch: Record<string, unknown>, timezone: string, now = new Date()) {
+  if (item.calendar_action?.task_intent === false) throw new Error('This entry is not an active task.');
   const prior = intentionState(item);
   // Reversible release / restore for questionable task cleanup (Part 17)
   if (patch.status === 'released' || patch.status === 'active') {
@@ -134,7 +152,7 @@ export function taskUpdate(item: LedgerItem, patch: Record<string, unknown>, tim
       updated_at: now.toISOString(),
     };
     const calendar = item.calendar_action || { is_actionable: false };
-    return { ...calendar, review_state: state };
+    return { ...calendar, task_intent: true, review_state: state };
   }
   const current = toTask(item, timezone);
   if (!current) throw new Error('This entry is not an active task.');
@@ -151,7 +169,7 @@ export function taskUpdate(item: LedgerItem, patch: Record<string, unknown>, tim
     target_amount: prior?.target_amount ?? null, saved_amount: prior?.saved_amount ?? null, currency: prior?.currency || (/Kolkata|Calcutta/.test(timezone) ? 'INR' : 'USD'),
     updated_at: !subtasksChanged && completed === current.completed && metadata.title === current.title && metadata.due_at === current.due_at ? current.updated_at : now.toISOString() };
   const calendar = item.calendar_action || { is_actionable: false };
-  return { ...calendar, task: metadata, review_state: state };
+  return { ...calendar, task_intent: true, task: metadata, review_state: state };
 }
 
 /** Only stored, validated items can appear in a note's save receipt. */

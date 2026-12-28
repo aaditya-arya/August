@@ -32,6 +32,11 @@ export type ReviewResponse = {
   review: SundayReview | null; status: "ready" | "unavailable" | "summary"; period: ReviewPeriod;
   intentions: ReviewIntention[]; entries: LedgerItem[]; selected_count: number;
   context_count: number; generated_at: string; message?: string;
+  activity_context?: {
+    activeCount: number;
+    decisions: Array<{ activityId: string; activityName: string; summary: string; at: string }>;
+    developments: Array<{ activityId: string; activityName: string; kind: string; summary: string; at: string }>;
+  };
 };
 export type ReviewSourceNote = { id: string; content: string };
 
@@ -149,7 +154,8 @@ export function parseSundayReview(value: unknown, allEntries: LedgerItem[], peri
 
 /** Honest fallback/carry-forward candidates; absence of a log is never asserted as failure. */
 export function directIntentions(entries: LedgerItem[]): ReviewIntention[] {
-  return entries.filter((item) => intentionState(item) || taskMetadata(item.calendar_action?.task) || ["Wishlist", "Task", "Reminder"].includes(canonicalCategory(item.category) || "")).map((item) => {
+  return entries.filter((item) => item.calendar_action?.task_intent !== false &&
+    (intentionState(item) || taskMetadata(item.calendar_action?.task) || ["Wishlist", "Task", "Reminder"].includes(canonicalCategory(item.category) || ""))).map((item) => {
     const state = intentionState(item);
     const metadata = taskMetadata(item.calendar_action?.task);
     const task = Boolean(metadata) || ["Task", "Reminder"].includes(canonicalCategory(item.category) || "");

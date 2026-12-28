@@ -182,3 +182,31 @@ export function suggestActivityFromInput(rawInput: string): OnboardingSuggestion
     suggestedActions: ["Worked on it", "Progress", "Issue"].map(inferQuickActionFromLabel),
   };
 }
+
+export function shouldShowHomeOnboarding(input: {
+  loading: boolean;
+  requestFailed: boolean;
+  sample: boolean;
+  activeActivities: number;
+  waitingWork: number;
+  attentionItems: number;
+  progressHighlights: number;
+  organization?: {
+    state: "empty" | "processing" | "organized" | "failed";
+    pendingCount: number;
+    failedCount: number;
+    hasContext: boolean;
+  };
+}): boolean {
+  if (input.loading || input.requestFailed || input.sample) return false;
+  if (input.organization && (
+    input.organization.state !== "empty" ||
+    input.organization.hasContext ||
+    input.organization.pendingCount > 0 ||
+    input.organization.failedCount > 0
+  )) return false;
+  return input.activeActivities === 0 &&
+    input.waitingWork === 0 &&
+    input.attentionItems === 0 &&
+    input.progressHighlights === 0;
+}

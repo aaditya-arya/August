@@ -47,6 +47,7 @@ function makeObs(id, subject, noteId, at, fields) {
     outcome: fields.outcome ?? false,
     outcomeSummary: fields.outcome_summary || "",
     reasoning: fields.reasoning || "",
+    semantics: fields.semantics || null,
     futureIntention: fields.future_intention || "",
     quickActionId: fields.quick_action_id,
     quickActionLabel: fields.quick_action_label,
@@ -174,6 +175,74 @@ test("Part 9: Distinguishes all 9 event categories cleanly without confusing bac
     attention.some((a) => a.kind === "return_intention" && /might explore/i.test(a.summary)),
     false,
   );
+});
+
+test("practice profile counts only performed practice sessions and uses local distinct days", () => {
+  const subject = key("activity", "Stretching", "self");
+  const base = { name: "Stretching", kind: "activity", nature: "ongoing_activity", owner: "self" };
+  const world = project([
+    makeObs("decision", subject, "n1", "2026-12-26T10:00:00Z", {
+      ...base,
+      role: "decision",
+      summary: "Decided to build the habit",
+      quote: "I decided to make this a habit.",
+      semantics: {
+        kind: "commitment", performed: false, durationMinutes: null, quantity: null, unit: "",
+        recurrence: { frequency: "daily", interval: null, flexible: true, flexibilityNote: "Missing days are okay." },
+        schedulingRequested: false, reminderRequested: false, scheduledFor: "", historical: false, certainty: "explicit",
+      },
+    }),
+    makeObs("skip", subject, "n2", "2026-12-26T11:00:00Z", {
+      ...base,
+      role: "experience",
+      summary: "Skipped today",
+      quote: "I could not do it today.",
+      semantics: {
+        kind: "skipped", performed: false, durationMinutes: null, quantity: null, unit: "",
+        recurrence: null, schedulingRequested: false, reminderRequested: false, scheduledFor: "",
+        historical: false, certainty: "explicit",
+      },
+    }),
+    makeObs("session-1", subject, "n3", "2026-12-25T18:30:00Z", {
+      ...base,
+      role: "experience",
+      summary: "Practiced for 15 minutes",
+      quote: "I practiced for 15 minutes.",
+      semantics: {
+        kind: "practice_session", performed: true, durationMinutes: 15, quantity: 1, unit: "sessions",
+        recurrence: null, schedulingRequested: false, reminderRequested: false, scheduledFor: "",
+        historical: false, certainty: "explicit",
+      },
+    }),
+    makeObs("session-2", subject, "n4", "2026-12-26T17:00:00Z", {
+      ...base,
+      role: "experience",
+      summary: "Practiced again",
+      quote: "I practiced again.",
+      semantics: {
+        kind: "practice_session", performed: true, durationMinutes: null, quantity: 1, unit: "sessions",
+        recurrence: null, schedulingRequested: false, reminderRequested: false, scheduledFor: "",
+        historical: false, certainty: "explicit",
+      },
+    }),
+    makeObs("reminder", subject, "n5", "2026-12-26T12:00:00Z", {
+      ...base,
+      role: "intention",
+      summary: "Reminder request",
+      quote: "Remind me tomorrow.",
+      semantics: {
+        kind: "reminder_request", performed: false, durationMinutes: null, quantity: null, unit: "",
+        recurrence: null, schedulingRequested: true, reminderRequested: true, scheduledFor: "tomorrow",
+        historical: false, certainty: "explicit",
+      },
+    }),
+  ], []);
+  const activity = buildActivities(world, { now: new Date("2026-12-27T00:00:00Z") }).find((item) => item.name === "Stretching");
+  const profile = buildActivityProgressProfile(activity, new Date("2026-12-27T00:00:00Z"), "Asia/Kolkata");
+  assert.equal(profile.practiceSessions, 2);
+  assert.deepEqual(profile.practiceDays, ["2026-12-26"]);
+  assert.equal(profile.totals.decisions, 1);
+  assert.equal(profile.totals.milestones, 0);
 });
 
 test("Part 10: Adaptive Visual Progress builds Capability Journey for software, Funnel breakdown for Career, and Practice Days for Learning with zero fake percentages", () => {

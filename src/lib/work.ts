@@ -50,7 +50,18 @@ export type CareerUpdateCounts = {
 };
 
 export function countCareerUpdates(
-  history: Array<{ quickActionLabel?: string; attentionCount: number | null }>,
+  history: Array<{
+    quickActionLabel?: string;
+    attentionCount: number | null;
+    summary?: string;
+    intent?: string;
+    semantics?: {
+      kind?: string;
+      performed?: boolean;
+      quantity?: number | null;
+      unit?: string;
+    } | null;
+  }>,
 ): CareerUpdateCounts {
   const counts: CareerUpdateCounts = {
     opportunities: 0,
@@ -61,19 +72,46 @@ export function countCareerUpdates(
   };
   for (const entry of history) {
     const label = entry.quickActionLabel?.toLowerCase() || "";
-    const count = entry.attentionCount && entry.attentionCount > 0
-      ? entry.attentionCount
-      : 1;
-    if (/\b(found opportunity|opportunity found|saved opportunity)\b/.test(label))
-      counts.opportunities += count;
-    else if (/\b(applied|application)\b/.test(label))
-      counts.applications += count;
-    else if (/\b(response|responded)\b/.test(label))
-      counts.responses += count;
-    else if (/\b(interview)\b/.test(label))
-      counts.interviews += count;
-    else if (/\b(offer|offered)\b/.test(label))
-      counts.offers += count;
+    const sem = entry.semantics;
+    const rawCount =
+      sem?.quantity && sem.quantity > 0
+        ? sem.quantity
+        : entry.attentionCount && entry.attentionCount > 0
+          ? entry.attentionCount
+          : 1;
+    if (label) {
+      if (/\b(found opportunity|opportunity found|saved opportunity)\b/.test(label))
+        counts.opportunities += rawCount;
+      else if (/\b(applied|application)\b/.test(label))
+        counts.applications += rawCount;
+      else if (/\b(response|responded)\b/.test(label))
+        counts.responses += rawCount;
+      else if (/\b(interview)\b/.test(label))
+        counts.interviews += rawCount;
+      else if (/\b(offer|offered)\b/.test(label))
+        counts.offers += rawCount;
+      continue;
+    }
+    if (!sem) continue;
+    const unitText = `${sem.unit || ""} ${entry.intent || ""} ${entry.summary || ""}`.toLowerCase();
+    if (
+      (sem.performed || sem.kind === "action_performed") &&
+      /\b(application|applications|applied|companies|company)\b/.test(unitText) &&
+      /\b(applied|application|submitted)\b/.test(unitText)
+    ) {
+      counts.applications += rawCount;
+    } else if (
+      /\b(opening|openings|opportunit(?:y|ies)|role|roles|position|positions)\b/.test(unitText) &&
+      /\b(found|discovered|saved|shortlisted|opening|openings)\b/.test(unitText)
+    ) {
+      counts.opportunities += rawCount;
+    } else if (sem.kind === "outcome" && /\binterview\b/.test(unitText)) {
+      counts.interviews += rawCount;
+    } else if (sem.kind === "outcome" && /\boffer\b/.test(unitText)) {
+      counts.offers += rawCount;
+    } else if (sem.kind === "outcome" && /\b(response|reply|replied|callback)\b/.test(unitText)) {
+      counts.responses += rawCount;
+    }
   }
   return counts;
 }

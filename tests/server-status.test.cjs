@@ -12,7 +12,18 @@ test('service checks use account storage and separate missing AI configuration f
   const database = {
     rpc: async name => { assert.equal(name, 'account_security_version'); return { data: version, error: null }; },
     from: table => ({ select: (columns, options) => {
-      assert.equal(columns, 'id'); assert.equal(options.head, true);
+      assert.equal(options.head, true);
+      if (table === 'universe_jobs') {
+        assert.equal(columns, 'state');
+        return { eq: async (_field, state) => {
+          reads.push(`${table}:${state}`);
+          return {
+            count: state === 'queued' ? 2 : 0,
+            error: table === failingTable ? { message: 'internal database detail' } : null,
+          };
+        } };
+      }
+      assert.equal(columns, 'id');
       return { limit: async size => { assert.equal(size, 1); reads.push(table); return { error: table === failingTable ? { message: 'internal database detail' } : null }; } };
     } }),
   };
@@ -30,11 +41,19 @@ test('service checks use account storage and separate missing AI configuration f
   process.env.GEMINI_API_KEY = 'test-only-never-return-this';
   status = await check();
   assert.equal(status.review.ready, true);
+  assert.equal(status.intelligence.ready, true);
+  assert.equal(status.intelligence.queuedJobs, 2);
+  assert.equal(status.intelligence.failedJobs, 0);
   assert.ok(!JSON.stringify(status).includes(process.env.GEMINI_API_KEY));
   failingTable = 'graph_edges';
   status = await check();
   assert.equal(status.journal.ready, true);
   assert.equal(status.graph.ready, false);
+  assert.ok(!JSON.stringify(status).includes('internal database detail'));
+  failingTable = 'universe_jobs';
+  status = await check();
+  assert.equal(status.intelligence.ready, false);
+  assert.equal(status.intelligence.queuedJobs, null);
   assert.ok(!JSON.stringify(status).includes('internal database detail'));
 });
 

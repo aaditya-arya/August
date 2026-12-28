@@ -90,6 +90,7 @@ export function isObligation(category: string, action?: { kind?: unknown } | nul
 
 export type CalendarAction = {
   task?: TaskMetadata;
+  task_intent?: boolean;
   memory?: MemorySource;
   is_actionable: boolean;
   kind?: CalendarKind;
@@ -129,7 +130,13 @@ export function normalizeStoredItem<T extends { category: string; calendar_actio
     review_state: state,
     memory,
     // Stale calendar metadata cannot turn a reflection or expense into an obligation.
-    calendar_action: isObligation(classification.category, item.calendar_action) ? item.calendar_action : { is_actionable: false, ...(task ? { task } : {}), ...(state ? { review_state: state } : {}), ...(memory ? { memory } : {}) },
+    calendar_action: isObligation(classification.category, item.calendar_action) ? item.calendar_action : {
+      is_actionable: false,
+      ...(item.calendar_action?.task_intent !== undefined ? { task_intent: item.calendar_action.task_intent } : {}),
+      ...(task ? { task } : {}),
+      ...(state ? { review_state: state } : {}),
+      ...(memory ? { memory } : {}),
+    },
   };
 }
 
@@ -217,9 +224,13 @@ export function parseExtraction(value: unknown, referenceTime: string, catalogue
       end_time: end && Date.parse(end) > Date.parse(start!)
         ? end : new Date(Date.parse(start!) + 30 * 60 * 1000).toISOString(),
     } : { is_actionable: false, kind: "none" };
-    const existingTask = taskMetadata(raw.calendar_action.task);
     if (raw.task_action !== undefined && (!isRecord(raw.task_action) || typeof raw.task_action.is_task !== 'boolean')) throw new Error('Invalid task intent.');
+    const taskIntent = isRecord(raw.task_action) && typeof raw.task_action.is_task === "boolean"
+      ? raw.task_action.is_task
+      : undefined;
+    const existingTask = taskIntent === false ? null : taskMetadata(raw.calendar_action.task);
     if (existingTask) calendar_action.task = existingTask;
+    if (taskIntent !== undefined) calendar_action.task_intent = taskIntent;
     if (isRecord(raw.task_action) && raw.task_action.is_task === true && category !== "Event" && calendar_action.kind !== "event") {
       const reminder = category === "Reminder" || calendar_action.kind === "reminder" || raw.task_action.kind === "reminder";
       const kind = reminder ? "reminder" : raw.task_action.kind;

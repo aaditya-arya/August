@@ -259,3 +259,170 @@ export async function reinterpretLegacyNotes(
     processed,
   };
 }
+
+export type SingleNoteReinterpretationResult = {
+  noteId: string;
+  dryRun: boolean;
+  status: "preview" | "reinterpreted" | "not_found" | "quota_paused" | "error";
+  originalText?: string;
+  before: Array<{ id: string; subject: string; name: string; kind: string; summary: string; role: string }>;
+  proposed: Array<{
+    id: string;
+    subject: string;
+    matchedExistingSubject: boolean;
+    name: string;
+    kind: string;
+    summary: string;
+    role: string;
+    semanticKind: string | null;
+    performed: boolean | null;
+  }>;
+  message?: string;
+};
+
+/**
+ * Safe individual-note reorganization using the original source note text.
+ * - Supports dry-run preview before applying any change.
+ * - Matches canonical existing subjects to prevent duplicate activities/events.
+ * - Preserves original notes, extracted_items, and all user corrections in universe_changes.
+ * - Commits atomically via existing universe_finish RPC when dryRun is false.
+ */
+export async function reinterpretSingleNote(
+  db: SupabaseClient,
+  user: string,
+  noteId: string,
+  options: { dryRun?: boolean } = {},
+): Promise<SingleNoteReinterpretationResult> {
+  const dryRun = options.dryRun !== false;
+  const { data: source, error: srcError } = await db
+    .from("notes")
+    .select("id,content,created_at,extracted_items(id,category,content)")
+    .eq("user_id", user)
+    .eq("id", noteId)
+    .maybeSingle();
+
+  if (srcError || !source) {
+    return {
+      noteId,
+      dryRun,
+      status: "not_found",
+      before: [],
+      proposed: [],
+      message: "Original note not found for this account.",
+    };
+  }
+
+  const fullWorld = await readUniverse(db, user);
+  const before = fullWorld.items.flatMap((item) =>
+    item.history
+      .filter((h) => h.note === noteId)
+      .map((h) => ({
+        id: h.id,
+        subject: item.id,
+        name: item.name,
+        kind: item.kind,
+        summary: h.summary || h.quote,
+        role: h.role || "mention",
+      })),
+  );
+
+  try {
+    const contextWorld = await readUniverse(db, user, { note: noteId, near: [] });
+    const context = contextFor(contextWorld, source.content, new Set());
+    const { facts } = await reason(
+      source.content,
+      {
+        matches: context,
+        unresolved: contextWorld.pending.slice(-4).map((p) => ({
+          name: p.name,
+          kind: p.kind,
+          quote: p.quote.slice(0, 160),
+          unconfirmed: true,
+        })),
+        ledger: (source.extracted_items || [])
+          .slice(0, 20)
+          .map((i: { category: string; content: string }) => [
+            i.category,
+            i.content.slice(0, 160),
+          ]),
+      },
+      [],
+      { writtenAt: source.created_at },
+    );
+
+    const rows = observations(noteId, source.created_at, facts);
+    const existingIds = new Set(contextWorld.items.map((i) => i.id));
+    const proposed = rows.map((row) => {
+      const canonical = findCanonicalSubject(contextWorld.items, row);
+      if (canonical) row.subject = canonical;
+      return {
+        id: row.id,
+        subject: row.subject,
+        matchedExistingSubject: Boolean(canonical) || existingIds.has(row.subject),
+        name: row.name,
+        kind: row.kind,
+        summary: row.summary || row.quote,
+        role: row.role || "mention",
+        semanticKind: row.semantics?.kind || null,
+        performed: row.semantics ? row.semantics.performed : null,
+      };
+    });
+
+    if (dryRun) {
+      return {
+        noteId,
+        dryRun: true,
+        status: "preview",
+        originalText: source.content,
+        before,
+        proposed,
+        message: "Preview ready. Apply to update memories while keeping your original note and manual edits intact.",
+      };
+    }
+
+    const lease = crypto.randomUUID();
+    await db
+      .from("universe_jobs")
+      .upsert({
+        user_id: user,
+        note: noteId,
+        state: "running",
+        lease,
+        due: new Date(Date.now() + 240_000).toISOString(),
+      })
+      .throwOnError();
+
+    const { error: finishError } = await db.rpc("universe_finish", {
+      account: user,
+      source_id: noteId,
+      token: lease,
+      results: rows,
+    });
+    if (finishError) throw finishError;
+
+    return {
+      noteId,
+      dryRun: false,
+      status: "reinterpreted",
+      originalText: source.content,
+      before,
+      proposed,
+      message: `Updated ${rows.length} ${rows.length === 1 ? "memory" : "memories"} from the original note.`,
+    };
+  } catch (e) {
+    const quota = (e as { status?: number })?.status === 429;
+    return {
+      noteId,
+      dryRun,
+      status: quota ? "quota_paused" : "error",
+      originalText: source.content,
+      before,
+      proposed: [],
+      message: quota
+        ? "Paused due to Gemini rate limit. Your existing memories were not modified."
+        : e instanceof Error
+          ? e.message.slice(0, 180)
+          : "Could not reorganize this note right now.",
+    };
+  }
+}

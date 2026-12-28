@@ -5,6 +5,7 @@ const {
   observations,
   reason,
   key,
+  normalizeSemanticDetails,
 } = require("../.test-build/universe");
 const { contextFor, research } = require("../.test-build/universe-store");
 function row(note, name = "Shibori", overrides = {}) {
@@ -26,6 +27,42 @@ function row(note, name = "Shibori", overrides = {}) {
     },
   ])[0];
 }
+test("semantic details preserve recurrence flexibility and never promote intention to performance", () => {
+  const commitment = normalizeSemanticDetails({
+    kind: "commitment",
+    performed: true,
+    durationMinutes: null,
+    quantity: null,
+    unit: "",
+    recurrence: { frequency: "daily", interval: null, flexible: true, flexibilityNote: "An occasional miss is okay." },
+    schedulingRequested: false,
+    reminderRequested: false,
+    scheduledFor: "",
+    historical: false,
+    certainty: "explicit",
+  });
+  assert.equal(commitment.performed, false);
+  assert.deepEqual(commitment.recurrence, {
+    frequency: "daily",
+    interval: null,
+    flexible: true,
+    flexibilityNote: "An occasional miss is okay.",
+  });
+  assert.equal(normalizeSemanticDetails({
+    kind: "skipped",
+    performed: true,
+    durationMinutes: null,
+    quantity: null,
+    unit: "",
+    recurrence: null,
+    schedulingRequested: false,
+    reminderRequested: false,
+    scheduledFor: "",
+    historical: false,
+    certainty: "explicit",
+  }).performed, false);
+  assert.equal(normalizeSemanticDetails({ kind: "not-a-supported-event" }), null);
+});
 test("A status transition keeps source history and multiple memberships without duplicating a subject", () => {
   const first = row("1"),
     second = row("2", "Shibori", {

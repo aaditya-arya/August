@@ -212,7 +212,7 @@ export function LivingWorkspace({
     [projectItems],
   );
 
-  // Career funnel counts combining tracked work rows + logged quick actions
+  // Career funnel counts combining tracked work rows + logged quick actions + NL semantics
   const careerCounts = useMemo(() => {
     if (flow !== "Career") return null;
     const fromHistory = countCareerUpdates(activity.history);
@@ -229,6 +229,23 @@ export function LivingWorkspace({
       offers: offers + fromHistory.offers,
     };
   }, [flow, projectItems, activity.history]);
+
+  // Recurring / flexible practice stats (zero fabricated missed days)
+  const practiceSummary = useMemo(() => {
+    let sessions = 0;
+    let minutes = 0;
+    const days = new Set<string>();
+    for (const h of activity.history) {
+      if (h.semantics?.kind === "practice_session" && h.semantics.performed && h.source.owner === "self") {
+        sessions += h.semantics.unit === "sessions" ? h.semantics.quantity || 1 : 1;
+        if (h.semantics.durationMinutes && h.semantics.durationMinutes > 0) {
+          minutes += h.semantics.durationMinutes;
+        }
+        days.add(h.day);
+      }
+    }
+    return { sessions, minutes, practiceDays: days.size };
+  }, [activity.history]);
 
   const sections: WorkspaceSection[] = useMemo(
     () => activity.workspaceSections || [],
@@ -625,6 +642,43 @@ export function LivingWorkspace({
               >
                 Mark resolved
               </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* 1b. Flexible Recurrence & Practice Strip (for recurring habits/practices) */}
+      {(activity.recurrencePreference || practiceSummary.sessions > 0) && (
+        <section
+          aria-label="Practice cadence"
+          className="rounded-2xl bg-[var(--surface-subtle)]/70 border border-border/60 px-5 py-4 flex flex-wrap items-center justify-between gap-4 text-sm"
+        >
+          <div className="space-y-0.5">
+            {activity.recurrencePreference && (
+              <p className="font-medium text-foreground">
+                Preference: <span className="capitalize">{activity.recurrencePreference.frequency}</span>
+                {activity.recurrencePreference.flexible ? " (flexible)" : ""}
+              </p>
+            )}
+            {activity.recurrencePreference?.flexibilityNote && (
+              <p className="text-xs text-muted">{activity.recurrencePreference.flexibilityNote}</p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
+            <span className="rounded-xl bg-surface px-3 py-1.5 text-foreground border border-border/60 tabular-nums">
+              {practiceSummary.sessions === 0
+                ? "0 sessions recorded yet"
+                : `${practiceSummary.sessions} ${practiceSummary.sessions === 1 ? "session" : "sessions"}`}
+            </span>
+            {practiceSummary.minutes > 0 && (
+              <span className="rounded-xl bg-[var(--sage-soft)] px-3 py-1.5 text-[var(--sage-ink)] tabular-nums">
+                {practiceSummary.minutes} min total
+              </span>
+            )}
+            {practiceSummary.practiceDays > 0 && (
+              <span className="rounded-xl bg-surface px-3 py-1.5 text-muted border border-border/60 tabular-nums">
+                {practiceSummary.practiceDays} {practiceSummary.practiceDays === 1 ? "practice day" : "practice days"}
+              </span>
             )}
           </div>
         </section>

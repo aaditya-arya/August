@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createHash } from "node:crypto";
 import {
   findCanonicalSubject,
   observations,
@@ -112,11 +113,39 @@ export function contextFor(world: World, entry: string, near: Set<string>) {
     .sort((a, b) => b.score - a.score || b.at.localeCompare(a.at))
     .slice(0, 12);
 }
+export async function ensureNoteQueued(
+  db: SupabaseClient,
+  user: string,
+  noteId: string,
+) {
+  try {
+    await db
+      .from("universe_jobs")
+      .upsert(
+        {
+          user_id: user,
+          note: noteId,
+          state: "queued",
+          due: new Date().toISOString(),
+        },
+        { onConflict: "user_id,note", ignoreDuplicates: true },
+      );
+  } catch (err) {
+    console.error("Failed to ensure universe_jobs row", err instanceof Error ? err.message : "unknown");
+  }
+}
+
 export async function organize(db: SupabaseClient, user: string) {
   const { data, error } = await db.rpc("universe_claim", { account: user });
-  if (error) throw error;
+  if (error) {
+    console.error("Universe claim failed", JSON.stringify({ code: error.code, message: error.message }));
+    throw error;
+  }
   const job = data?.[0];
   if (!job) return false;
+  let stage = "load_source";
+  const startedAt = Date.now();
+  const sourceRef = createHash("sha256").update(job.note).digest("hex").slice(0, 12);
   try {
     const { data: source, error: failure } = await db
       .from("notes")
@@ -158,7 +187,8 @@ export async function organize(db: SupabaseClient, user: string) {
       near: [...near],
     });
     const context = contextFor(world, source.content, near);
-    const { facts } = await reason(
+    stage = "reason";
+    const { facts, model, ms, tokens } = await reason(
       source.content,
       {
         matches: context,
@@ -182,6 +212,11 @@ export async function organize(db: SupabaseClient, user: string) {
       const canonical = findCanonicalSubject(world.items, row);
       if (canonical) {
         row.subject = canonical;
+        const existing = world.items.find((i) => i.id === canonical);
+        if (existing && existing.name.toLowerCase() !== row.name.toLowerCase()) {
+          if (!row.alias) row.alias = row.name;
+          row.name = existing.name;
+        }
         continue;
       }
       const match = context.filter(
@@ -202,6 +237,7 @@ export async function organize(db: SupabaseClient, user: string) {
         if (item) row.subject = item.id;
       }
     }
+    stage = "persist";
     const { error } = await db.rpc("universe_finish", {
       account: user,
       source_id: job.note,
@@ -209,10 +245,24 @@ export async function organize(db: SupabaseClient, user: string) {
       results: rows,
     });
     if (error) throw error;
+    console.info("Universe job organized", JSON.stringify({
+      sourceRef,
+      processingVersion: version,
+      reasoningVersion: 2,
+      model: model || "unknown",
+      stage,
+      validation: "grounded",
+      factCount: rows.length,
+      modelMs: ms,
+      totalMs: Date.now() - startedAt,
+      ...(tokens === undefined ? {} : { tokens }),
+    }));
     return true;
   } catch (e) {
-    const quota = (e as { status?: number }).status === 429;
-    await db
+    const failure = e as { code?: string; status?: number };
+    const quota = failure.status === 429;
+    const reasonCode = failure.code || (failure.status ? `HTTP_${failure.status}` : "UNIVERSE_PROCESSING_FAILED");
+    const { error: retryError } = await db
       .from("universe_jobs")
       .update({
         lease: null,
@@ -223,6 +273,24 @@ export async function organize(db: SupabaseClient, user: string) {
       })
       .eq("user_id", user)
       .eq("lease", job.lease);
+    console.error("Universe job processing failed", JSON.stringify({
+      sourceRef,
+      processingVersion: version,
+      reasoningVersion: 2,
+      stage,
+      reasonCode,
+      attempt: job.attempts,
+      retryState: job.attempts >= 4 ? "failed" : "queued",
+      totalMs: Date.now() - startedAt,
+    }));
+    if (retryError) {
+      const retryFailure = retryError as { code?: string };
+      console.error("Universe retry scheduling failed", JSON.stringify({
+        sourceRef,
+        stage: "retry_schedule",
+        reasonCode: retryFailure.code || "RETRY_WRITE_FAILED",
+      }));
+    }
     return false;
   }
 }

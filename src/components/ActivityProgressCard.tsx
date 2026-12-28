@@ -42,8 +42,9 @@ export function ActivityProgressCard({
   const bucket = profile.periods[period];
   const hasJourney = profile.journeyNodes.length > 0;
   const hasActions = profile.actionBreakdown.length > 0;
-  const hasPracticeDays =
-    profile.visualStyle === "learning_log" && profile.practiceDays.length > 0;
+  const practiceSessions = profile.practiceSessions ?? 0;
+  const totalPracticeMinutes = profile.totalPracticeMinutes ?? 0;
+  const hasPracticeDays = profile.practiceDays.length > 0 || practiceSessions > 0;
   const hasAnySignal =
     hasJourney ||
     hasActions ||
@@ -62,18 +63,21 @@ export function ActivityProgressCard({
       : profile.visualStyle === "funnel_activity"
         ? "Activity & outcomes"
         : profile.visualStyle === "learning_log"
-          ? "Learning & practice"
+          ? "Practice & progress"
           : "Progress over time";
 
   const allMetrics: Array<{ label: string; value: number; tone: "sage" | "accent" | "neutral" }> = [
+    ...(practiceSessions > 0
+      ? [{ label: practiceSessions === 1 ? "Session" : "Sessions", value: practiceSessions, tone: "sage" as const }]
+      : []),
+    ...(totalPracticeMinutes > 0
+      ? [{ label: "Minutes", value: totalPracticeMinutes, tone: "sage" as const }]
+      : []),
     { label: bucket.milestones === 1 ? "Milestone" : "Milestones", value: bucket.milestones, tone: "sage" },
     { label: "Progress", value: bucket.progress, tone: "sage" },
     { label: bucket.outcomes === 1 ? "Outcome" : "Outcomes", value: bucket.outcomes, tone: "accent" },
     { label: bucket.decisions === 1 ? "Decision" : "Decisions", value: bucket.decisions, tone: "neutral" },
     { label: bucket.effort === 1 ? "Effort session" : "Effort sessions", value: bucket.effort, tone: "neutral" },
-    ...(hasActions || bucket.milestones + bucket.progress + bucket.outcomes + bucket.decisions + bucket.effort > 0
-      ? [{ label: bucket.interactions === 1 ? "Update" : "Updates", value: bucket.interactions, tone: "neutral" as const }]
-      : []),
   ];
   const metricPills = allMetrics.filter((m) => m.value > 0);
 
@@ -227,10 +231,10 @@ export function ActivityProgressCard({
       )}
 
       {/* Calm Practice History (Learning activities — actual days without streaks) */}
-      {profile.visualStyle === "learning_log" && hasPracticeDays && (
+      {hasPracticeDays && (
         <div className="space-y-2 pt-2 border-t border-border/60">
           <p className="text-xs font-medium uppercase tracking-wider text-muted flex items-center gap-1.5">
-            <CalendarDays size={13} /> Recorded practice days ({profile.practiceDays.length})
+            <CalendarDays size={13} /> Recorded practice sessions ({profile.practiceSessions}) on {profile.practiceDays.length} days
           </p>
           <div className="flex flex-wrap gap-1.5">
             {profile.practiceDays.slice(-14).map((day) => (

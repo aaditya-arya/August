@@ -34,7 +34,7 @@ There is no need to copy `node_modules`, `.next`, or generated Android/iOS folde
 
 Write in **Journal** after signing in. **Saved to cloud** means the latest text has reached your account. You can continue that draft in another browser signed into the same account. Keep the tab open while you're offline so pending edits can upload once you reconnect. If another tab changed the draft, the editor keeps your text visible and asks which version to use.
 
-Step away from the editor for about 15 seconds and August begins organizing the saved text into moments, tasks, reminders, and events. The receipt shows what was filed. Use **New entry** when you're ready to write again. If organization fails, your draft remains available and **Try again** retries it. **Text** adjusts size, typeface, and animation. **Focus** opens a full-screen editor, with Escape to return.
+The Journal autosaves while you write. Choose **Organize now** when the entry is ready; August preserves the original writing, files its extracted moments and reports when deeper memory organization is still pending. A draft left in progress is not prematurely filed. Use **New entry** after filing. **Text** adjusts size, typeface, and animation. **Focus** opens a full-screen editor, with Escape to return.
 
 **Connect Google Calendar** is separate from Google sign-in. After you return from Google, August checks Calendar access and reports the result. The sidebar shows the connection status and offers **Check connection**.
 

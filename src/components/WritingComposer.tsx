@@ -109,7 +109,7 @@ export function WritingComposer() {
     if (view.problem === "save") return "Cloud save couldn’t finish";
     if (dirty || view.busy === "save") return "Saving to cloud…";
     if (organizing) return "Organizing into tasks & memories…";
-    if (filed) return "In your journal";
+    if (filed) return receipt?.organizationStatus === "saved_pending_ai" ? "Saved — organizing memory…" : "In your journal";
     if (view.content) return "Saved to cloud";
     return "Cloud autosave on";
   }
@@ -201,9 +201,9 @@ export function WritingComposer() {
       )}
       <footer className={styles.footer}>
         <p id={`${id}-hint`}>
-          {receipt ? <span className={styles.receipt} key={receipt.noteId}>{receipt.moments} {receipt.moments === 1 ? "moment" : "moments"} saved{actions ? ` · ${actions}` : ""}</span>
+          {receipt ? <span className={styles.receipt} key={receipt.noteId}>{receipt.moments} {receipt.moments === 1 ? "moment" : "moments"} saved{actions ? ` · ${actions}` : ""}{receipt.organizationStatus === "saved_pending_ai" ? " · memory organization queued" : " · connected to memories"}</span>
             : view.content.length >= MAX_DRAFT_LENGTH ? "This entry reached its character limit. Choose Organize now to file it."
-            : "Autosaves as you write. Switching browser tabs keeps this entry open. Choose Organize now when finished."}
+            : "Autosaves as you write. Leave Journal or choose Organize now to save and connect to your memories."}
         </p>
         {filed ? <button className={styles.newEntry} type="button" onClick={() => {
           creatingEntry.current = true;

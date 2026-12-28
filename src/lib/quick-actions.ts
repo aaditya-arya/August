@@ -430,6 +430,110 @@ export function buildQuickActionFact(params: {
     futureIntention: action.createFollowUp ? `Follow up on ${action.label}` : "",
     quickActionId: action.id,
     quickActionLabel: action.label,
+    ...(() => {
+      const lbl = action.label.toLowerCase();
+      const base = {
+        durationMinutes: null as number | null,
+        recurrence: null,
+        schedulingRequested: false,
+        reminderRequested: false,
+        scheduledFor: "",
+        historical: false,
+        certainty: "explicit" as const,
+      };
+      if (
+        /\b(practiced|practice|session|worked out|meditated)\b/.test(lbl) ||
+        (activityKind.toLowerCase() === "learning" && /\blesson completed\b/.test(lbl))
+      ) {
+        return {
+          semantics: {
+            ...base,
+            kind: "practice_session" as const,
+            performed: true,
+            quantity: count,
+            unit: "sessions",
+          },
+        };
+      }
+      if (action.setsVerificationPending) {
+        return {
+          semantics: {
+            ...base,
+            kind: "reported_unverified" as const,
+            performed: false,
+            quantity: null,
+            unit: "",
+          },
+        };
+      }
+      if (action.behavior === "confirmation" || action.clearsVerificationPending) {
+        return {
+          semantics: {
+            ...base,
+            kind: "resolution" as const,
+            performed: true,
+            quantity: null,
+            unit: "",
+          },
+        };
+      }
+      if (/\b(applied|application)\b/.test(lbl)) {
+        return {
+          semantics: {
+            ...base,
+            kind: "action_performed" as const,
+            performed: true,
+            quantity: count,
+            unit: "applications",
+          },
+        };
+      }
+      if (/\b(found opportunity|opportunity|saved position)\b/.test(lbl)) {
+        return {
+          semantics: {
+            ...base,
+            kind: "observation" as const,
+            performed: true,
+            quantity: count,
+            unit: "opportunities",
+          },
+        };
+      }
+      if (/\bchecked\b/.test(lbl)) {
+        return {
+          semantics: {
+            ...base,
+            kind: "action_performed" as const,
+            performed: true,
+            quantity: count,
+            unit: "checks",
+          },
+        };
+      }
+      if (action.behavior === "decision") {
+        return {
+          semantics: {
+            ...base,
+            kind: "decision" as const,
+            performed: false,
+            quantity: null,
+            unit: "",
+          },
+        };
+      }
+      if (action.behavior === "outcome") {
+        return {
+          semantics: {
+            ...base,
+            kind: "outcome" as const,
+            performed: true,
+            quantity: count > 1 ? count : null,
+            unit: "",
+          },
+        };
+      }
+      return {};
+    })(),
     ...(resolvesVerificationOnly ? { resolvesVerificationOnly: true } : {}),
   };
 }

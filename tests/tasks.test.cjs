@@ -73,6 +73,27 @@ test('new extraction stores work intent without inventing a Calendar event or de
   assert.throws(() => parseExtraction({ items: [entry({ task_action: { is_task: true, title: 'Build site', due_at: 'Friday' } })] }, now), /deadline/);
 });
 
+test('explicit false task intent survives parsing and normalization and overrides Task category', () => {
+  const parsed = parseExtraction({
+    items: [entry({ task_action: { is_task: false, kind: 'none', title: '', subtasks: [], due_at: null } })],
+  }, now)[0];
+  assert.equal(parsed.calendar_action.task_intent, false);
+  assert.equal(normalizeStoredItem(parsed).calendar_action.task_intent, false);
+  assert.equal(toTask({ ...parsed, id: 'not-a-task', created_at: now }), null);
+  assert.deepEqual(taskList([parsed]), []);
+  assert.deepEqual(directIntentions([parsed]), []);
+  assert.equal(toTask(entry()).title, 'I want to build a website.', 'legacy absent intent retains existing behavior');
+});
+
+test('explicit true task intent and legacy/manual task metadata remain actionable', () => {
+  const explicit = parseExtraction({
+    items: [entry({ task_action: { is_task: true, kind: 'task', title: 'Call support', subtasks: [], due_at: null } })],
+  }, now)[0];
+  assert.equal(explicit.calendar_action.task_intent, true);
+  assert.equal(toTask({ ...explicit, id: 'explicit', created_at: now }).title, 'Call support');
+  assert.equal(toTask(entry({ calendar_action: { is_actionable: false, task: metadata() } })).title, 'Build my website');
+});
+
 test('a reminder keeps its kind after edits, and an appointment appears only as an event', () => {
   const date = '2026-11-27T03:30:00Z';
   const reminder = entry({ id: 'call', category: 'Reminder', content: 'Remind me to call the bank tomorrow at 9am.',
