@@ -12,6 +12,8 @@ import {
   ChevronDown,
   ChevronUp,
   Circle,
+  ExternalLink,
+  Link2,
   MoreHorizontal,
   Pause,
   Pencil,
@@ -19,6 +21,7 @@ import {
   Play,
   Plus,
   Quote,
+  X,
 } from "lucide-react";
 import { QuickCapture } from "@/components/QuickCapture";
 import {
@@ -30,6 +33,7 @@ import {
   runUniverseAction,
 } from "@/lib/use-activity-hub";
 import { type JournalTask } from "@/lib/tasks";
+import { sanitizeHttpUrl } from "@/lib/semantic-contract";
 import {
   extractSetupSteps,
   type LinkedChildLike,
@@ -71,8 +75,18 @@ export function SetupWorkspace({
   const [showOriginalHeader, setShowOriginalHeader] = useState(false);
   const [addingStep, setAddingStep] = useState(false);
   const [newStepText, setNewStepText] = useState("");
+  const [addingLink, setAddingLink] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkLabel, setLinkLabel] = useState("");
   const [openQuoteId, setOpenQuoteId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const savedLinks = useMemo(
+    () => (activity.savedLinks || []).filter((l) => Boolean(sanitizeHttpUrl(l.url))),
+    [activity.savedLinks],
+  );
+  const primaryLink = savedLinks[0] || null;
 
   const displayTitle = formatWorkspaceDisplayTitle(activity.name);
   const steps = useMemo(
@@ -94,8 +108,59 @@ export function SetupWorkspace({
 
   const completedCount = steps.filter((s) => s.completed).length;
   const totalCount = steps.length;
+  const waitingCount = steps.filter((s) => !s.completed && s.isVerification).length;
+  const readyCount = steps.filter((s) => !s.completed && !s.isVerification).length;
   const nextStep = steps.find((s) => !s.completed) || null;
   const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+
+  async function saveVerificationLink(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = sanitizeHttpUrl(linkUrl);
+    if (!clean) {
+      setError("Enter a valid https:// or http:// link.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const next = [
+        {
+          id: `link-${Date.now()}`,
+          label: linkLabel.trim() || "Setup destination",
+          url: clean,
+          kind: "portal" as const,
+          addedAt: new Date().toISOString(),
+        },
+        ...savedLinks.filter((l) => l.url !== clean),
+      ];
+      await runUniverseAction("activity_links", activity.id, JSON.stringify(next));
+      setLinkUrl("");
+      setLinkLabel("");
+      setAddingLink(false);
+      setNotice("Saved destination link.");
+      notifyUniverseUpdated();
+      onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save link.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeSavedLink(id: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = savedLinks.filter((l) => l.id !== id);
+      await runUniverseAction("activity_links", activity.id, JSON.stringify(next));
+      notifyUniverseUpdated();
+      onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove link.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const earliestQuote =
     activity.history.find((h) => !h.quickActionId && h.source.quote?.trim())?.source.quote?.trim() ||
@@ -443,6 +508,22 @@ export function SetupWorkspace({
         </div>
       </header>
 
+      {error && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 px-4 py-2.5 text-sm flex items-center justify-between gap-2"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="text-xs underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {notice && (
         <div
           role="status"
@@ -492,10 +573,27 @@ export function SetupWorkspace({
       <section aria-label="Setup steps" className="space-y-5">
         {totalCount > 0 && (
           <div className="space-y-2">
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="text-sm font-medium text-foreground">
-                {completedCount} of {totalCount} {totalCount === 1 ? "step" : "steps"} completed
-              </p>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-sm font-medium text-foreground">
+                  {completedCount} of {totalCount} {totalCount === 1 ? "step" : "steps"} finished
+                </span>
+                {readyCount > 0 && (
+                  <span className="rounded-full bg-[var(--accent-soft)] text-accent px-2 py-0.5 font-medium">
+                    Ready · {readyCount}
+                  </span>
+                )}
+                {waitingCount > 0 && (
+                  <span className="rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300 px-2 py-0.5 font-medium">
+                    Waiting · {waitingCount}
+                  </span>
+                )}
+                {completedCount > 0 && (
+                  <span className="rounded-full bg-[var(--sage-soft)] text-[var(--sage-ink)] px-2 py-0.5 font-medium">
+                    Finished · {completedCount}
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setAddingStep((v) => !v)}
@@ -553,9 +651,17 @@ export function SetupWorkspace({
                   >
                     {step.title}
                   </span>
-                  {step.isVerification && !step.completed && (
+                  {step.completed ? (
+                    <span className="ml-auto rounded-full bg-[var(--sage-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--sage-ink)] shrink-0">
+                      Finished
+                    </span>
+                  ) : step.isVerification ? (
                     <span className="ml-auto rounded-full bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 shrink-0">
-                      Verification
+                      Waiting · Verification
+                    </span>
+                  ) : (
+                    <span className="ml-auto rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-muted shrink-0">
+                      Ready
                     </span>
                   )}
                 </li>
@@ -599,13 +705,34 @@ export function SetupWorkspace({
           </p>
           <p className="text-base font-medium text-foreground">{nextStep.title}</p>
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            {primaryLink && (
+              <a
+                href={primaryLink.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95"
+              >
+                <ExternalLink size={14} /> Open {primaryLink.label}
+              </a>
+            )}
             <button
               type="button"
               disabled={busy}
               onClick={() => void toggleStep(nextStep)}
-              className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer disabled:opacity-50"
+              className={`rounded-xl px-4 py-2 text-sm font-semibold cursor-pointer disabled:opacity-50 ${
+                primaryLink
+                  ? "border border-border bg-surface text-foreground hover:border-accent/50"
+                  : "bg-accent text-white dark:text-background hover:opacity-95"
+              }`}
             >
               {nextStep.isVerification ? "Mark verified" : "Mark completed"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddingLink((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-3.5 py-2 text-sm font-medium text-muted hover:text-foreground cursor-pointer"
+            >
+              <Link2 size={14} /> {primaryLink ? "Links" : "Add link"}
             </button>
             <button
               type="button"
@@ -615,6 +742,72 @@ export function SetupWorkspace({
               Record update
             </button>
           </div>
+          {addingLink && (
+            <form
+              onSubmit={saveVerificationLink}
+              className="rounded-2xl border border-border bg-surface p-3.5 space-y-2.5"
+            >
+              <p className="text-xs text-muted">
+                Save a portal or verification link (http/https). Opening a link never marks a step done.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="url"
+                  value={linkUrl}
+                  onChange={(e) => setLinkUrl(e.target.value)}
+                  placeholder="https://…"
+                  className="rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-accent"
+                />
+                <input
+                  type="text"
+                  value={linkLabel}
+                  onChange={(e) => setLinkLabel(e.target.value)}
+                  placeholder="Label (e.g. Verification portal)"
+                  className="rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-accent"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={busy || !linkUrl.trim()}
+                  className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer disabled:opacity-40"
+                >
+                  Save link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddingLink(false)}
+                  className="text-xs text-muted hover:text-foreground cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+              {savedLinks.length > 0 && (
+                <ul className="pt-2 border-t border-border/50 space-y-1.5">
+                  {savedLinks.map((link) => (
+                    <li key={link.id} className="flex items-center justify-between gap-2 text-xs">
+                      <a
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-accent hover:underline truncate"
+                      >
+                        <ExternalLink size={12} /> {link.label}
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void removeSavedLink(link.id)}
+                        aria-label={`Remove ${link.label}`}
+                        className="text-muted hover:text-rose-500 cursor-pointer"
+                      >
+                        <X size={13} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </form>
+          )}
         </section>
       )}
 

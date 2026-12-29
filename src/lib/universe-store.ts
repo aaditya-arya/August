@@ -248,7 +248,7 @@ export async function organize(db: SupabaseClient, user: string) {
     console.info("Universe job organized", JSON.stringify({
       sourceRef,
       processingVersion: version,
-      reasoningVersion: 2,
+      reasoningVersion: 3,
       model: model || "unknown",
       stage,
       validation: "grounded",
@@ -276,7 +276,7 @@ export async function organize(db: SupabaseClient, user: string) {
     console.error("Universe job processing failed", JSON.stringify({
       sourceRef,
       processingVersion: version,
-      reasoningVersion: 2,
+      reasoningVersion: 3,
       stage,
       reasonCode,
       attempt: job.attempts,

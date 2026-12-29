@@ -126,6 +126,10 @@ function respondForView(
           priority,
           dueAt,
           objectiveHint,
+          prereqDecisions,
+          plannedBlock,
+          partialWork,
+          savedLinks,
           currentState,
           readableSummary,
           relevanceScore,
@@ -175,6 +179,10 @@ function respondForView(
           priority,
           dueAt,
           objectiveHint,
+          prereqDecisions,
+          plannedBlock,
+          partialWork,
+          savedLinks,
           currentState,
           readableSummary,
           relevanceScore,
@@ -332,7 +340,16 @@ async function handle(request: Request) {
       const maxLen =
         action === "workspace_sections"
           ? 12000
-          : ["quick_actions", "create_activity", "activity_meta", "quick_action_log"].includes(action)
+          : [
+                "quick_actions",
+                "create_activity",
+                "activity_meta",
+                "quick_action_log",
+                "prereq_decision",
+                "plan_block",
+                "partial_work",
+                "activity_links",
+              ].includes(action)
             ? 4000
             : 300;
       if (
@@ -911,6 +928,49 @@ async function handle(request: Request) {
             note: null,
           })
           .throwOnError();
+      }
+      else if (
+        action === "prereq_decision" ||
+        action === "plan_block" ||
+        action === "partial_work" ||
+        action === "activity_links"
+      ) {
+        const item = world.items.find((i) => i.id === target);
+        if (!item) return invalid();
+        try {
+          JSON.parse(value);
+        } catch {
+          return invalid();
+        }
+        const { data: inserted, error: insErr } = await db
+          .from("universe_changes")
+          .insert({
+            target,
+            value,
+            action,
+            note: null,
+          })
+          .select("id")
+          .single();
+        if (insErr) throw insErr;
+        const fresh = await readUniverse(db, user);
+        return json({ ok: true, changeId: inserted?.id, ...fresh });
+      }
+      else if (action === "undo_change") {
+        const changeId = target.trim();
+        if (!changeId) return invalid();
+        const { data: removed, error: delErr } = await db
+          .from("universe_changes")
+          .delete()
+          .eq("id", changeId)
+          .eq("user_id", user)
+          .select("id");
+        if (delErr) throw delErr;
+        if (!removed || removed.length === 0) {
+          return json({ error: "Could not undo that change — it may have already been reverted." }, { status: 404 });
+        }
+        const fresh = await readUniverse(db, user);
+        return json({ ok: true, undoneId: changeId, ...fresh });
       }
       else if (action === "quick_actions") {
         const item = world.items.find((i) => i.id === target);

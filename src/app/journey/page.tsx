@@ -3,12 +3,14 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Award, CheckCircle2, Clock, Loader2, TrendingUp } from "lucide-react";
+import { Award, CheckCircle2, Clock, Loader2, Sparkles, TrendingUp } from "lucide-react";
 import type { PersonalMilestone } from "@august/shared";
-import { WorkJourney } from "@/components/WorkBoard";
+import { WorkJourney, useBoard } from "@/components/WorkBoard";
 import HistoryPage from "@/app/history/page";
 import SundayReviewPage from "@/app/digest/page";
-import { useReopenOverview } from "@/lib/use-activity-hub";
+import { useActivities, useReopenOverview } from "@/lib/use-activity-hub";
+import { useTasks } from "@/lib/use-tasks";
+import { projectDayOutcomes } from "@/lib/activity-projection";
 
 type JourneyTab = "timeline" | "progress" | "review";
 type JourneyRange = "today" | "week" | "month" | "year" | "all";
@@ -25,9 +27,32 @@ function ProgressMilestonesTab() {
   const [range, setRange] = useState<JourneyRange>("month");
   const rangeDef = JOURNEY_RANGES.find((r) => r.key === range) || JOURNEY_RANGES[2];
   const { data: overview, loading: loadingOverview } = useReopenOverview(rangeDef.days);
+  const { activities } = useActivities(true);
+  const { tasks } = useTasks();
+  const { board } = useBoard();
   const [milestones, setMilestones] = useState<PersonalMilestone[]>([]);
   const [loadingMilestones, setLoadingMilestones] = useState(true);
   const [openQuoteId, setOpenQuoteId] = useState<string | null>(null);
+  const [today] = useState(() => new Date());
+  const timezone = useMemo(() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+      return "UTC";
+    }
+  }, []);
+  const todayOutcomes = useMemo(
+    () =>
+      projectDayOutcomes({
+        activities,
+        tasks,
+        workItems: board.items,
+        flows: board.flows,
+        now: today,
+        timezone,
+      }),
+    [activities, tasks, board.items, board.flows, today, timezone],
+  );
 
   useEffect(() => {
     let active = true;
@@ -113,6 +138,33 @@ function ProgressMilestonesTab() {
         </p>
       ) : (
         <>
+          {todayOutcomes.length > 0 && (
+            <section className="space-y-3" aria-label="Today's earned outcomes">
+              <h2 className="text-lg font-serif font-medium text-foreground flex items-center gap-2">
+                <Sparkles size={17} className="text-accent" /> Earned today ({todayOutcomes.length})
+              </h2>
+              <div className="august-card rounded-2xl divide-y divide-border/60">
+                {todayOutcomes.map((o) => (
+                  <article key={o.id} className="p-4 sm:p-5 flex items-start justify-between gap-3">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 size={15} className="text-[var(--sage-ink)] shrink-0" />
+                        <Link
+                          href={o.href}
+                          className="text-[15px] font-medium text-foreground hover:text-accent truncate"
+                        >
+                          {o.title}
+                        </Link>
+                      </div>
+                      <p className="text-xs text-muted pl-6">{o.detail}</p>
+                    </div>
+                    <span className="text-xs text-muted shrink-0">Today</span>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+
           {comparisons.length > 0 && (
             <section className="space-y-3">
               <h2 className="text-lg font-serif font-medium text-foreground flex items-center gap-2">

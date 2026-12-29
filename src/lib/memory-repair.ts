@@ -14,6 +14,11 @@ import {
 } from "./universe";
 import { contextFor, readUniverse } from "./universe-store";
 
+import {
+  resolveActivityAuthority,
+  type CapabilityId,
+} from "./semantic-contract";
+
 export type LegacyComparisonEntry = {
   activityId: string;
   name: string;
@@ -23,12 +28,18 @@ export type LegacyComparisonEntry = {
   before: {
     wouldBePromotedUnderOldHeuristic: boolean;
     oldSummary: string;
+    oldLayout: string;
   };
   afterDeterministic: {
     userRelation: string;
     nature: string;
     eligibility: ActivityEligibility;
     readableSummary: string;
+    proposedLayout: string;
+    capabilitiesAdded: CapabilityId[];
+    capabilitiesRemoved: string[];
+    homeVisibilityChange: "unchanged" | "demoted_to_memory" | "promoted";
+    historicalEventsForReview: number;
   };
   needsAiReprocessing: boolean;
 };
@@ -93,6 +104,47 @@ export function planLegacyReinterpretation(
       ? `${latestRaw.intent} (${latestRaw.status})`
       : latestRaw.intent;
     const oldPromoted = oldHeuristicWouldPromote(rawItem);
+    const authority = resolveActivityAuthority({
+      id: a.id,
+      name: a.name,
+      description: a.description,
+      kind: a.kind,
+      nature: a.nature,
+      userRelation: a.userRelation,
+      owner: a.owner,
+      lifecycle: a.lifecycle,
+      pinned: a.pinned,
+      paths: a.paths,
+      objectiveHint: a.objectiveHint,
+      recurrencePreference: a.recurrencePreference,
+      eligibility: a.eligibility,
+      history: a.history,
+    });
+
+    const hadErroneousPracticeTaps = a.history.filter(
+      (h) =>
+        Boolean(h.quickActionLabel) &&
+        /\b(practised|practiced|rest day|not today|session)\b/i.test(h.quickActionLabel || "") &&
+        authority.layout !== "practice",
+    ).length;
+
+    const oldLayout = oldPromoted ? "ongoing_workspace" : "universe_only";
+    const hadLegacyPracticeHint =
+      (a.objectiveHint === "health_routine" || a.objectiveHint === "recurring_practice") &&
+      authority.layout !== "practice";
+    const capabilitiesRemoved: string[] = [];
+    if (oldPromoted && authority.isMemoryOnly) capabilitiesRemoved.push("ongoing_workspace");
+    if (hadErroneousPracticeTaps > 0 || hadLegacyPracticeHint) capabilitiesRemoved.push("practice_calendar");
+    if (a.history.some((h) => h.semantics?.recurrence) && !a.recurrencePreference) {
+      capabilitiesRemoved.push("invalid_recurrence");
+    }
+
+    const homeVisibilityChange: LegacyComparisonEntry["afterDeterministic"]["homeVisibilityChange"] =
+      oldPromoted && !authority.homeEligible
+        ? "demoted_to_memory"
+        : !oldPromoted && authority.homeEligible
+          ? "promoted"
+          : "unchanged";
 
     if (oldPromoted && !a.eligibility.eligible) demotedFromHomeCount += 1;
     if (a.eligibility.eligible) keptOnHomeCount += 1;
@@ -106,12 +158,18 @@ export function planLegacyReinterpretation(
       before: {
         wouldBePromotedUnderOldHeuristic: oldPromoted,
         oldSummary,
+        oldLayout,
       },
       afterDeterministic: {
         userRelation: a.userRelation,
         nature: a.nature,
         eligibility: a.eligibility,
         readableSummary: a.readableSummary,
+        proposedLayout: authority.layout,
+        capabilitiesAdded: authority.capabilities,
+        capabilitiesRemoved,
+        homeVisibilityChange,
+        historicalEventsForReview: hadErroneousPracticeTaps,
       },
       needsAiReprocessing: legacyRows.length > 0,
     });

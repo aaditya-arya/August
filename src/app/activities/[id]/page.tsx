@@ -31,6 +31,7 @@ import { LivingWorkspace } from "@/components/LivingWorkspace";
 import { PracticeWorkspace } from "@/components/PracticeWorkspace";
 import { SetupWorkspace } from "@/components/SetupWorkspace";
 import { ResponsibilityWorkspace } from "@/components/ResponsibilityWorkspace";
+import { MemoryOnlyWorkspace } from "@/components/MemoryOnlyWorkspace";
 import {
   WorkspaceIconPicker,
   type WorkspaceIconSelection,
@@ -380,6 +381,15 @@ export default function ActivityDetailPage({
     childActivities: children,
     explicitFlow: board.flows[activity.id],
   });
+
+  if (resolution.primaryLayout === "memory_only") {
+    return (
+      <MemoryOnlyWorkspace
+        activity={activity}
+        onRefresh={refresh}
+      />
+    );
+  }
 
   if (resolution.primaryLayout === "responsibility") {
     return (

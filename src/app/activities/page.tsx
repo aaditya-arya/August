@@ -27,6 +27,7 @@ import {
   summarizeWorkspaceProgress,
   type WorkspaceCapabilityInput,
 } from "@/lib/workspace-capabilities";
+import { projectActivityState } from "@/lib/activity-projection";
 import {
   formatWorkspaceDisplayTitle,
   resolveWorkspaceIdentityMap,
@@ -115,6 +116,11 @@ export default function ActivitiesPage() {
         if (view === "concluded") return a.lifecycle === "concluded" || a.lifecycle === "archived";
         if (view === "paused")
           return a.eligibility.eligible && (a.lifecycle === "paused" || a.lifecycle === "dormant");
+        const capRes = resolveWorkspaceCapabilities(toCapabilityInput(a), {
+          boardItems: board.items,
+          explicitFlow: board.flows[a.id],
+        });
+        if (capRes.primaryLayout === "memory_only") return false;
         return (
           ((a.eligibility.eligible && a.eligibility.tier !== "finite_task") ||
             board.items.some((w) => w.project === a.id)) &&
@@ -131,7 +137,7 @@ export default function ActivitiesPage() {
         if (ao !== bo) return ao - bo;
         return b.relevanceScore - a.relevanceScore || b.lastInvolvedAt.localeCompare(a.lastInvolvedAt);
       });
-  }, [activities, view, board.items]);
+  }, [activities, view, board.items, board.flows]);
 
   const pinnedList = useMemo(
     () => (view === "active" ? visible.filter((a) => a.pinned) : []),
@@ -160,6 +166,7 @@ export default function ActivitiesPage() {
     const capInput = toCapabilityInput(a);
     const projectWork = board.items.filter((w) => w.project === a.id);
     const linkedTasks = matchLinkedTasksForActivity(capInput, tasks);
+    const linkedFullTasks = tasks.filter((t) => linkedTasks.some((lt) => lt.id === t.id));
     const childActivities = a.childIds
       .map((cid) => byId.get(cid))
       .filter((c): c is ActivitySummary => Boolean(c));
@@ -169,6 +176,14 @@ export default function ActivitiesPage() {
       childActivities,
       explicitFlow: board.flows[a.id],
     });
+    const projection = projectActivityState(a, {
+      workItems: board.items,
+      linkedTasks: linkedFullTasks,
+      childActivities,
+      explicitFlow: board.flows[a.id],
+      timezone,
+      now: today,
+    });
     const snapshot = summarizeWorkspaceProgress(capInput, {
       resolution,
       workItems: projectWork,
@@ -177,6 +192,10 @@ export default function ActivitiesPage() {
       timezone,
       now: today,
     });
+    const unifiedStatusLine =
+      resolution.primaryLayout === "responsibility" || resolution.primaryLayout === "memory_only"
+        ? [projection.headline, projection.subline].filter(Boolean).join(" · ") || snapshot.statusLine
+        : snapshot.statusLine;
 
     const badgeCls =
       snapshot.tone === "sage"
@@ -221,7 +240,7 @@ export default function ActivitiesPage() {
               )}
             </div>
             <div className="flex items-center gap-2.5 mt-0.5 min-w-0">
-              <p className="text-sm text-muted truncate">{snapshot.statusLine}</p>
+              <p className="text-sm text-muted truncate">{unifiedStatusLine}</p>
               {snapshot.progressFraction && snapshot.progressFraction.total > 0 && (
                 <div
                   aria-hidden="true"

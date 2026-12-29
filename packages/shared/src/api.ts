@@ -257,6 +257,7 @@ export type ActivityHistoryEntry = {
   role: string;
   eventCategory?: ProgressEventCategory;
   semantics?: SemanticDetails | null;
+  semanticContract?: Record<string, unknown> | null;
   isExploratoryIntention?: boolean;
   intent: string;
   status: string;
@@ -387,6 +388,38 @@ export type ActivitySummary = {
   priority?: "high" | "normal" | "low" | null;
   dueAt?: string | null;
   objectiveHint?: string | null;
+  prereqDecisions?: Array<{
+    changeId?: string;
+    prereqId: string;
+    status: "open" | "confirmed" | "removed" | "reopened";
+    label?: string;
+    kind?: "decision" | "artifact" | "action";
+    value?: string;
+    candidates?: string[];
+    confirmedAt: string;
+  }>;
+  plannedBlock?: {
+    id: string;
+    startIso: string;
+    durationMinutes: number;
+    note?: string;
+    confirmedAt: string;
+    cancelled?: boolean;
+    externalCalendarSynced?: boolean;
+  } | null;
+  partialWork?: Array<{
+    id: string;
+    occurredAt: string;
+    durationMinutes: number | null;
+    detail: string;
+    sourceNoteId?: string;
+    sourceQuote?: string;
+  }>;
+  savedLinks?: Array<{
+    id: string;
+    label: string;
+    url: string;
+  }>;
   currentState: string;
   readableSummary: string;
   relevanceScore: number;
@@ -665,6 +698,11 @@ export type UniverseAction =
   | "quick_action_log"
   | "update_quick_action"
   | "user_pref"
+  | "prereq_decision"
+  | "plan_block"
+  | "partial_work"
+  | "activity_links"
+  | "undo_change"
   | "activity_meta"
   | "create_activity"
   | "description"

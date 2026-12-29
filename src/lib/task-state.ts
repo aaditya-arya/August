@@ -1,6 +1,6 @@
 export type TaskKind = 'task' | 'reminder';
 export type TaskPriority = 'high' | 'normal' | 'low';
-export type TaskSubtask = { id: string; title: string; completed: boolean };
+export type TaskSubtask = { id: string; title: string; completed: boolean; completed_at?: string | null };
 export type TaskMetadata = { version: 1; title: string; due_at: string | null; kind?: TaskKind; priority?: TaskPriority; subtasks?: TaskSubtask[] };
 
 function normalizeSubtasks(value: unknown): TaskSubtask[] | undefined | null {
@@ -13,15 +13,22 @@ function normalizeSubtasks(value: unknown): TaskSubtask[] | undefined | null {
     let rawId: string | undefined;
     let rawTitle: unknown;
     let rawCompleted: unknown = false;
+    let rawCompletedAt: string | null | undefined = undefined;
     if (typeof entry === 'string') {
       rawTitle = entry;
     } else if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
       const record = entry as Record<string, unknown>;
       if (record.id !== undefined && typeof record.id !== 'string') return null;
       if (record.completed !== undefined && typeof record.completed !== 'boolean') return null;
+      if (record.completed_at !== undefined && record.completed_at !== null && typeof record.completed_at !== 'string') return null;
       rawId = typeof record.id === 'string' && record.id.trim() ? record.id.trim().slice(0, 64) : undefined;
       rawTitle = record.title;
       rawCompleted = record.completed ?? false;
+      if (typeof record.completed_at === 'string' && Number.isFinite(Date.parse(record.completed_at))) {
+        rawCompletedAt = new Date(record.completed_at).toISOString();
+      } else if (record.completed_at === null) {
+        rawCompletedAt = null;
+      }
     } else {
       return null;
     }
@@ -31,7 +38,13 @@ function normalizeSubtasks(value: unknown): TaskSubtask[] | undefined | null {
     const key = title.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    items.push({ id: rawId || `st-${items.length + 1}`, title, completed: Boolean(rawCompleted) });
+    const done = Boolean(rawCompleted);
+    items.push({
+      id: rawId || `st-${items.length + 1}`,
+      title,
+      completed: done,
+      ...(done && rawCompletedAt ? { completed_at: rawCompletedAt } : !done ? { completed_at: null } : {}),
+    });
   }
   return items.length ? items : undefined;
 }

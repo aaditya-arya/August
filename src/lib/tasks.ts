@@ -166,8 +166,24 @@ export function taskUpdate(item: LedgerItem, patch: Record<string, unknown>, tim
   if (!current) throw new Error('This entry is not an active task.');
   if (patch.expected_updated_at !== undefined && patch.expected_updated_at !== current.updated_at) throw new TaskConflictError('This task changed elsewhere. Refresh before saving your edits.');
   if (patch.completed !== undefined && typeof patch.completed !== 'boolean') throw new Error('Choose whether the task is complete.');
-  const subtasksInput = patch.subtasks === undefined ? (current.subtasks.length ? current.subtasks : undefined) : patch.subtasks;
-  const metadata = taskMetadata({ version: 1, kind: current.kind, title: patch.title === undefined ? current.title : patch.title,
+  const subtasksInputRaw = patch.subtasks === undefined ? (current.subtasks.length ? current.subtasks : undefined) : patch.subtasks;
+  // Preserve each subtask's own completed_at timestamp instead of overwriting all historical subtasks with the parent's latest updated_at.
+  const prevById = new Map(current.subtasks.map(s => [s.id, s]));
+  const subtasksInput = Array.isArray(subtasksInputRaw)
+    ? subtasksInputRaw.map((raw) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+        const r = raw as Record<string, unknown>;
+        const id = typeof r.id === 'string' ? r.id : '';
+        const prev = id ? prevById.get(id) : undefined;
+        const nextDone = Boolean(r.completed);
+        if (nextDone) {
+          const existingTs = typeof r.completed_at === 'string' ? r.completed_at : prev?.completed_at;
+          return { ...r, completed_at: prev?.completed ? (existingTs || current.updated_at) : (existingTs || now.toISOString()) };
+        }
+        return { ...r, completed_at: null };
+      })
+    : subtasksInputRaw;
+  const metadata = taskMetadata({ version: 1, kind: current.kind, priority: patch.priority === undefined ? current.priority : patch.priority, title: patch.title === undefined ? current.title : patch.title,
     due_at: patch.due_at === undefined ? current.due_at : patch.due_at, subtasks: subtasksInput });
   if (!metadata) throw new Error('Use a title of up to 140 characters, valid subtasks, and a valid deadline (or leave the deadline empty).');
   const completed = patch.completed === undefined ? current.completed : patch.completed as boolean;

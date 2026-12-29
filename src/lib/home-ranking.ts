@@ -4,16 +4,17 @@ import type { Flow, WorkItem } from "./work";
 import {
   extractSetupSteps,
   matchLinkedTasksForActivity,
-  resolveWorkspaceCapabilities,
-  summarizeWorkspaceProgress,
   type WorkspaceCapabilityInput,
   type WorkspaceProgressSnapshot,
   type WorkspaceResolution,
 } from "./workspace-capabilities";
 import {
-  resolveDailyPracticeState,
-  type DailyPracticeState,
-} from "./practice-workspace";
+  projectActivityState,
+  projectDayOutcomes,
+  type ActivityProjection,
+  type DayOutcomePoint,
+} from "./activity-projection";
+import type { DailyPracticeState } from "./practice-workspace";
 import { formatWorkspaceDisplayTitle } from "./workspace-identity";
 
 export type TimeOfDayBucket = "morning" | "afternoon" | "evening";
@@ -33,10 +34,13 @@ export type HomeAttentionItem = {
   isHighPriority: boolean;
   isPastDeadline: boolean;
   dueDateLabel?: string | null;
+  dueShortLabel?: string | null;
   daysRemaining?: number | null;
   taskId?: string;
   activityId?: string;
   activityName?: string;
+  activity?: ActivitySummary;
+  projection?: ActivityProjection;
   workItem?: WorkItem;
   attentionItem?: AttentionItem;
   sourceQuote?: string | null;
@@ -51,6 +55,7 @@ export type HomeContinueItem = {
   badgeText?: string;
   resolution: WorkspaceResolution;
   snapshot: WorkspaceProgressSnapshot;
+  projection: ActivityProjection;
   nextStep?: {
     id: string;
     title: string;
@@ -89,9 +94,12 @@ export type HomeRecentProgress = {
 export type HomePlan = {
   timeOfDay: TimeOfDayBucket;
   greetingText: string;
+  todayKey: string;
+  primaryFocus: HomeAttentionItem | null;
   needsAttention: HomeAttentionItem[];
   continueWork: HomeContinueItem[];
   todaysRoutines: HomeRoutineItem[];
+  dayOutcomes: DayOutcomePoint[];
   movedForward: HomeMovedForwardItem[];
   recentProgress: HomeRecentProgress | null;
 };
@@ -105,12 +113,6 @@ export type GreetingUserLike = {
   } | null;
 } | null | undefined;
 
-/**
- * Resolves a human-safe greeting name.
- * - Prefers explicit user-chosen `preferredName`.
- * - Rejects 1-2 character initials (e.g. "Nd"), all-caps abbreviations, digits, or email-like tokens.
- * - Returns "" when uncertain so Home greets calmly ("Good evening.") rather than awkwardly ("Good evening, Nd.").
- */
 export function resolveGreetingName(
   preferredName: string | null | undefined,
   user: GreetingUserLike,
@@ -129,17 +131,13 @@ export function resolveGreetingName(
     "";
 
   if (!rawCandidate) return "";
-  // Never use an email address as a display name
   if (rawCandidate.includes("@")) return "";
 
   const first = rawCandidate.split(/\s+/)[0]?.trim() || "";
   if (first.length < 3 || first.length > 24) return "";
-  // Must be purely alphabetic letters (allowing hyphens/apostrophes like O'Brien or Jean-Luc)
   if (!/^[A-Za-z][A-Za-z'-]*$/.test(first)) return "";
-  // Reject 2-3 letter all-caps initials like "ND" or "NDS"
   if (first.length <= 3 && first === first.toUpperCase()) return "";
 
-  // Reject if it looks like a raw email local-part prefix containing concatenated initials + surname
   const emailLocal = (user.email || "").split("@")[0]?.toLowerCase() || "";
   if (emailLocal && emailLocal === first.toLowerCase() && first.length <= 4) {
     return "";
@@ -164,9 +162,7 @@ export function getTimeOfDayBucket(
     if (Number.isFinite(parsed)) {
       hour = parsed === 24 ? 0 : parsed;
     }
-  } catch {
-    // fallback to local getHours()
-  }
+  } catch {}
 
   if (hour >= 5 && hour < 12) return { bucket: "morning", hour };
   if (hour >= 12 && hour < 17) return { bucket: "afternoon", hour };
@@ -201,14 +197,28 @@ function dayDiffFromKeys(fromKey: string, toKey: string): number {
   return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000);
 }
 
-function formatReadableDate(iso: string, timezone: string): string {
+function formatReadableDate(iso: string, timezone: string, shortMonth = false): string {
   const dt = new Date(iso);
   if (!Number.isFinite(dt.getTime())) return "";
   try {
     return new Intl.DateTimeFormat("en-US", {
       timeZone: timezone || "UTC",
-      month: "long",
+      month: shortMonth ? "short" : "long",
       day: "numeric",
+    }).format(dt);
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
+
+function formatDayMonthShort(iso: string, timezone: string): string {
+  const dt = new Date(iso);
+  if (!Number.isFinite(dt.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: timezone || "UTC",
+      day: "numeric",
+      month: "short",
     }).format(dt);
   } catch {
     return iso.slice(0, 10);
@@ -239,6 +249,7 @@ function describeDeadline(
   timezone: string,
 ): {
   label: string;
+  shortLabel: string;
   isPast: boolean;
   daysRemaining: number;
   score: number;
@@ -247,12 +258,14 @@ function describeDeadline(
   if (!dueAt || !Number.isFinite(Date.parse(dueAt))) return null;
   const dueKey = localDateKey(dueAt, timezone);
   const diff = dayDiffFromKeys(todayKey, dueKey);
-  const dateText = formatReadableDate(dueAt, timezone);
+  const dateText = formatReadableDate(dueAt, timezone, false);
+  const shortDate = formatDayMonthShort(dueAt, timezone);
 
   if (diff < 0) {
     const ago = Math.abs(diff);
     return {
       label: `Due date passed (${dateText} · ${ago} ${ago === 1 ? "day" : "days"} ago)`,
+      shortLabel: `Past due · ${shortDate}`,
       isPast: true,
       daysRemaining: diff,
       score: 46,
@@ -262,6 +275,7 @@ function describeDeadline(
   if (diff === 0) {
     return {
       label: `Due today (${dateText})`,
+      shortLabel: `Due today`,
       isPast: false,
       daysRemaining: 0,
       score: 44,
@@ -271,6 +285,7 @@ function describeDeadline(
   if (diff === 1) {
     return {
       label: `Due tomorrow (${dateText})`,
+      shortLabel: `Due ${shortDate}`,
       isPast: false,
       daysRemaining: 1,
       score: 38,
@@ -280,6 +295,7 @@ function describeDeadline(
   if (diff <= 3) {
     return {
       label: `Due ${dateText} · ${diff} days remaining`,
+      shortLabel: `Due ${shortDate}`,
       isPast: false,
       daysRemaining: diff,
       score: 34,
@@ -289,6 +305,7 @@ function describeDeadline(
   if (diff <= 7) {
     return {
       label: `Due ${dateText} · ${diff} days remaining`,
+      shortLabel: `Due ${shortDate}`,
       isPast: false,
       daysRemaining: diff,
       score: 22,
@@ -297,6 +314,7 @@ function describeDeadline(
   }
   return {
     label: `Due ${dateText}`,
+    shortLabel: `Due ${shortDate}`,
     isPast: false,
     daysRemaining: diff,
     score: 10,
@@ -355,7 +373,7 @@ export function buildHomePlan(input: {
   const greetingName = resolveGreetingName(input.preferredName, input.user);
   const greetingText = `${greetingForBucket(timeOfDay)}${greetingName ? `, ${greetingName}.` : "."}`;
 
-  // Enrich active/open activities (including reconciled finite responsibilities so none fall through)
+  // Project EVERY non-hidden activity through the single authoritative projection
   const enriched = input.activities
     .filter(
       (a) =>
@@ -366,24 +384,18 @@ export function buildHomePlan(input: {
     )
     .map((activity) => {
       const capInput = toCapInput(activity);
-      const linkedTasks = matchLinkedTasksForActivity(capInput, input.tasks);
+      const linkedTasks = matchLinkedTasksForActivity(capInput, input.tasks) as JournalTask[];
       const childActivities = activity.childIds
         .map((cid) => byId.get(cid))
         .filter((c): c is ActivitySummary => Boolean(c));
       const projectWork = input.workItems.filter((w) => w.project === activity.id);
-      const resolution = resolveWorkspaceCapabilities(capInput, {
-        boardItems: input.workItems,
+      const projection = projectActivityState(activity, {
         linkedTasks,
+        workItems: projectWork,
         childActivities,
         explicitFlow: flows[activity.id],
-      });
-      const snapshot = summarizeWorkspaceProgress(capInput, {
-        resolution,
-        workItems: projectWork,
-        linkedTasks,
-        childActivities,
-        timezone,
         now,
+        timezone,
       });
       return {
         activity,
@@ -391,12 +403,14 @@ export function buildHomePlan(input: {
         linkedTasks,
         childActivities,
         projectWork,
-        resolution,
-        snapshot,
+        projection,
+        resolution: projection.resolution,
+        snapshot: projection.snapshot,
       };
-    });
+    })
+    // Memory-only, revoked, non-self, or completed items NEVER leak onto active Home slots!
+    .filter((e) => !e.projection.authority.isMemoryOnly && !e.projection.isCompleted);
 
-  // Track setup task IDs so setup checklists live in "Continue" rather than duplicating in "Needs your attention"
   const setupLinkedTaskIds = new Set<string>();
   for (const e of enriched) {
     if (e.resolution.primaryLayout === "setup") {
@@ -407,25 +421,16 @@ export function buildHomePlan(input: {
   }
 
   // =========================================================================
-  // A. NEEDS YOUR ATTENTION — Priority tasks, deadlines, verifications, issues
+  // A. NEEDS YOUR ATTENTION — Priority tasks, deadlines, prerequisites, verifications
   // =========================================================================
   const attentionCandidates: HomeAttentionItem[] = [];
   const coveredActivityIds = new Set<string>();
   const coveredTitles: string[] = [];
 
-  // 1. Open finite tasks with explicit priority or deadlines (even without a dedicated workspace!)
+  // 1. Open finite tasks with explicit priority, deadlines, or linked responsibility prerequisites
   for (const task of input.tasks) {
     if (task.completed) continue;
     if (dismissed.has(`task:${task.id}`)) continue;
-    // If this task is purely the parent checklist of an active Setup workspace and has no explicit high priority/deadline, keep it in Continue
-    const isHighPriority = task.priority === "high";
-    const deadline = describeDeadline(task.due_at, todayKey, timezone);
-    if (setupLinkedTaskIds.has(task.id) && !isHighPriority && !deadline) continue;
-
-    // Require either explicit priority, a deadline within 7 days / overdue, or a standalone non-setup task with due_at
-    if (!isHighPriority && (!deadline || (deadline.daysRemaining > 7 && !deadline.isPast))) {
-      continue;
-    }
 
     const matchingAct = enriched.find(
       (e) =>
@@ -433,6 +438,24 @@ export function buildHomePlan(input: {
         (e.linkedTasks.some((lt) => lt.id === task.id) ||
           titlesOverlap(e.activity.name, task.title)),
     );
+    const isHighPriority =
+      task.priority === "high" || matchingAct?.projection.priority === "high";
+    const deadline = describeDeadline(
+      task.due_at || matchingAct?.projection.dueAt,
+      todayKey,
+      timezone,
+    );
+    const hasPrereqOrPartial = Boolean(
+      matchingAct?.projection.openPrerequisite ||
+        matchingAct?.projection.confirmedPrerequisite ||
+        matchingAct?.projection.latestPartialWork,
+    );
+
+    if (setupLinkedTaskIds.has(task.id) && !isHighPriority && !deadline) continue;
+    if (!isHighPriority && !hasPrereqOrPartial && (!deadline || (deadline.daysRemaining > 7 && !deadline.isPast))) {
+      continue;
+    }
+
     if (matchingAct) {
       coveredActivityIds.add(matchingAct.activity.id);
     }
@@ -448,6 +471,14 @@ export function buildHomePlan(input: {
       score += deadline.score;
       reasons.push(deadline.reason);
     }
+    if (matchingAct?.projection.openPrerequisite) {
+      score += 12;
+      reasons.push("Has an open prerequisite decision");
+    }
+    if (matchingAct?.projection.latestPartialWork) {
+      score += 8;
+      reasons.push("Resumable partial work");
+    }
 
     const subtitle = deadline ? deadline.label : "Open priority responsibility";
     const secondaryLine = isHighPriority ? "Marked as a priority." : null;
@@ -455,22 +486,25 @@ export function buildHomePlan(input: {
     attentionCandidates.push({
       id: `task:${task.id}`,
       kind: "task_deadline",
-      title: formatWorkspaceDisplayTitle(task.title),
+      title: matchingAct ? matchingAct.projection.title : formatWorkspaceDisplayTitle(task.title),
       subtitle,
       secondaryLine,
       isHighPriority,
       isPastDeadline: Boolean(deadline?.isPast),
       dueDateLabel: deadline?.label || null,
+      dueShortLabel: deadline?.shortLabel || null,
       daysRemaining: deadline?.daysRemaining ?? null,
       taskId: task.id,
       activityId: matchingAct?.activity.id,
-      activityName: matchingAct ? formatWorkspaceDisplayTitle(matchingAct.activity.name) : undefined,
+      activityName: matchingAct ? matchingAct.projection.title : undefined,
+      activity: matchingAct?.activity,
+      projection: matchingAct?.projection,
       sourceQuote: task.content || null,
       rankExplanation: { score, reasons, timeOfDay },
     });
   }
 
-  // 2. Reconciled finite-responsibility activities without an open task row
+  // 2. Finite responsibilities without an open task row (e.g. captured via Universe/Journal directly)
   for (const e of enriched) {
     if (e.resolution.primaryLayout !== "responsibility") continue;
     if (coveredActivityIds.has(e.activity.id)) continue;
@@ -478,9 +512,15 @@ export function buildHomePlan(input: {
     if (dismissed.has(`resp:${e.activity.id}`)) continue;
     if (coveredTitles.some((t) => titlesOverlap(t, e.activity.name))) continue;
 
-    const isHighPriority = e.activity.priority === "high";
-    const deadline = describeDeadline(e.activity.dueAt, todayKey, timezone);
-    if (!isHighPriority && !deadline) continue;
+    const isHighPriority = e.projection.priority === "high";
+    const deadline = describeDeadline(e.projection.dueAt, todayKey, timezone);
+    const hasPrereqOrEstimate = Boolean(
+      e.projection.openPrerequisite ||
+        e.projection.confirmedPrerequisite ||
+        e.projection.effortEstimateMinutes ||
+        e.projection.latestPartialWork,
+    );
+    if (!isHighPriority && !deadline && !hasPrereqOrEstimate) continue;
 
     const reasons: string[] = [];
     let score = 0;
@@ -492,6 +532,14 @@ export function buildHomePlan(input: {
       score += deadline.score;
       reasons.push(deadline.reason);
     }
+    if (e.projection.openPrerequisite) {
+      score += 12;
+      reasons.push("Has an open prerequisite decision");
+    }
+    if (e.projection.latestPartialWork) {
+      score += 8;
+      reasons.push("Resumable partial work");
+    }
 
     coveredActivityIds.add(e.activity.id);
     coveredTitles.push(e.activity.name);
@@ -499,15 +547,18 @@ export function buildHomePlan(input: {
     attentionCandidates.push({
       id: `resp:${e.activity.id}`,
       kind: "responsibility",
-      title: formatWorkspaceDisplayTitle(e.activity.name),
-      subtitle: deadline ? deadline.label : "Open priority responsibility",
+      title: e.projection.title,
+      subtitle: deadline ? deadline.label : "Open responsibility",
       secondaryLine: isHighPriority ? "Marked as a priority." : null,
       isHighPriority,
       isPastDeadline: Boolean(deadline?.isPast),
       dueDateLabel: deadline?.label || null,
+      dueShortLabel: deadline?.shortLabel || null,
       daysRemaining: deadline?.daysRemaining ?? null,
       activityId: e.activity.id,
-      activityName: formatWorkspaceDisplayTitle(e.activity.name),
+      activityName: e.projection.title,
+      activity: e.activity,
+      projection: e.projection,
       sourceQuote: e.activity.history?.[0]?.source.quote || null,
       rankExplanation: { score, reasons, timeOfDay },
     });
@@ -524,6 +575,7 @@ export function buildHomePlan(input: {
     const score =
       w.state === "Awaiting verification" ? 48 : w.state === "Failed verification" ? 42 : 36;
     const actName = nameById.get(w.project) || "Workspace";
+    const matchEnriched = enriched.find((e) => e.activity.id === w.project);
     attentionCandidates.push({
       id: `work:${w.id}`,
       kind: "work_verification",
@@ -534,6 +586,8 @@ export function buildHomePlan(input: {
       isPastDeadline: false,
       activityId: w.project,
       activityName: actName,
+      activity: matchEnriched?.activity,
+      projection: matchEnriched?.projection,
       workItem: w,
       rankExplanation: {
         score,
@@ -552,7 +606,12 @@ export function buildHomePlan(input: {
       continue;
     }
     const matching = enriched.find((e) => e.activity.id === att.activityId);
-    if (!matching || matching.resolution.primaryLayout === "practice" || matching.resolution.primaryLayout === "setup") {
+    if (
+      !matching ||
+      matching.projection.authority.isMemoryOnly ||
+      matching.resolution.primaryLayout === "practice" ||
+      matching.resolution.primaryLayout === "setup"
+    ) {
       continue;
     }
 
@@ -572,6 +631,8 @@ export function buildHomePlan(input: {
       isPastDeadline: false,
       activityId: att.activityId,
       activityName: formatWorkspaceDisplayTitle(att.activityName),
+      activity: matching.activity,
+      projection: matching.projection,
       attentionItem: att,
       sourceQuote: att.sources[0]?.quote || null,
       rankExplanation: {
@@ -583,15 +644,19 @@ export function buildHomePlan(input: {
   }
 
   attentionCandidates.sort((a, b) => b.rankExplanation.score - a.rankExplanation.score);
-  const needsAttention = attentionCandidates.slice(0, 4);
+  // Keep multiple urgent items visible without burying them (up to 5)
+  const needsAttention = attentionCandidates.slice(0, 5);
+  const primaryFocus = needsAttention[0] || null;
 
   // =========================================================================
   // B. CONTINUE — Unfinished multi-step setup & active non-practice workspaces
   // =========================================================================
   const continueCandidates: HomeContinueItem[] = [];
   for (const e of enriched) {
+    if (!e.projection.authority.homeEligible) continue;
     if (e.resolution.primaryLayout === "practice") continue;
     if (e.resolution.primaryLayout === "responsibility") continue;
+    if (e.resolution.primaryLayout === "memory_only") continue;
     if (!e.activity.eligibility.eligible && e.projectWork.length === 0) continue;
 
     const reasons: string[] = [];
@@ -601,7 +666,9 @@ export function buildHomePlan(input: {
     let nextStep: HomeContinueItem["nextStep"] = null;
     let pendingStepCount = 0;
     let totalStepCount = 0;
-    let subtitle = e.snapshot.statusLine;
+    let subtitle = e.projection.waitingOn
+      ? `Waiting on ${e.projection.waitingOn}`
+      : e.snapshot.statusLine;
 
     if (e.resolution.primaryLayout === "setup") {
       const steps = extractSetupSteps(e.capInput, e.linkedTasks, e.childActivities);
@@ -609,7 +676,6 @@ export function buildHomePlan(input: {
       const pending = steps.filter((s) => !s.completed);
       pendingStepCount = pending.length;
       if (totalStepCount > 0 && pendingStepCount === 0 && !e.resolution.setupTransitionedToClients) {
-        // Fully completed setup doesn't need to nag in Continue
         continue;
       }
       const openVerify = pending.find((s) => s.isVerification);
@@ -654,11 +720,12 @@ export function buildHomePlan(input: {
     continueCandidates.push({
       id: `cont:${e.activity.id}`,
       activity: e.activity,
-      title: formatWorkspaceDisplayTitle(e.activity.name),
+      title: e.projection.title,
       subtitle,
       badgeText: e.snapshot.badgeText,
       resolution: e.resolution,
       snapshot: e.snapshot,
+      projection: e.projection,
       nextStep,
       pendingStepCount,
       totalStepCount,
@@ -667,16 +734,19 @@ export function buildHomePlan(input: {
   }
 
   continueCandidates.sort((a, b) => b.rankExplanation.score - a.rankExplanation.score);
-  const continueWork = continueCandidates.slice(0, 3);
+  const continueWork = continueCandidates.slice(0, 4);
 
   // =========================================================================
-  // C. TODAY'S ROUTINES — EXCLUSIVELY recurring practices & health exercises
-  //    Strictly driven by shared resolveDailyPracticeState
+  // C. TODAY'S ROUTINES — EXCLUSIVELY authorized recurring practices!
+  //    Strictly obeys authority.homeEligible && authority.layout === "practice"
   // =========================================================================
   const routineCandidates: HomeRoutineItem[] = [];
   for (const e of enriched) {
-    if (e.resolution.primaryLayout !== "practice") continue;
-    const dailyState = resolveDailyPracticeState(e.capInput, { now, timezone });
+    if (!e.projection.authority.homeEligible) continue;
+    if (e.projection.authority.layout !== "practice") continue;
+    if (!e.projection.dailyPractice) continue;
+
+    const dailyState = e.projection.dailyPractice;
     const isHealth = e.resolution.practiceSubtype === "health_exercise";
 
     const reasons: string[] = [];
@@ -701,7 +771,7 @@ export function buildHomePlan(input: {
     routineCandidates.push({
       id: `routine:${e.activity.id}`,
       activity: e.activity,
-      title: formatWorkspaceDisplayTitle(e.activity.name),
+      title: e.projection.title,
       resolution: e.resolution,
       snapshot: e.snapshot,
       dailyState,
@@ -714,108 +784,24 @@ export function buildHomePlan(input: {
   const todaysRoutines = routineCandidates.slice(0, 4);
 
   // =========================================================================
-  // D. WHAT MOVED FORWARD TODAY — Evidence-backed accomplishments today
+  // D. TODAY'S EARNED OUTCOMES (Single Stable Achievement Identity — Section 10B)
   // =========================================================================
-  const movedForward: HomeMovedForwardItem[] = [];
-  const seenMoved = new Set<string>();
-  const coveredPracticeIds = new Set<string>();
+  const dayOutcomes = projectDayOutcomes({
+    activities: input.activities,
+    tasks: input.tasks,
+    workItems: input.workItems,
+    flows,
+    dateKey: todayKey,
+    now,
+    timezone,
+  });
 
-  const addMoved = (id: string, title: string, detail: string, href: string) => {
-    const key = `${normKey(title)}:${normKey(detail)}`;
-    if (seenMoved.has(key)) return;
-    seenMoved.add(key);
-    movedForward.push({ id, title, detail, href });
-  };
-
-  // Completed finite tasks today
-  for (const task of input.tasks) {
-    if (task.completed) {
-      const doneAt = task.updated_at || task.created_at;
-      if (localDateKey(doneAt, timezone) === todayKey) {
-        addMoved(
-          `task-done:${task.id}`,
-          formatWorkspaceDisplayTitle(task.title),
-          "Completed today.",
-          "/tasks",
-        );
-      }
-    }
-    // Completed subtasks on active tasks updated today
-    if (!task.completed && task.subtasks.length > 0 && localDateKey(task.updated_at, timezone) === todayKey) {
-      const doneSubs = task.subtasks.filter((s) => s.completed);
-      if (doneSubs.length > 0) {
-        const parentAct = enriched.find((e) => e.linkedTasks.some((lt) => lt.id === task.id));
-        const href = parentAct
-          ? `/activities/${encodeURIComponent(parentAct.activity.id)}`
-          : "/tasks";
-        const label =
-          doneSubs.length === 1
-            ? `Finished “${doneSubs[0].title}”.`
-            : `${doneSubs.length} of ${task.subtasks.length} steps completed.`;
-        addMoved(
-          `subtask-done:${task.id}`,
-          parentAct ? formatWorkspaceDisplayTitle(parentAct.activity.name) : formatWorkspaceDisplayTitle(task.title),
-          label,
-          href,
-        );
-      }
-    }
-  }
-
-  // Completed work items today
-  for (const w of input.workItems) {
-    if (w.state === "Completed" && localDateKey(w.at, timezone) === todayKey) {
-      const name = nameById.get(w.project);
-      if (name) {
-        addMoved(
-          `work-done:${w.id}`,
-          name,
-          `Completed ${w.title}`,
-          `/activities/${encodeURIComponent(w.project)}`,
-        );
-      }
-    }
-  }
-
-  // Performed practice sessions today
-  for (const r of todaysRoutines) {
-    if (r.dailyState.status === "practised" || r.dailyState.status === "partial") {
-      const totalSessions = (r.activity.history || []).filter(
-        (h) =>
-          h.semantics?.performed === true &&
-          (h.semantics.kind === "practice_session" || h.semantics.kind === "partial_session"),
-      ).length;
-      const detail =
-        totalSessions === 1
-          ? "First session recorded."
-          : r.dailyState.sessionCount === 1
-            ? "Session recorded today."
-            : `${r.dailyState.sessionCount} sessions recorded today.`;
-      addMoved(
-        `prac-done:${r.activity.id}`,
-        r.title,
-        detail,
-        `/activities/${encodeURIComponent(r.activity.id)}`,
-      );
-      coveredPracticeIds.add(r.activity.id);
-    }
-  }
-
-  // Genuine developments today
-  for (const dev of input.developments || []) {
-    if (coveredPracticeIds.has(dev.activityId)) continue;
-    if (
-      localDateKey(dev.at, timezone) === todayKey &&
-      (dev.progress || dev.outcome || dev.kind === "milestone")
-    ) {
-      addMoved(
-        `dev-done:${dev.source.observationId}`,
-        formatWorkspaceDisplayTitle(dev.activityName),
-        dev.summary,
-        `/activities/${encodeURIComponent(dev.activityId)}`,
-      );
-    }
-  }
+  const movedForward: HomeMovedForwardItem[] = dayOutcomes.slice(0, 6).map((pt) => ({
+    id: pt.id,
+    title: pt.kind === "practice_session" ? pt.workspaceName : pt.title,
+    detail: pt.detail,
+    href: pt.href,
+  }));
 
   // =========================================================================
   // E. RECENT PROGRESS SUMMARY — ONLY when multi-day evidence exists!
@@ -826,16 +812,21 @@ export function buildHomePlan(input: {
   let weekCompletions = 0;
 
   for (const a of input.activities) {
+    if (a.hiddenFromHome) continue;
     for (const h of a.history || []) {
       const ms = Date.parse(h.occurredAt);
       if (!Number.isFinite(ms) || ms < weekCutoffMs) continue;
+      const c = h.semanticContract as import("./semantic-contract").ObservationSemanticContract | null | undefined;
+      if (c?.valence === "negative" || c?.continuity === "temporary_circumstance" || c?.continuity === "memory_only") {
+        continue;
+      }
       if (
         h.semantics?.performed === true &&
         (h.semantics.kind === "practice_session" || h.semantics.kind === "partial_session")
       ) {
         weekSessions += 1;
         activeDaysSet.add(localDateKey(h.occurredAt, timezone));
-      } else if (h.progress || h.outcome || h.role === "milestone") {
+      } else if (h.progress || h.role === "milestone") {
         weekCompletions += 1;
         activeDaysSet.add(localDateKey(h.occurredAt, timezone));
       }
@@ -843,10 +834,11 @@ export function buildHomePlan(input: {
   }
   for (const t of input.tasks) {
     if (t.completed) {
-      const ms = Date.parse(t.updated_at || t.created_at);
+      const ts = t.completed_at || t.updated_at || t.created_at;
+      const ms = Date.parse(ts);
       if (Number.isFinite(ms) && ms >= weekCutoffMs) {
         weekCompletions += 1;
-        activeDaysSet.add(localDateKey(t.updated_at || t.created_at, timezone));
+        activeDaysSet.add(localDateKey(ts, timezone));
       }
     }
   }
@@ -869,10 +861,13 @@ export function buildHomePlan(input: {
   return {
     timeOfDay,
     greetingText,
+    todayKey,
+    primaryFocus,
     needsAttention,
     continueWork,
     todaysRoutines,
-    movedForward: movedForward.slice(0, 6),
+    dayOutcomes,
+    movedForward,
     recentProgress,
   };
 }

@@ -1,5 +1,5 @@
 import type { WorkspaceCoverTheme } from "./workspace-identity";
-import { isValidRecurringFrequency } from "./recurrence";
+import { resolveActivityAuthority } from "./semantic-contract";
 
 export type DailyPracticeStatus =
   | "practised"
@@ -43,6 +43,7 @@ export type PracticeHistoryInput = {
       flexibilityNote: string;
     } | null;
   } | null;
+  semanticContract?: import("./semantic-contract").ObservationSemanticContract | Record<string, unknown> | null;
   source: {
     quote: string;
     owner: string;
@@ -402,8 +403,14 @@ function extractReasonFromNonCompletion(entry: PracticeHistoryInput): string {
   return "";
 }
 
-function isHealthExerciseText(text: string): boolean {
-  return /\b(vestibular|physio\w*|rehab\w*|physical therapy|balance exercise|eye exercise|neck exercise|posture exercise|prescribed|doctor|clinic\w*|recovery exercise|vertigo|dizziness|bppv|mobility therapy|therapeutic)\b/i.test(
+function isHealthExerciseVisualStyle(
+  activity: Pick<PracticeActivityInput, "name" | "kind" | "paths" | "description" | "objectiveHint">,
+): boolean {
+  if (activity.objectiveHint === "health_routine") return true;
+  // Strictly decorative styling ONLY after practice authority is already granted!
+  // Never matches "doctor", "clinic", "clinical", "prescribed", or "dizziness".
+  const text = `${activity.name} ${activity.kind} ${activity.description || ""}`.toLowerCase();
+  return /\b(vestibular|physio\w*|rehab\w*|physical therapy|balance exercise|eye exercise|neck exercise|posture exercise|mobility therapy|therapeutic exercise)\b/i.test(
     text,
   );
 }
@@ -416,7 +423,7 @@ function isHealthExerciseText(text: string): boolean {
 export function resolveDailyPracticeState(
   activity: Pick<
     PracticeActivityInput,
-    "name" | "kind" | "paths" | "description" | "history"
+    "name" | "kind" | "paths" | "description" | "objectiveHint" | "history"
   >,
   options: { now?: Date; timezone?: string; dateKey?: string } = {},
 ): DailyPracticeState {
@@ -530,9 +537,8 @@ export function resolveDailyPracticeState(
 }
 
 /**
- * Dynamically determines whether an activity should render as a recurring-practice
- * workspace based on explicit recurring evidence — NEVER for finite tasks, one-time
- * forms/deadlines, purchases, or bare nouns without practice evidence.
+ * Authoritative practice check — delegates completely to `resolveActivityAuthority()`.
+ * Zero independent keyword classifiers!
  */
 export function isRecurringPracticeActivity(
   activity: Pick<
@@ -550,99 +556,24 @@ export function isRecurringPracticeActivity(
   boardItems: ReadonlyArray<{ project: string; kind?: string }> = [],
   explicitFlow?: string,
 ): boolean {
-  if (
-    explicitFlow &&
-    ["Software", "Career", "Markets", "Competition", "Movies"].includes(explicitFlow)
-  ) {
-    return false;
-  }
-
-  // Incompatible conditions: finite responsibilities, one-off events, entities, purchases,
-  // or creative/software/setup projects NEVER become daily practice trackers.
-  if (
-    activity.nature === "finite_task" ||
-    activity.nature === "event" ||
-    activity.nature === "entity" ||
-    activity.objectiveHint === "finite_responsibility" ||
-    activity.objectiveHint === "experience_or_purchase" ||
-    activity.objectiveHint === "setup_onboarding" ||
-    activity.objectiveHint === "job_search" ||
-    activity.objectiveHint === "software_project" ||
-    activity.objectiveHint === "creative_project" ||
-    activity.objectiveHint === "monitoring"
-  ) {
-    return false;
-  }
-
-  const hasProjectBoardItems = boardItems.some((item) => item.project === activity.id);
-  if (hasProjectBoardItems) return false;
-
-  const text = [
-    activity.name,
-    activity.kind,
-    activity.description || "",
-    ...activity.paths.flat(),
-  ]
-    .join(" ")
-    .toLowerCase();
-
-  const isIncompatibleDomain =
-    /\b(profile\s+setup|account\s+setup|onboarding|software|operating\s+system|linux|desktop|webapp|app\b|api\b|backend|frontend|github|repo\b|job\s*hunt|job\s*search|career|application\s+form|project\s+form|passport|driving\s+licen[cs]e|university\s+fees?|scholarship|interview|intern\w*|trading|portfolio|invest\w*|stock|equity|commodit\w*|competition|hackathon|clinical\s+trial|b\.?tech|youtube\s+channel|podcast\s+channel)\b/.test(
-      text,
-    );
-  if (isIncompatibleDomain) return false;
-
-  // Explicit runtime AI objective hint for recurring practice or health routine
-  if (
-    activity.objectiveHint === "recurring_practice" ||
-    activity.objectiveHint === "health_routine"
-  ) {
-    return true;
-  }
-
-  // Validated repeated cadence (strictly excludes "once", "one-time", "ongoing")
-  if (
-    activity.recurrencePreference &&
-    isValidRecurringFrequency(activity.recurrencePreference.frequency)
-  ) {
-    return true;
-  }
-
-  // Actual recorded practice / check-in events (only when not a finite task!)
-  if (
-    activity.history.some(
-      (h) =>
-        isPerformedPracticeEntry(h) ||
-        isIntentionalRestEntry(h) ||
-        isNotDoneEntry(h) ||
-        isDeferredLaterEntry(h),
-    )
-  ) {
-    return true;
-  }
-
-  if (explicitFlow === "Fitness") return true;
-
-  // Explicit therapeutic/health routine or personal habit/exercise commitment (NOT bare nouns like "guitar")
-  const isExplicitHabitOrHealth =
-    isHealthExerciseText(text) ||
-    /\b(yoga|meditat\w*|mindful\w*|pranayama|breathwork|stretch\w*|workout|calisthenics|gym\s+routine|daily\s+habit|morning\s+routine|evening\s+routine|practis(?:e|ing)\s+\w+|practic(?:e|ing)\s+\w+)\b/.test(
-      text,
-    );
-  if (isExplicitHabitOrHealth && activity.nature !== "observation") {
-    return true;
-  }
-
-  return false;
+  return (
+    resolveActivityAuthority(
+      {
+        ...activity,
+        owner: activity.history[0]?.source.owner || "self",
+      },
+      { boardItems, explicitFlow },
+    ).layout === "practice"
+  );
 }
 
 /**
  * Selects a calm, activity-specific visual growth metaphor and phrasing.
- * Health/rehab exercises (e.g. vestibular exercises) NEVER receive a fire emoji
- * or gym-style "You trained today" phrasing.
+ * Purely decorative — ONLY called for already-authorized practice workspaces.
+ * Health/rehab exercises NEVER receive a fire emoji or gym-style "You trained today" phrasing.
  */
 export function selectPracticeMetaphor(
-  activity: Pick<PracticeActivityInput, "name" | "kind" | "paths" | "description">,
+  activity: Pick<PracticeActivityInput, "name" | "kind" | "paths" | "description" | "objectiveHint">,
 ): PracticeMetaphor {
   const text = [
     activity.name,
@@ -653,8 +584,8 @@ export function selectPracticeMetaphor(
     .join(" ")
     .toLowerCase();
 
-  // Health / rehab / vestibular / physio routines -> calm supportive tracking
-  if (isHealthExerciseText(text)) {
+  // Health / rehab / vestibular / physio routines -> calm supportive neutral tracking (never timed medical incentives!)
+  if (isHealthExerciseVisualStyle(activity)) {
     return {
       key: "spiral",
       subtype: "health_exercise",
@@ -766,7 +697,7 @@ export function selectPracticeMetaphor(
 export function buildNaturalIntention(
   activity: Pick<
     PracticeActivityInput,
-    "name" | "kind" | "paths" | "description" | "recurrencePreference" | "readableSummary" | "history"
+    "name" | "kind" | "paths" | "description" | "recurrencePreference" | "objectiveHint" | "readableSummary" | "history"
   >,
 ): {
   subtitle: string;
@@ -795,8 +726,7 @@ export function buildNaturalIntention(
     };
   }
 
-  const text = `${activity.name} ${activity.kind} ${activity.paths.flat().join(" ")}`.toLowerCase();
-  const isHealth = isHealthExerciseText(text);
+  const isHealth = isHealthExerciseVisualStyle(activity);
 
   if (isHealth) {
     // Never invent a medical schedule or copy a generic habit mantra!

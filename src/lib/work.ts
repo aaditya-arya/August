@@ -155,7 +155,7 @@ export function inferActivityWorkflow(activity: ActivityWorkflowHint): Flow {
     return "Markets";
   if (/\b(competition|contest|hackathon|tournament|submission|problem statement)\b/.test(context))
     return "Competition";
-  if (/\b(fitness|workout|running|gym|exercise|training session)\b/.test(context))
+  if (/\b(fitness|workout|running|gym|training session|yoga|pilates|rehab exercise|physio exercise)\b/.test(context))
     return "Fitness";
   if (/\b(movie|movies|film|films|gaming|video game|watchlist)\b/.test(context))
     return "Movies";

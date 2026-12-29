@@ -5,12 +5,17 @@ import type {
   FactPriority,
   ObjectiveHint,
   Observation,
+  ObservationSemanticContract,
+  PartialWorkRecord,
+  PlannedTimeBlock,
+  SavedDestinationLink,
   SemanticDetails,
   UserRelation,
   WorkspaceSection,
   project,
 } from "./universe";
 import { isValidRecurringFrequency, normalizeNameToken } from "./universe";
+import { resolveActivityAuthority } from "./semantic-contract";
 import {
   inferQuickActionFromLabel,
   type ActivityMeta,
@@ -81,6 +86,7 @@ export type ActivityHistoryEntry = {
   role: ActivityEventRole;
   eventCategory: ProgressEventCategory;
   semantics?: SemanticDetails | null;
+  semanticContract?: ObservationSemanticContract | null;
   isExploratoryIntention?: boolean;
   userRelation: UserRelation;
   intent: string;
@@ -208,6 +214,19 @@ export type ActivityRecord = {
   priority?: FactPriority | null;
   dueAt?: string | null;
   objectiveHint?: ObjectiveHint | null;
+  prereqDecisions?: Array<{
+    changeId?: string;
+    prereqId: string;
+    status: "open" | "confirmed" | "removed" | "reopened";
+    label?: string;
+    kind?: "decision" | "artifact" | "action";
+    value?: string;
+    candidates?: string[];
+    confirmedAt: string;
+  }>;
+  plannedBlock?: PlannedTimeBlock | null;
+  partialWork?: PartialWorkRecord[];
+  savedLinks?: SavedDestinationLink[];
   currentState: string;
   readableSummary: string;
   relevanceScore: number;
@@ -1055,6 +1074,49 @@ function computeActivityEligibility(params: {
     };
   }
 
+  // 4a-2. Enforce authoritative v3 Memory-Only / Temporary-Circumstance / Revoked invariant!
+  const v3Authority = resolveActivityAuthority({
+    id: "",
+    name: item.name,
+    kind: item.kind,
+    nature,
+    userRelation,
+    owner,
+    lifecycle,
+    pinned,
+    paths: item.history[0]?.paths || [],
+    objectiveHint: [...item.history].reverse().find((h) => Boolean(h.objectiveHint))?.objectiveHint || null,
+    history: item.history.map((h) => ({
+      observationId: h.id,
+      noteId: h.note,
+      occurredAt: h.occurredAt || h.at,
+      role: h.role || "mention",
+      intent: h.intent,
+      status: h.status,
+      summary: h.summary,
+      quickActionId: h.quickActionId,
+      quickActionLabel: h.quickActionLabel,
+      progress: h.progress,
+      outcome: h.outcome,
+      verificationPending: h.verificationPending,
+      semantics: h.semantics || null,
+      semanticContract: h.semanticContract || null,
+      source: { quote: h.quote, owner: h.owner },
+    })),
+  });
+  if (v3Authority.isMemoryOnly && childCount === 0 && !pinned && eligibilityOverride !== "promote") {
+    return {
+      eligible: false,
+      tier: "universe_only",
+      reason: v3Authority.isRevokedOrCancelled
+        ? "Intention revoked or cancelled; preserved in memory."
+        : v3Authority.continuity === "temporary_circumstance"
+          ? "Temporary personal circumstance; preserved in memory."
+          : "Memory-only entry; preserved without workspace or check-ins.",
+      overriddenByUser: false,
+    };
+  }
+
   // 4b. Pure education/background bio statements ("B.Tech final year") stay in Universe
   // unless the user actively tracks work, intentions, issues, decisions, or pins/promotes them.
   if (
@@ -1241,9 +1303,18 @@ function inferSignals(obs: Observation, role: ActivityEventRole) {
   const bgIntro = isBackgroundIntroduction(obs);
   const text = `${obs.intent} ${obs.status} ${obs.quote}`.toLowerCase();
   const semKind = obs.semantics?.kind;
+  const negativeOrNonProgressContract =
+    obs.semanticContract?.valence === "negative" ||
+    obs.semanticContract?.continuity === "temporary_circumstance" ||
+    obs.semanticContract?.negated === true ||
+    obs.semanticContract?.cancelled === true ||
+    obs.semanticContract?.revoked === true;
   const nonProgressSemantic =
+    negativeOrNonProgressContract ||
     semKind === "reported_unverified" ||
     semKind === "skipped" ||
+    semKind === "not_performed" ||
+    semKind === "deferred_today" ||
     semKind === "aspiration" ||
     semKind === "tentative_intention" ||
     ((semKind === "decision" || semKind === "commitment") && !obs.semantics?.performed);
@@ -1268,7 +1339,7 @@ function inferSignals(obs: Observation, role: ActivityEventRole) {
     bgIntro ||
     ordinary.test((obs.quote || "").trim()) ||
     reported.test((obs.quote || "").trim()) ||
-    nonProgressSemantic
+    (nonProgressSemantic && obs.semanticContract?.valence !== "negative")
       ? false
       : obs.outcome !== undefined
         ? obs.outcome
@@ -1558,6 +1629,7 @@ export function buildActivities(
             role,
             eventCategory,
             ...(obs.semantics ? { semantics: obs.semantics } : {}),
+            ...(obs.semanticContract ? { semanticContract: obs.semanticContract } : {}),
             ...(exploratory ? { isExploratoryIntention: true } : {}),
             userRelation: relations[idx],
             intent: obs.intent,
@@ -1798,10 +1870,23 @@ export function buildActivities(
           ? (item.workspaceSections as WorkspaceSection[])
           : [];
 
-      // Only project a recurrencePreference when the activity is genuinely recurring
-      // and the frequency represents a valid repeated cadence (reconciles legacy "once" / "ongoing" rows safely).
+      // Respect later revocation/cancellation so stale recurrence preferences stop influencing current state!
+      const isRevokedOrCancelled = historyEntries.some(
+        (h) => h.semanticContract?.revoked === true || h.semanticContract?.cancelled === true,
+      ) && !historyEntries.slice(-1)[0]?.role?.match(/^resume$/);
+      const isTemporaryOrMemoryOnly = historyEntries.some(
+        (h) =>
+          h.semanticContract?.continuity === "temporary_circumstance" ||
+          h.semanticContract?.continuity === "memory_only" ||
+          typeof h.semanticContract?.boundedDurationDays === "number",
+      ) && !historyEntries.some((h) => h.semanticContract?.continuity === "intentional_recurring_practice");
+
       const latestRecurrenceEntry =
-        nature !== "finite_task" && nature !== "event" && nature !== "entity"
+        !isRevokedOrCancelled &&
+        !isTemporaryOrMemoryOnly &&
+        nature !== "finite_task" &&
+        nature !== "event" &&
+        nature !== "entity"
           ? [...historyEntries]
               .reverse()
               .find(
@@ -1880,6 +1965,10 @@ export function buildActivities(
         ...(priority ? { priority } : {}),
         ...(dueAt ? { dueAt } : {}),
         ...(objectiveHint ? { objectiveHint } : {}),
+        ...("prereqDecisions" in item && Array.isArray(item.prereqDecisions) ? { prereqDecisions: item.prereqDecisions } : {}),
+        ...("plannedBlock" in item ? { plannedBlock: item.plannedBlock } : {}),
+        ...("partialWork" in item && Array.isArray(item.partialWork) ? { partialWork: item.partialWork } : {}),
+        ...("savedLinks" in item && Array.isArray(item.savedLinks) ? { savedLinks: item.savedLinks } : {}),
         currentState: item.status,
         readableSummary,
         relevanceScore,
@@ -3258,8 +3347,15 @@ export function getRecentDevelopments(
       ) {
         continue;
       }
+      const isNegativeOutcome =
+        h.semanticContract?.valence === "negative" ||
+        /\b(rejected|rejection|didn'?t get selected|did not get selected|failed audition|not selected|turned down)\b/i.test(
+          `${h.summary} ${h.outcomeSummary} ${h.source.quote}`,
+        );
       let kind: RecentDevelopmentItem["kind"] = "attention_only";
-      if (h.outcome) {
+      if (isNegativeOutcome) {
+        kind = "experience";
+      } else if (h.outcome) {
         kind = "outcome";
         outcomes += 1;
       } else if (h.role === "milestone") {

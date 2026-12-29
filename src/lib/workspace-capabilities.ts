@@ -3,12 +3,18 @@ import {
   type PracticeActivityInput,
   type PracticeHistoryInput,
 } from "./practice-workspace";
-import { isValidRecurringFrequency } from "./recurrence";
+import {
+  resolveActivityAuthority,
+  type ActivityAuthorityDecision,
+  type CapabilityId,
+} from "./semantic-contract";
 import type { TaskSubtask } from "./task-state";
 import type { Flow } from "./work";
 
 export type WorkspaceCapability =
+  | "memory_only"
   | "deadline_responsibility"
+  | "prerequisite_path"
   | "recurring_practice"
   | "setup_checklist"
   | "verification"
@@ -23,6 +29,7 @@ export type WorkspaceCapability =
   | "maintenance";
 
 export type WorkspaceObjective =
+  | "memory_only"
   | "finite_responsibility"
   | "profile_setup"
   | "job_search"
@@ -38,6 +45,7 @@ export type WorkspaceObjective =
   | "general";
 
 export type WorkspacePhase =
+  | "memory"
   | "setup"
   | "active"
   | "client_acquisition"
@@ -49,10 +57,12 @@ export type WorkspaceResolution = {
   objective: WorkspaceObjective;
   phase: WorkspacePhase;
   capabilities: WorkspaceCapability[];
-  primaryLayout: "responsibility" | "setup" | "practice" | "project";
+  authoritativeCapabilities: CapabilityId[];
+  primaryLayout: "memory_only" | "responsibility" | "setup" | "practice" | "project";
   practiceSubtype: "personal_habit" | "health_exercise" | "training" | "learning_practice" | null;
   hasSetupCompleted: boolean;
   setupTransitionedToClients: boolean;
+  authority: ActivityAuthorityDecision;
 };
 
 export type SetupStep = {
@@ -120,35 +130,6 @@ function haystackForActivity(activity: WorkspaceCapabilityInput): string {
     .toLowerCase();
 }
 
-function identityHaystack(activity: WorkspaceCapabilityInput): string {
-  return [
-    activity.name,
-    activity.kind,
-    activity.description || "",
-    ...activity.paths.flat(),
-  ]
-    .join(" ")
-    .toLowerCase();
-}
-
-export function isHealthExerciseContext(text: string): boolean {
-  return /\b(vestibular|physio\w*|rehab\w*|physical therapy|balance exercise|eye exercise|neck exercise|posture exercise|prescribed|doctor|clinic\w*|recovery exercise|vertigo|dizziness|bppb|bppv|mobility therapy|therapeutic)\b/i.test(
-    text,
-  );
-}
-
-export function isTrainingContext(text: string): boolean {
-  return /\b(gym\s+routine|strength\s+training|lifting\s+weights|calisthenics|workout\s+routine|cardio\s+routine|marathon\s+training|tempo\s+run|hiit\s+training)\b/i.test(
-    text,
-  );
-}
-
-export function isPersonalHabitContext(text: string): boolean {
-  return /\b(yoga|pranayama|meditat\w*|mindful\w*|breathwork|stretch\w*|surya namaskar|asana|daily\s+journaling|morning\s+routine|evening\s+routine|daily\s+habit|aadat|hydration\s+habit|sleep\s+routine)\b/i.test(
-    text,
-  );
-}
-
 export function isClientAcquisitionTransition(history: PracticeHistoryInput[]): boolean {
   const recentText = history
     .map((h) => `${h.summary || ""} ${h.source.quote || ""}`)
@@ -159,153 +140,76 @@ export function isClientAcquisitionTransition(history: PracticeHistoryInput[]): 
   );
 }
 
-export function isSetupObjectiveText(text: string): boolean {
-  return /\b(profile\s+setup|account\s+setup|store\s+setup|merchant\s+setup|onboarding|set(?:ting)?\s+up\s+(?:my\s+|a\s+|the\s+)?(?:\w+\s+){0,2}(?:profile|account|store|merchant|workspace)|creat(?:e|ing)\s+(?:my\s+|a\s+|the\s+)?(?:\w+\s+){0,2}(?:profile|account)|verify\s+(?:my\s+)?(?:phone|email|identity|account|kyc)|profile\s+title|main\s+profile\s+details|fill\s+(?:in|up)\s+(?:main\s+)?profile\s+details)\b/i.test(
-    text,
-  );
-}
-
-export function isGenuineJobSearchText(text: string): boolean {
-  return /\b(job\s*hunt|job\s*search|looking\s+for\s+(?:a\s+)?(?:full[\s-]?time\s+)?job|applying\s+(?:to|for)\s+(?:jobs?|companies|roles?|positions?)|submitted\s+\d*\s*applications?|job\s+applications?|interview\s+(?:call|scheduled|round)|received\s+(?:an\s+)?offer|openings?|recruit(?:ment|ing|er)|placements?)\b/i.test(
-    text,
-  );
-}
-
-export function isMonitoringText(text: string): boolean {
-  return /\b(swing\s+trad\w*|portfolio|invest(?:ment|ing)?|watchlist|stock\s+market|commodit\w*|brokerage|nifty|equit\w*|no\s+trade|checked\s+portfolio)\b/i.test(
-    text,
-  );
-}
-
-export function isSoftwareDevelopmentText(text: string): boolean {
-  return /\b(software|operating\s+system|linux|debian|xfce|wayland|desktop\s+app|codebase|repository|backend|frontend|api\b|webapp|android|deploy\w*|aws\b|bug\b|feature|debug\w*|voice\s+command)\b/i.test(
-    text,
-  );
-}
-
-export function isLearningPracticeText(text: string): boolean {
-  return /\b(practis(?:e|ing)\s+(?:singing|guitar|piano|violin|drums|speaking|reading|drawing|sketching|writing|language|\w+)|practic(?:e|ing)\s+(?:singing|guitar|piano|violin|drums|speaking|reading|drawing|sketching|writing|language|\w+)|learning\s+(?:german|japanese|spanish|french|korean|mandarin|guitar|piano|violin)|language\s+practice|music\s+practice|reading\s+habit|daily\s+reading)\b/i.test(
-    text,
-  );
-}
-
-export function isFiniteResponsibilityText(text: string): boolean {
-  return /\b(form\s+to\s+be\s+filled|fill(?:ing)?\s+(?:out\s+)?(?:\w+\s+){0,3}form|submit(?:ting|ted)?\s+(?:my\s+|the\s+)?(?:\w+\s+){0,2}form|passport\s+application|renew(?:ing|al)?\s+(?:my\s+|the\s+)?(?:driving\s+licen[cs]e|passport|visa|subscription|insurance)|scholarship\s+registration|pay(?:ing)?\s+(?:the\s+|my\s+)?(?:university\s+)?(?:fees?|bill|rent|tax)|fees?\s+bharn|file\s+(?:my\s+)?(?:income\s+)?tax|sell(?:ing)?\s+(?:my\s+)?old\s+\w+)\b/i.test(
-    text,
-  );
-}
-
 /**
- * Separates life area, activity objective, current phase, and composable capabilities.
- * Category alone NEVER determines the workspace layout.
- * Enforces explicit activation signals and incompatible-capability boundaries.
+ * Authoritative capability resolution — delegates completely to `resolveActivityAuthority()`
+ * in `semantic-contract.ts` so Home, My World, Workspace Detail, and Progress NEVER disagree.
+ * Conflicting downstream keyword classifiers (`doctor`, `clinic`, `clinical`, `prescribed`,
+ * `dizziness`, broad category names, isolated subject keywords) have been retired.
  */
 export function resolveWorkspaceCapabilities(
   activity: WorkspaceCapabilityInput,
   options: {
-    boardItems?: ReadonlyArray<{ project: string; kind?: string }>;
+    boardItems?: ReadonlyArray<{ project: string; kind?: string; state?: string }>;
     linkedTasks?: ReadonlyArray<LinkedTaskLike>;
     childActivities?: ReadonlyArray<LinkedChildLike>;
     explicitFlow?: Flow;
   } = {},
 ): WorkspaceResolution {
-  const idText = identityHaystack(activity);
   const fullText = haystackForActivity(activity);
-  const boardItems = options.boardItems || [];
   const linkedTasks = options.linkedTasks || [];
   const childActivities = options.childActivities || [];
-  const hasBoardItems = boardItems.some((item) => item.project === activity.id);
-  const hint = activity.objectiveHint || null;
 
-  // Explicit user override to a project template respects the user's choice
-  if (options.explicitFlow === "Software" || options.explicitFlow === "Competition") {
+  const authority = resolveActivityAuthority(
+    {
+      ...activity,
+      owner: activity.history[0]?.source.owner || "self",
+    },
+    {
+      boardItems: options.boardItems,
+      linkedTasks,
+      childCount: childActivities.length,
+      explicitFlow: options.explicitFlow,
+    },
+  );
+
+  // 1. Memory-only invariant
+  if (authority.layout === "memory_only") {
     return {
-      lifeArea: options.explicitFlow === "Competition" ? "Competitions" : "Projects",
-      objective: options.explicitFlow === "Competition" ? "research_competition" : "software_development",
-      phase: "active",
-      capabilities: ["development", "verification", "research"],
-      primaryLayout: "project",
+      lifeArea: activity.paths[0]?.[0] || "Memories",
+      objective: "memory_only",
+      phase: "memory",
+      capabilities: ["memory_only"],
+      authoritativeCapabilities: authority.capabilities,
+      primaryLayout: "memory_only",
       practiceSubtype: null,
       hasSetupCompleted: false,
       setupTransitionedToClients: false,
+      authority,
     };
   }
 
-  // 0. Finite responsibilities & deadline-bound obligations (e.g. forms, renewals, fees, registrations)
-  // NEVER routed to practice garden or multi-step profile setup unless explicitly a multi-step onboarding flow!
-  const isExplicitFiniteResponsibility =
-    hint === "finite_responsibility" ||
-    (activity.nature === "finite_task" &&
-      hint !== "setup_onboarding" &&
-      !isSetupObjectiveText(idText)) ||
-    (isFiniteResponsibilityText(fullText) &&
-      activity.nature !== "ongoing_activity" &&
-      activity.nature !== "project" &&
-      hint !== "setup_onboarding");
-
-  if (isExplicitFiniteResponsibility && !hasBoardItems) {
+  // 2. Finite responsibility / bounded goal
+  if (authority.layout === "responsibility") {
+    const caps: WorkspaceCapability[] = ["deadline_responsibility"];
+    if (authority.capabilities.includes("prerequisite_path")) {
+      caps.push("prerequisite_path");
+    }
     return {
       lifeArea: activity.paths[0]?.[0] || "Responsibilities",
       objective: "finite_responsibility",
-      phase: activity.lifecycle === "concluded" ? "concluded" : "active",
-      capabilities: ["deadline_responsibility"],
+      phase: authority.isCompleted ? "concluded" : "active",
+      capabilities: caps,
+      authoritativeCapabilities: authority.capabilities,
       primaryLayout: "responsibility",
       practiceSubtype: null,
       hasSetupCompleted: false,
       setupTransitionedToClients: false,
+      authority,
     };
   }
 
-  // 0b. One-off purchases or passive experiences (e.g. "Bought a guitar yesterday")
-  // NEVER routed to recurring practice without explicit practice commitment!
-  if (hint === "experience_or_purchase" || activity.nature === "event" || activity.nature === "entity") {
-    return {
-      lifeArea: activity.paths[0]?.[0] || "Personal",
-      objective: "general",
-      phase: "active",
-      capabilities: ["personal_experience"],
-      primaryLayout: "project",
-      practiceSubtype: null,
-      hasSetupCompleted: false,
-      setupTransitionedToClients: false,
-    };
-  }
-
-  // 1. Multi-step Setup & Verification objective (profile/account/store onboarding)
-  // Checked BEFORE broad "Career" job-search routing so profile setup never gets an interview pipeline!
-  const setupSubtaskCount = linkedTasks.reduce(
-    (sum, t) =>
-      sum +
-      t.subtasks.filter((s) =>
-        /\b(profile|setup|verify|phone|email|kyc|title|details|showcase|onboard)\b/i.test(s.title),
-      ).length,
-    0,
-  );
-  const hasSetupTaskMatch =
-    setupSubtaskCount >= 2 ||
-    linkedTasks.some((t) =>
-      /\b(profile\s+setup|account\s+setup|set(?:ting)?\s+up\s+(?:my\s+|a\s+)?(?:\w+\s+)?(?:profile|account)|verify\s+(?:phone|email|kyc|identity))\b/i.test(
-        `${t.title} ${t.content}`,
-      ),
-    );
-  const hasChecklistSection = Boolean(
-    activity.workspaceSections?.some((s) => s.kind === "checklist" && (s.items?.length || 0) > 0),
-  );
-  const hasJobEvidence =
-    hint === "job_search" ||
-    isGenuineJobSearchText(idText) ||
-    boardItems.some(
-      (b) =>
-        b.project === activity.id &&
-        ["Application", "Interview", "Offer", "Opportunity", "Saved position"].includes(b.kind || ""),
-    );
-  const isSetup =
-    hint === "setup_onboarding" ||
-    isSetupObjectiveText(idText) ||
-    (isSetupObjectiveText(fullText) && !hasJobEvidence) ||
-    (hasSetupTaskMatch && !hasJobEvidence && !isSoftwareDevelopmentText(idText));
-
-  if (isSetup && !hasJobEvidence) {
+  // 3. Setup & onboarding tracking
+  if (authority.layout === "setup") {
     const transitionedToClients = isClientAcquisitionTransition(activity.history);
     const hasChildDeliverable =
       childActivities.length > 0 ||
@@ -313,183 +217,122 @@ export function resolveWorkspaceCapabilities(
     const hasVerification = /\b(verif\w*|phone|email|otp|kyc|identity|approve|confirm)\b/i.test(
       `${fullText} ${linkedTasks.map((t) => `${t.title} ${t.subtasks.map((s) => s.title).join(" ")}`).join(" ")}`,
     );
-
     const caps: WorkspaceCapability[] = ["setup_checklist"];
     if (hasVerification) caps.push("verification");
     if (hasChildDeliverable) caps.push("creative_deliverable");
     if (transitionedToClients) caps.push("client_acquisition");
 
-    const lifeArea = /\b(career|portfolio|client|work|business|merchant|professional)\b/i.test(fullText)
-      ? "Career"
-      : "Personal";
-
     return {
-      lifeArea,
+      lifeArea: activity.paths[0]?.[0] || "Setup",
       objective: transitionedToClients ? "client_acquisition" : "profile_setup",
       phase: transitionedToClients ? "client_acquisition" : "setup",
       capabilities: caps,
+      authoritativeCapabilities: authority.capabilities,
       primaryLayout: "setup",
       practiceSubtype: null,
       hasSetupCompleted: transitionedToClients,
       setupTransitionedToClients: transitionedToClients,
+      authority,
     };
   }
 
-  // 2. Genuine job-search application pipeline
-  if (hasJobEvidence || (options.explicitFlow === "Career" && !isSetup)) {
+  // 4. Grounded intentional recurring practice
+  if (authority.layout === "practice") {
+    const sub = authority.practiceSubtype || "personal_habit";
+    const objective: WorkspaceObjective =
+      sub === "health_exercise"
+        ? "health_exercise"
+        : sub === "training"
+          ? "training"
+          : sub === "learning_practice"
+            ? "learning_practice"
+            : "personal_habit";
+    const caps: WorkspaceCapability[] = ["recurring_practice"];
+    if (sub === "learning_practice") caps.push("learning");
+    if (sub === "health_exercise") caps.push("maintenance");
+    return {
+      lifeArea: sub === "learning_practice" ? "Learning" : "Health & Wellbeing",
+      objective,
+      phase: "ongoing",
+      capabilities: caps,
+      authoritativeCapabilities: authority.capabilities,
+      primaryLayout: "practice",
+      practiceSubtype: sub,
+      hasSetupCompleted: false,
+      setupTransitionedToClients: false,
+      authority,
+    };
+  }
+
+  // 5. Ongoing project / job search / monitoring / creative / general
+  if (authority.capabilities.includes("application_pipeline")) {
     return {
       lifeArea: "Career",
       objective: "job_search",
       phase: "active",
       capabilities: ["application_pipeline", "research", "verification"],
+      authoritativeCapabilities: authority.capabilities,
       primaryLayout: "project",
       practiceSubtype: null,
       hasSetupCompleted: false,
       setupTransitionedToClients: false,
+      authority,
     };
   }
-
-  // 3. Creative projects (channels, gigs, content creation) — never treated as daily practice habits
-  if (
-    hint === "creative_project" ||
-    /\b(youtube\s+channel|podcast\s+channel|fiverr\s+gig|content\s+channel|newsletter)\b/i.test(idText)
-  ) {
-    return {
-      lifeArea: activity.paths[0]?.[0] || "Creative",
-      objective: "creative_deliverable",
-      phase: "active",
-      capabilities: ["creative_deliverable", "research"],
-      primaryLayout: "project",
-      practiceSubtype: null,
-      hasSetupCompleted: false,
-      setupTransitionedToClients: false,
-    };
-  }
-
-  // 4. Software development & technical builds (never routed to practice garden)
-  if (hint === "software_project" || isSoftwareDevelopmentText(idText) || (hasBoardItems && !hasChecklistSection)) {
-    return {
-      lifeArea: "Projects",
-      objective: "software_development",
-      phase: "active",
-      capabilities: ["development", "verification", "research"],
-      primaryLayout: "project",
-      practiceSubtype: null,
-      hasSetupCompleted: false,
-      setupTransitionedToClients: false,
-    };
-  }
-
-  // 5. Financial monitoring / investing / trading
-  if (hint === "monitoring" || isMonitoringText(idText) || options.explicitFlow === "Markets") {
+  if (authority.capabilities.includes("monitoring")) {
     return {
       lifeArea: "Finance",
       objective: "monitoring",
       phase: "ongoing",
       capabilities: ["monitoring", "research", "maintenance"],
+      authoritativeCapabilities: authority.capabilities,
       primaryLayout: "project",
       practiceSubtype: null,
       hasSetupCompleted: false,
       setupTransitionedToClients: false,
+      authority,
     };
   }
-
-  // 6. Competition / research project
-  if (/\b(competition|contest|hackathon|clinical\s+trial|problem\s+statement)\b/i.test(idText)) {
+  if (activity.objectiveHint === "creative_project") {
     return {
-      lifeArea: "Research",
-      objective: "research_competition",
+      lifeArea: activity.paths[0]?.[0] || "Creative",
+      objective: "creative_deliverable",
       phase: "active",
-      capabilities: ["research", "development", "creative_deliverable"],
+      capabilities: ["creative_deliverable", "research"],
+      authoritativeCapabilities: authority.capabilities,
       primaryLayout: "project",
       practiceSubtype: null,
       hasSetupCompleted: false,
       setupTransitionedToClients: false,
+      authority,
     };
   }
-
-  // 7. Recurring Practice — requires genuine recurring/practice evidence (strictly excludes finite tasks,
-  //    purchases, and invalid recurrence strings like "once" or "ongoing")
-  const hasValidRecurrence = Boolean(
-    activity.recurrencePreference &&
-      isValidRecurringFrequency(activity.recurrencePreference.frequency),
-  );
-  const hasPracticeEvents = activity.history.some(
-    (h) =>
-      h.semantics?.kind === "practice_session" ||
-      h.semantics?.kind === "partial_session" ||
-      h.semantics?.kind === "skipped" ||
-      h.semantics?.kind === "not_performed" ||
-      h.semantics?.kind === "deferred_today",
-  );
-  const isHealth =
-    hint === "health_routine" || isHealthExerciseContext(idText) || isHealthExerciseContext(fullText);
-  const isHabit = isPersonalHabitContext(idText);
-  const isTraining = isTrainingContext(idText);
-  const isLearningPractice = isLearningPracticeText(fullText);
-
-  if (
-    !hasBoardItems &&
-    options.explicitFlow !== "General" &&
-    options.explicitFlow !== "Movies" &&
-    (hint === "recurring_practice" ||
-      hint === "health_routine" ||
-      hasValidRecurrence ||
-      hasPracticeEvents ||
-      isHealth ||
-      isHabit ||
-      isTraining ||
-      isLearningPractice ||
-      options.explicitFlow === "Fitness")
-  ) {
-    const practiceSubtype: WorkspaceResolution["practiceSubtype"] = isHealth
-      ? "health_exercise"
-      : isHabit
-        ? "personal_habit"
-        : isTraining
-          ? "training"
-          : isLearningPractice || hint === "learning"
-            ? "learning_practice"
-            : "personal_habit";
-
-    const objective: WorkspaceObjective =
-      practiceSubtype === "health_exercise"
-        ? "health_exercise"
-        : practiceSubtype === "training"
-          ? "training"
-          : practiceSubtype === "learning_practice"
-            ? "learning_practice"
-            : "personal_habit";
-
-    const lifeArea =
-      practiceSubtype === "learning_practice" ? "Learning" : "Health & Wellbeing";
-
-    const capabilities: WorkspaceCapability[] = ["recurring_practice"];
-    if (practiceSubtype === "learning_practice") capabilities.push("learning");
-    if (practiceSubtype === "health_exercise") capabilities.push("maintenance");
-
+  if (authority.capabilities.includes("work_board")) {
     return {
-      lifeArea,
-      objective,
-      phase: "ongoing",
-      capabilities,
-      primaryLayout: "practice",
-      practiceSubtype,
+      lifeArea: options.explicitFlow === "Competition" ? "Competitions" : "Projects",
+      objective: options.explicitFlow === "Competition" ? "research_competition" : "software_development",
+      phase: "active",
+      capabilities: ["development", "verification", "research"],
+      authoritativeCapabilities: authority.capabilities,
+      primaryLayout: "project",
+      practiceSubtype: null,
       hasSetupCompleted: false,
       setupTransitionedToClients: false,
+      authority,
     };
   }
 
-  // 8. Minimal relevant fallback workspace (never forces an inappropriate template)
   return {
     lifeArea: activity.paths[0]?.[0] || "Personal",
     objective: "general",
     phase: "active",
     capabilities: ["personal_experience", "research"],
+    authoritativeCapabilities: authority.capabilities,
     primaryLayout: "project",
     practiceSubtype: null,
     hasSetupCompleted: false,
     setupTransitionedToClients: false,
+    authority,
   };
 }
 
