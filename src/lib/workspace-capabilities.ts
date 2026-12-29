@@ -1,11 +1,14 @@
-import type {
-  PracticeActivityInput,
-  PracticeHistoryInput,
+import {
+  resolveDailyPracticeState,
+  type PracticeActivityInput,
+  type PracticeHistoryInput,
 } from "./practice-workspace";
+import { isValidRecurringFrequency } from "./recurrence";
 import type { TaskSubtask } from "./task-state";
 import type { Flow } from "./work";
 
 export type WorkspaceCapability =
+  | "deadline_responsibility"
   | "recurring_practice"
   | "setup_checklist"
   | "verification"
@@ -20,6 +23,7 @@ export type WorkspaceCapability =
   | "maintenance";
 
 export type WorkspaceObjective =
+  | "finite_responsibility"
   | "profile_setup"
   | "job_search"
   | "client_acquisition"
@@ -45,7 +49,7 @@ export type WorkspaceResolution = {
   objective: WorkspaceObjective;
   phase: WorkspacePhase;
   capabilities: WorkspaceCapability[];
-  primaryLayout: "setup" | "practice" | "project";
+  primaryLayout: "responsibility" | "setup" | "practice" | "project";
   practiceSubtype: "personal_habit" | "health_exercise" | "training" | "learning_practice" | null;
   hasSetupCompleted: boolean;
   setupTransitionedToClients: boolean;
@@ -134,13 +138,13 @@ export function isHealthExerciseContext(text: string): boolean {
 }
 
 export function isTrainingContext(text: string): boolean {
-  return /\b(gym|strength|lifting|weights|dumbbell|barbell|calisthenics|workout|cardio|tempo run|marathon|cycling|swimming|crossfit|hiit|push[\s-]?ups|pull[\s-]?ups)\b/i.test(
+  return /\b(gym\s+routine|strength\s+training|lifting\s+weights|calisthenics|workout\s+routine|cardio\s+routine|marathon\s+training|tempo\s+run|hiit\s+training)\b/i.test(
     text,
   );
 }
 
 export function isPersonalHabitContext(text: string): boolean {
-  return /\b(yoga|pranayama|meditat\w*|mindful\w*|breathwork|stretch\w*|surya namaskar|asana|journaling|morning routine|habit|aadat|hydration|sleep routine)\b/i.test(
+  return /\b(yoga|pranayama|meditat\w*|mindful\w*|breathwork|stretch\w*|surya namaskar|asana|daily\s+journaling|morning\s+routine|evening\s+routine|daily\s+habit|aadat|hydration\s+habit|sleep\s+routine)\b/i.test(
     text,
   );
 }
@@ -156,7 +160,7 @@ export function isClientAcquisitionTransition(history: PracticeHistoryInput[]): 
 }
 
 export function isSetupObjectiveText(text: string): boolean {
-  return /\b(profile\s+setup|set(?:ting)?\s+up\s+(?:my\s+|a\s+|the\s+)?(?:\w+\s+){0,2}(?:profile|account|portfolio|store|page|channel)|creat(?:e|ing)\s+(?:my\s+|a\s+|the\s+)?(?:\w+\s+){0,2}(?:profile|account)|freelancer\s+profile|upwork\s+profile|fiverr\s+profile|linkedin\s+profile|account\s+setup|onboarding|registration|verify\s+(?:my\s+)?(?:phone|email|identity|account)|profile\s+title|main\s+profile\s+details|fill\s+(?:in|up)\s+(?:main\s+)?(?:profile\s+)?details)\b/i.test(
+  return /\b(profile\s+setup|account\s+setup|store\s+setup|merchant\s+setup|onboarding|set(?:ting)?\s+up\s+(?:my\s+|a\s+|the\s+)?(?:\w+\s+){0,2}(?:profile|account|store|merchant|workspace)|creat(?:e|ing)\s+(?:my\s+|a\s+|the\s+)?(?:\w+\s+){0,2}(?:profile|account)|verify\s+(?:my\s+)?(?:phone|email|identity|account|kyc)|profile\s+title|main\s+profile\s+details|fill\s+(?:in|up)\s+(?:main\s+)?profile\s+details)\b/i.test(
     text,
   );
 }
@@ -174,13 +178,19 @@ export function isMonitoringText(text: string): boolean {
 }
 
 export function isSoftwareDevelopmentText(text: string): boolean {
-  return /\b(software|operating\s+system|linux|debian|xfce|wayland|desktop\s+app|gestureos|signaldesk|codebase|repository|backend|frontend|api\b|webapp|android|deploy\w*|aws\b|bug\b|feature|debug\w*|voice\s+command)\b/i.test(
+  return /\b(software|operating\s+system|linux|debian|xfce|wayland|desktop\s+app|codebase|repository|backend|frontend|api\b|webapp|android|deploy\w*|aws\b|bug\b|feature|debug\w*|voice\s+command)\b/i.test(
     text,
   );
 }
 
 export function isLearningPracticeText(text: string): boolean {
-  return /\b(german|japanese|spanish|french|korean|mandarin|hindi|language|guitar|piano|violin|drums|instrument|reading|sketching|drawing|painting|practice\s+reading)\b/i.test(
+  return /\b(practis(?:e|ing)\s+(?:singing|guitar|piano|violin|drums|speaking|reading|drawing|sketching|writing|language|\w+)|practic(?:e|ing)\s+(?:singing|guitar|piano|violin|drums|speaking|reading|drawing|sketching|writing|language|\w+)|learning\s+(?:german|japanese|spanish|french|korean|mandarin|guitar|piano|violin)|language\s+practice|music\s+practice|reading\s+habit|daily\s+reading)\b/i.test(
+    text,
+  );
+}
+
+export function isFiniteResponsibilityText(text: string): boolean {
+  return /\b(form\s+to\s+be\s+filled|fill(?:ing)?\s+(?:out\s+)?(?:\w+\s+){0,3}form|submit(?:ting|ted)?\s+(?:my\s+|the\s+)?(?:\w+\s+){0,2}form|passport\s+application|renew(?:ing|al)?\s+(?:my\s+|the\s+)?(?:driving\s+licen[cs]e|passport|visa|subscription|insurance)|scholarship\s+registration|pay(?:ing)?\s+(?:the\s+|my\s+)?(?:university\s+)?(?:fees?|bill|rent|tax)|fees?\s+bharn|file\s+(?:my\s+)?(?:income\s+)?tax|sell(?:ing)?\s+(?:my\s+)?old\s+\w+)\b/i.test(
     text,
   );
 }
@@ -188,6 +198,7 @@ export function isLearningPracticeText(text: string): boolean {
 /**
  * Separates life area, activity objective, current phase, and composable capabilities.
  * Category alone NEVER determines the workspace layout.
+ * Enforces explicit activation signals and incompatible-capability boundaries.
  */
 export function resolveWorkspaceCapabilities(
   activity: WorkspaceCapabilityInput,
@@ -204,6 +215,7 @@ export function resolveWorkspaceCapabilities(
   const linkedTasks = options.linkedTasks || [];
   const childActivities = options.childActivities || [];
   const hasBoardItems = boardItems.some((item) => item.project === activity.id);
+  const hint = activity.objectiveHint || null;
 
   // Explicit user override to a project template respects the user's choice
   if (options.explicitFlow === "Software" || options.explicitFlow === "Competition") {
@@ -219,25 +231,79 @@ export function resolveWorkspaceCapabilities(
     };
   }
 
-  // 1. Setup & Verification objective (e.g. Freelancer profile, account setup, registration, onboarding)
+  // 0. Finite responsibilities & deadline-bound obligations (e.g. forms, renewals, fees, registrations)
+  // NEVER routed to practice garden or multi-step profile setup unless explicitly a multi-step onboarding flow!
+  const isExplicitFiniteResponsibility =
+    hint === "finite_responsibility" ||
+    (activity.nature === "finite_task" &&
+      hint !== "setup_onboarding" &&
+      !isSetupObjectiveText(idText)) ||
+    (isFiniteResponsibilityText(fullText) &&
+      activity.nature !== "ongoing_activity" &&
+      activity.nature !== "project" &&
+      hint !== "setup_onboarding");
+
+  if (isExplicitFiniteResponsibility && !hasBoardItems) {
+    return {
+      lifeArea: activity.paths[0]?.[0] || "Responsibilities",
+      objective: "finite_responsibility",
+      phase: activity.lifecycle === "concluded" ? "concluded" : "active",
+      capabilities: ["deadline_responsibility"],
+      primaryLayout: "responsibility",
+      practiceSubtype: null,
+      hasSetupCompleted: false,
+      setupTransitionedToClients: false,
+    };
+  }
+
+  // 0b. One-off purchases or passive experiences (e.g. "Bought a guitar yesterday")
+  // NEVER routed to recurring practice without explicit practice commitment!
+  if (hint === "experience_or_purchase" || activity.nature === "event" || activity.nature === "entity") {
+    return {
+      lifeArea: activity.paths[0]?.[0] || "Personal",
+      objective: "general",
+      phase: "active",
+      capabilities: ["personal_experience"],
+      primaryLayout: "project",
+      practiceSubtype: null,
+      hasSetupCompleted: false,
+      setupTransitionedToClients: false,
+    };
+  }
+
+  // 1. Multi-step Setup & Verification objective (profile/account/store onboarding)
   // Checked BEFORE broad "Career" job-search routing so profile setup never gets an interview pipeline!
-  const setupTasks = linkedTasks.some(
-    (t) =>
-      /\b(profile|setup|verify|phone|title|details|register|registration|onboard|showcase)\b/i.test(
+  const setupSubtaskCount = linkedTasks.reduce(
+    (sum, t) =>
+      sum +
+      t.subtasks.filter((s) =>
+        /\b(profile|setup|verify|phone|email|kyc|title|details|showcase|onboard)\b/i.test(s.title),
+      ).length,
+    0,
+  );
+  const hasSetupTaskMatch =
+    setupSubtaskCount >= 2 ||
+    linkedTasks.some((t) =>
+      /\b(profile\s+setup|account\s+setup|set(?:ting)?\s+up\s+(?:my\s+|a\s+)?(?:\w+\s+)?(?:profile|account)|verify\s+(?:phone|email|kyc|identity))\b/i.test(
         `${t.title} ${t.content}`,
       ),
-  );
+    );
   const hasChecklistSection = Boolean(
     activity.workspaceSections?.some((s) => s.kind === "checklist" && (s.items?.length || 0) > 0),
   );
-  const isSetup =
-    (isSetupObjectiveText(idText) || (isSetupObjectiveText(fullText) && !isGenuineJobSearchText(idText))) ||
-    (setupTasks && !isGenuineJobSearchText(idText) && !isSoftwareDevelopmentText(idText));
   const hasJobEvidence =
+    hint === "job_search" ||
     isGenuineJobSearchText(idText) ||
     boardItems.some(
-      (b) => b.project === activity.id && ["Application", "Interview", "Offer", "Opportunity", "Saved position"].includes(b.kind || ""),
+      (b) =>
+        b.project === activity.id &&
+        ["Application", "Interview", "Offer", "Opportunity", "Saved position"].includes(b.kind || ""),
     );
+  const isSetup =
+    hint === "setup_onboarding" ||
+    isSetupObjectiveText(idText) ||
+    (isSetupObjectiveText(fullText) && !hasJobEvidence) ||
+    (hasSetupTaskMatch && !hasJobEvidence && !isSoftwareDevelopmentText(idText));
 
   if (isSetup && !hasJobEvidence) {
     const transitionedToClients = isClientAcquisitionTransition(activity.history);
@@ -253,7 +319,7 @@ export function resolveWorkspaceCapabilities(
     if (hasChildDeliverable) caps.push("creative_deliverable");
     if (transitionedToClients) caps.push("client_acquisition");
 
-    const lifeArea = /\b(freelanc\w*|career|portfolio|linkedin|upwork|fiverr|client|work)\b/i.test(fullText)
+    const lifeArea = /\b(career|portfolio|client|work|business|merchant|professional)\b/i.test(fullText)
       ? "Career"
       : "Personal";
 
@@ -283,8 +349,25 @@ export function resolveWorkspaceCapabilities(
     };
   }
 
-  // 3. Software development & technical builds (never routed to practice garden)
-  if (isSoftwareDevelopmentText(idText) || (hasBoardItems && !hasChecklistSection)) {
+  // 3. Creative projects (channels, gigs, content creation) — never treated as daily practice habits
+  if (
+    hint === "creative_project" ||
+    /\b(youtube\s+channel|podcast\s+channel|fiverr\s+gig|content\s+channel|newsletter)\b/i.test(idText)
+  ) {
+    return {
+      lifeArea: activity.paths[0]?.[0] || "Creative",
+      objective: "creative_deliverable",
+      phase: "active",
+      capabilities: ["creative_deliverable", "research"],
+      primaryLayout: "project",
+      practiceSubtype: null,
+      hasSetupCompleted: false,
+      setupTransitionedToClients: false,
+    };
+  }
+
+  // 4. Software development & technical builds (never routed to practice garden)
+  if (hint === "software_project" || isSoftwareDevelopmentText(idText) || (hasBoardItems && !hasChecklistSection)) {
     return {
       lifeArea: "Projects",
       objective: "software_development",
@@ -297,8 +380,8 @@ export function resolveWorkspaceCapabilities(
     };
   }
 
-  // 4. Financial monitoring / investing / trading
-  if (isMonitoringText(idText) || options.explicitFlow === "Markets") {
+  // 5. Financial monitoring / investing / trading
+  if (hint === "monitoring" || isMonitoringText(idText) || options.explicitFlow === "Markets") {
     return {
       lifeArea: "Finance",
       objective: "monitoring",
@@ -311,8 +394,8 @@ export function resolveWorkspaceCapabilities(
     };
   }
 
-  // 5. Competition / research project
-  if (/\b(competition|contest|hackathon|nest\s*3|clinical\s+trial|problem\s+statement)\b/i.test(idText)) {
+  // 6. Competition / research project
+  if (/\b(competition|contest|hackathon|clinical\s+trial|problem\s+statement)\b/i.test(idText)) {
     return {
       lifeArea: "Research",
       objective: "research_competition",
@@ -325,7 +408,12 @@ export function resolveWorkspaceCapabilities(
     };
   }
 
-  // 6. Recurring Practice — carefully distinguished into subtypes!
+  // 7. Recurring Practice — requires genuine recurring/practice evidence (strictly excludes finite tasks,
+  //    purchases, and invalid recurrence strings like "once" or "ongoing")
+  const hasValidRecurrence = Boolean(
+    activity.recurrencePreference &&
+      isValidRecurringFrequency(activity.recurrencePreference.frequency),
+  );
   const hasPracticeEvents = activity.history.some(
     (h) =>
       h.semantics?.kind === "practice_session" ||
@@ -334,16 +422,25 @@ export function resolveWorkspaceCapabilities(
       h.semantics?.kind === "not_performed" ||
       h.semantics?.kind === "deferred_today",
   );
-  const isHealth = isHealthExerciseContext(idText) || isHealthExerciseContext(fullText);
+  const isHealth =
+    hint === "health_routine" || isHealthExerciseContext(idText) || isHealthExerciseContext(fullText);
   const isHabit = isPersonalHabitContext(idText);
   const isTraining = isTrainingContext(idText);
-  const isLearning = isLearningPracticeText(idText);
+  const isLearningPractice = isLearningPracticeText(fullText);
 
   if (
     !hasBoardItems &&
     options.explicitFlow !== "General" &&
     options.explicitFlow !== "Movies" &&
-    (activity.recurrencePreference || hasPracticeEvents || isHealth || isHabit || isTraining || isLearning || options.explicitFlow === "Fitness")
+    (hint === "recurring_practice" ||
+      hint === "health_routine" ||
+      hasValidRecurrence ||
+      hasPracticeEvents ||
+      isHealth ||
+      isHabit ||
+      isTraining ||
+      isLearningPractice ||
+      options.explicitFlow === "Fitness")
   ) {
     const practiceSubtype: WorkspaceResolution["practiceSubtype"] = isHealth
       ? "health_exercise"
@@ -351,7 +448,7 @@ export function resolveWorkspaceCapabilities(
         ? "personal_habit"
         : isTraining
           ? "training"
-          : isLearning
+          : isLearningPractice || hint === "learning"
             ? "learning_practice"
             : "personal_habit";
 
@@ -383,7 +480,7 @@ export function resolveWorkspaceCapabilities(
     };
   }
 
-  // 7. Minimal relevant fallback workspace (never forces an inappropriate template)
+  // 8. Minimal relevant fallback workspace (never forces an inappropriate template)
   return {
     lifeArea: activity.paths[0]?.[0] || "Personal",
     objective: "general",
@@ -609,27 +706,44 @@ export function summarizeWorkspaceProgress(
     };
   }
 
-  // Recurring practice subtypes (Yoga vs Vestibular Exercise vs Training vs Learning)
+  // Finite responsibility / deadline obligation
+  if (resolution.primaryLayout === "responsibility") {
+    const isCompleted =
+      activity.lifecycle === "concluded" ||
+      linkedTasks.some((t) => t.completed);
+    if (isCompleted) {
+      return {
+        statusLine: "Completed",
+        badgeText: "Done ✓",
+        tone: "sage",
+        nextActionLabel: "View",
+      };
+    }
+    const dueLabel = activity.dueAt
+      ? `Due ${new Intl.DateTimeFormat("en-US", {
+          month: "short",
+          day: "numeric",
+          timeZone: tz,
+        }).format(new Date(activity.dueAt))}`
+      : "Open responsibility";
+    return {
+      statusLine: activity.priority === "high" ? `${dueLabel} · Priority` : dueLabel,
+      badgeText: activity.priority === "high" ? "Priority" : undefined,
+      tone: activity.priority === "high" ? "accent" : "amber",
+      nextActionLabel: "Open",
+    };
+  }
+
+  // Recurring practice subtypes — strictly driven by shared resolveDailyPracticeState
   if (resolution.primaryLayout === "practice") {
+    const daily = resolveDailyPracticeState(activity, { now, timezone: tz });
     const performed = activity.history.filter(
       (h) =>
         h.source.owner.toLowerCase() === "self" &&
-        (h.semantics?.kind === "practice_session" && h.semantics.performed === true ||
+        ((h.semantics?.kind === "practice_session" && h.semantics.performed === true) ||
           h.semantics?.kind === "partial_session"),
     );
     const days = new Set(performed.map((h) => formatLocalDate(h.occurredAt, tz)));
-    const performedToday = performed.some((h) => formatLocalDate(h.occurredAt, tz) === todayKey);
-
-    const notToday = activity.history.some(
-      (h) => h.semantics?.kind === "not_performed" && formatLocalDate(h.occurredAt, tz) === todayKey,
-    );
-    const restToday = activity.history.some(
-      (h) => h.semantics?.kind === "skipped" && formatLocalDate(h.occurredAt, tz) === todayKey,
-    );
-    const laterToday = activity.history.some(
-      (h) => h.semantics?.kind === "deferred_today" && formatLocalDate(h.occurredAt, tz) === todayKey,
-    );
-
     const weekStart = new Date(now.getTime() - 6 * 86_400_000);
     const weekDays = new Set(
       performed
@@ -637,28 +751,53 @@ export function summarizeWorkspaceProgress(
         .map((h) => formatLocalDate(h.occurredAt, tz)),
     );
 
+    if (daily.status === "practised" || daily.status === "partial") {
+      if (performed.length === 1) {
+        return {
+          statusLine: "First session completed",
+          badgeText: "Today ✓",
+          tone: "sage",
+          nextActionLabel: "View",
+        };
+      }
+      return {
+        statusLine:
+          resolution.practiceSubtype === "health_exercise"
+            ? `${performed.length} recorded sessions`
+            : `Practised on ${weekDays.size} ${weekDays.size === 1 ? "day" : "days"} this week`,
+        badgeText: "Today ✓",
+        tone: "sage",
+        nextActionLabel: "View",
+      };
+    }
+
+    if (daily.status === "not_done") {
+      return {
+        statusLine: daily.reason
+          ? `Not practised today · ${daily.reason}`
+          : "Not practised today",
+        tone: "neutral",
+        nextActionLabel: "Change",
+      };
+    }
+
+    if (daily.status === "rest") {
+      return {
+        statusLine: "Rest day recorded today",
+        tone: "neutral",
+        nextActionLabel: "Change",
+      };
+    }
+
+    if (daily.status === "later") {
+      return {
+        statusLine: "Checking in later today",
+        tone: "neutral",
+        nextActionLabel: "Check in",
+      };
+    }
+
     if (performed.length === 0) {
-      if (notToday) {
-        return {
-          statusLine: "No practice recorded today",
-          tone: "neutral",
-          nextActionLabel: "View",
-        };
-      }
-      if (restToday) {
-        return {
-          statusLine: "Rest day recorded today",
-          tone: "neutral",
-          nextActionLabel: "View",
-        };
-      }
-      if (laterToday) {
-        return {
-          statusLine: "Deferred until later today",
-          tone: "neutral",
-          nextActionLabel: "Check in",
-        };
-      }
       if (resolution.practiceSubtype === "health_exercise") {
         return {
           statusLine: "No sessions recorded yet",
@@ -672,27 +811,6 @@ export function summarizeWorkspaceProgress(
           : "Started · First session pending",
         tone: "neutral",
         nextActionLabel: "Check in",
-      };
-    }
-
-    if (performed.length === 1 && performedToday) {
-      return {
-        statusLine: "First session completed",
-        badgeText: "Today ✓",
-        tone: "sage",
-        nextActionLabel: "View",
-      };
-    }
-
-    if (performedToday) {
-      return {
-        statusLine:
-          resolution.practiceSubtype === "health_exercise"
-            ? `${performed.length} recorded sessions`
-            : `Practised on ${weekDays.size} ${weekDays.size === 1 ? "day" : "days"} this week`,
-        badgeText: "Today ✓",
-        tone: "sage",
-        nextActionLabel: "View",
       };
     }
 

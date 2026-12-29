@@ -123,6 +123,9 @@ function respondForView(
           suggestedQuickActionDefs,
           todayActionSummary,
           recurrencePreference,
+          priority,
+          dueAt,
+          objectiveHint,
           currentState,
           readableSummary,
           relevanceScore,
@@ -169,6 +172,9 @@ function respondForView(
           suggestedQuickActionDefs,
           todayActionSummary,
           recurrencePreference,
+          priority,
+          dueAt,
+          objectiveHint,
           currentState,
           readableSummary,
           relevanceScore,
@@ -235,6 +241,7 @@ function respondForView(
       evolution: getEvolutionOverview(world),
       changes: validSince ? getChangesSince(world, validSince) : null,
       organization: homeOrganizationState(world),
+      preferredName: world.preferredName || "",
       ...sampleFlag,
     });
   }
@@ -887,6 +894,19 @@ async function handle(request: Request) {
           .insert({
             target,
             value: JSON.stringify(clean),
+            action,
+            note: null,
+          })
+          .throwOnError();
+      }
+      else if (action === "user_pref") {
+        if (target !== "preferred_name") return invalid();
+        const clean = value.replace(/[\r\n\t]+/g, " ").trim().slice(0, 40);
+        await db
+          .from("universe_changes")
+          .insert({
+            target,
+            value: clean,
             action,
             note: null,
           })

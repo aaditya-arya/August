@@ -62,7 +62,8 @@ const itemSchema: Schema = {
       title: { type: Type.STRING, description: 'Clear, glancable heading for ONE main completable action (at most 140 characters). Use crisp wording that explicitly names the key brand/person/subject and goal so the user understands what it is at a glance (e.g. "Call Infinix Support — Hinge Repair & Cleaning"). Empty when is_task=false.' },
       subtasks: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'Concise sub-steps, prep steps, or specific questions/talking points belonging to this ONE main task (e.g. searching for the support number, specific questions to ask during the call, key context to mention). Keep each step short and actionable. Empty array when there are no sub-steps.' },
       due_at: { type: Type.STRING, nullable: true, description: 'Explicit deadline as an ISO timestamp with timezone, or null when no deadline was stated. Date-only deadlines use 09:00 in the writer timezone. Never invent a deadline.' },
-    }, required: ['is_task', 'kind', 'title', 'subtasks', 'due_at'] },
+      priority: { type: Type.STRING, enum: ['high', 'normal', 'low'], description: 'Set to high ONLY when the writer explicitly signals urgency or high importance (e.g. "priority", "urgent", "bahut important", "critical", "ASAP", "!"). Otherwise normal.' },
+    }, required: ['is_task', 'kind', 'title', 'subtasks', 'due_at', 'priority'] },
     source_spans: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: {
       block_id: { type: Type.STRING },
       start_quote: { type: Type.STRING, nullable: true, description: "Null for a whole source block. For a partial passage, an exact unique opening quote (roughly 20-60 characters)." },

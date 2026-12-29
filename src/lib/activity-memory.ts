@@ -2,13 +2,15 @@ import type {
   ActivityEventRole,
   ActivityLifecycleAction,
   ActivityNature,
+  FactPriority,
+  ObjectiveHint,
   Observation,
   SemanticDetails,
   UserRelation,
   WorkspaceSection,
   project,
 } from "./universe";
-import { normalizeNameToken } from "./universe";
+import { isValidRecurringFrequency, normalizeNameToken } from "./universe";
 import {
   inferQuickActionFromLabel,
   type ActivityMeta,
@@ -203,6 +205,9 @@ export type ActivityRecord = {
     flexibilityNote: string;
     updatedAt: string;
   } | null;
+  priority?: FactPriority | null;
+  dueAt?: string | null;
+  objectiveHint?: ObjectiveHint | null;
   currentState: string;
   readableSummary: string;
   relevanceScore: number;
@@ -1067,15 +1072,42 @@ function computeActivityEligibility(params: {
     };
   }
 
-  // 4c. Explicit ongoing commitments, recurrence preferences, or repeated performed sessions
+  // 4b-2. Finite tasks and one-off events stay cleanly in their own tiers BEFORE checking
+  // commitment/recurrence signals, so a deadline-bound finite task (e.g. a form, renewal, fee)
+  // is NEVER promoted to an ongoing habit workspace unless manually pinned/promoted or given children.
+  if (nature === "finite_task" && childCount === 0) {
+    return {
+      eligible: true,
+      tier: "finite_task",
+      reason: "Finite responsibility tracked separately from ongoing workspaces.",
+      overriddenByUser: false,
+    };
+  }
+
+  // 4c. Explicit ongoing commitments with a valid repeated cadence, or repeated performed sessions,
   // automatically establish an ongoing activity even if the model set isStandaloneActivity=false
   // or nature="decision" / userRelation="exploring".
-  const hasExplicitCommitmentOrRecurrence = item.history.some(
+  const hasValidRecurrence = item.history.some(
     (h) =>
-      (h.semantics?.kind === "commitment" ||
-        (h.semantics?.kind === "decision" && Boolean(h.semantics.recurrence)) ||
-        Boolean(h.semantics?.recurrence)) &&
-      h.owner === "self",
+      h.owner === "self" &&
+      Boolean(h.semantics?.recurrence) &&
+      isValidRecurringFrequency(h.semantics?.recurrence?.frequency),
+  );
+  const hasExplicitOngoingCommitment = item.history.some(
+    (h) =>
+      h.owner === "self" &&
+      nature !== "event" &&
+      nature !== "entity" &&
+      h.objectiveHint !== "finite_responsibility" &&
+      h.objectiveHint !== "experience_or_purchase" &&
+      (hasValidRecurrence ||
+        (h.semantics?.kind === "commitment" &&
+          (nature === "ongoing_activity" ||
+            nature === "project" ||
+            nature === "long_term_ambition" ||
+            h.objectiveHint === "recurring_practice" ||
+            h.objectiveHint === "health_routine" ||
+            h.objectiveHint === "setup_onboarding"))),
   );
   const performedSessionCount = item.history.filter(
     (h) =>
@@ -1099,11 +1131,11 @@ function computeActivityEligibility(params: {
     };
   }
 
-  if (hasExplicitCommitmentOrRecurrence || performedSessionCount >= 2) {
+  if (hasValidRecurrence || hasExplicitOngoingCommitment || performedSessionCount >= 2) {
     return {
       eligible: true,
       tier: "ongoing",
-      reason: hasExplicitCommitmentOrRecurrence
+      reason: hasValidRecurrence || hasExplicitOngoingCommitment
         ? "Ongoing personal commitment established in your notes."
         : "Repeated recorded sessions established ongoing continuity.",
       overriddenByUser: false,
@@ -1766,9 +1798,18 @@ export function buildActivities(
           ? (item.workspaceSections as WorkspaceSection[])
           : [];
 
-      const latestRecurrenceEntry = [...historyEntries]
-        .reverse()
-        .find((h) => Boolean(h.semantics?.recurrence));
+      // Only project a recurrencePreference when the activity is genuinely recurring
+      // and the frequency represents a valid repeated cadence (reconciles legacy "once" / "ongoing" rows safely).
+      const latestRecurrenceEntry =
+        nature !== "finite_task" && nature !== "event" && nature !== "entity"
+          ? [...historyEntries]
+              .reverse()
+              .find(
+                (h) =>
+                  Boolean(h.semantics?.recurrence) &&
+                  isValidRecurringFrequency(h.semantics?.recurrence?.frequency),
+              )
+          : undefined;
       const recurrencePreference = latestRecurrenceEntry?.semantics?.recurrence
         ? {
             frequency: latestRecurrenceEntry.semantics.recurrence.frequency,
@@ -1778,6 +1819,28 @@ export function buildActivities(
             updatedAt: latestRecurrenceEntry.occurredAt,
           }
         : null;
+
+      const latestPriorityRaw = [...item.history]
+        .reverse()
+        .find((h) => h.priority === "high" || h.priority === "normal" || h.priority === "low")?.priority;
+      const inferredHighPriority =
+        !latestPriorityRaw &&
+        (nature === "finite_task" || nature === "temporary_responsibility") &&
+        item.history.some((h) =>
+          /\b(priority|urgent|asap|critical|bahut\s+important|very\s+important|high\s+priority|top\s+priority|must\s+do)\b/i.test(
+            `${h.quote || ""} ${h.summary || ""}`,
+          ),
+        );
+      const priority: FactPriority | null = latestPriorityRaw || (inferredHighPriority ? "high" : null);
+
+      const latestDueRaw = [...historyEntries]
+        .reverse()
+        .find((h) => h.semantics?.scheduledFor && Number.isFinite(Date.parse(h.semantics.scheduledFor)))
+        ?.semantics?.scheduledFor;
+      const dueAt = latestDueRaw ? new Date(Date.parse(latestDueRaw)).toISOString() : null;
+
+      const objectiveHint: ObjectiveHint | null =
+        [...item.history].reverse().find((h) => Boolean(h.objectiveHint))?.objectiveHint || null;
 
       const stableVisualIdentity =
         item.history
@@ -1814,6 +1877,9 @@ export function buildActivities(
         suggestedQuickActionDefs,
         todayActionSummary,
         recurrencePreference,
+        ...(priority ? { priority } : {}),
+        ...(dueAt ? { dueAt } : {}),
+        ...(objectiveHint ? { objectiveHint } : {}),
         currentState: item.status,
         readableSummary,
         relevanceScore,

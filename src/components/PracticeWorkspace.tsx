@@ -470,9 +470,11 @@ export function PracticeWorkspace({
         ? "You recorded your first session today."
         : `Today's sessions — ${model.todaySessionCount}`
       : model.notDoneToday
-        ? "No session recorded today."
+        ? model.todayReason
+          ? `Not done today · ${model.todayReason}`
+          : "No session recorded today."
         : model.laterToday
-          ? "Check-in saved for later today."
+          ? "Checking in later today."
           : model.metaphor.promptTitle
     : model.practisedToday
       ? "Practised today."
@@ -481,9 +483,11 @@ export function PracticeWorkspace({
         : model.restedToday
           ? "Rest day recorded today."
           : model.notDoneToday
-            ? "No practice recorded for today."
+            ? model.todayReason
+              ? `Not practised today · ${model.todayReason}`
+              : "Not practised today."
             : model.laterToday
-              ? "Check-in saved for later today."
+              ? "Checking in later today."
               : model.metaphor.promptTitle;
 
   return (

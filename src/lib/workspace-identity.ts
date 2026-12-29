@@ -274,7 +274,7 @@ function inferContextualProfile(activity: WorkspaceIdentityInput): ContextualPro
   }
 
   // Voice & gesture operating systems / desktop environments
-  if (/\b(gesture\w*|voice\s+command\w*|operating\s+system\w*|linux\s+desktop|debian|xfce|wayland|window\s+manager)\b/.test(haystack)) {
+  if (/\b(voice\s+command\w*|hand\s+gesture\w*|operating\s+system\w*|linux\s+desktop|debian|xfce|wayland|window\s+manager)\b/.test(haystack)) {
     return {
       emojis: ["🖐️", "🎙️", "🖥️", "⚙️", "🧠", "🎛️", "⌨️", "🔧"],
       outlines: ["mic", "terminal", "layers", "compass", "sparkles"],
@@ -282,7 +282,7 @@ function inferContextualProfile(activity: WorkspaceIdentityInput): ContextualPro
   }
 
   // Clinical / biomedical / scientific research competitions
-  if (/\b(clinical|trials?|genomics?|biomed\w*|nest\s*3|pharma|hospital assessment|research competitions?|biology|chemistry|neuroscience)\b/.test(haystack)) {
+  if (/\b(clinical|trials?|genomics?|biomed\w*|pharma|hospital assessment|research competitions?|biology|chemistry|neuroscience)\b/.test(haystack)) {
     return {
       emojis: ["🧬", "🔬", "🏆", "🧪", "📋", "🩺", "📊", "🔎"],
       outlines: ["dna", "target", "book", "compass", "sparkles"],
@@ -290,7 +290,7 @@ function inferContextualProfile(activity: WorkspaceIdentityInput): ContextualPro
   }
 
   // Personal memory, journaling, notes, knowledge companion
-  if (/\b(personal memory|memory app|journal\w*|diary|knowledge base|life continuity|august|second brain)\b/.test(haystack)) {
+  if (/\b(personal memory|memory app|journal\w*|diary|knowledge base|life continuity|second brain)\b/.test(haystack)) {
     return {
       emojis: ["🪶", "📖", "🌱", "🧠", "🪐", "✨", "📓", "🕯️"],
       outlines: ["feather", "book", "sparkles", "compass", "layers"],
@@ -298,7 +298,7 @@ function inferContextualProfile(activity: WorkspaceIdentityInput): ContextualPro
   }
 
   // Financial intelligence / signal platform / analytics tool
-  if (/\b(signaldesk|financial intelligence|market intelligence|signal platform|screener|quant|equity research)\b/.test(haystack)) {
+  if (/\b(financial intelligence|market intelligence|signal platform|screener|quant|equity research)\b/.test(haystack)) {
     return {
       emojis: ["📡", "📈", "🔎", "📊", "🛰️", "🧭", "💹", "⚡"],
       outlines: ["radar", "trending", "compass", "target", "layers"],

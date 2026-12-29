@@ -58,6 +58,9 @@ function toCapabilityInput(a: ActivitySummary): WorkspaceCapabilityInput {
     readableSummary: a.readableSummary,
     firstMentionedAt: a.firstMentionedAt,
     recurrencePreference: a.recurrencePreference,
+    priority: a.priority,
+    dueAt: a.dueAt,
+    objectiveHint: a.objectiveHint,
     history: a.history || [],
     lifecycle: a.lifecycle,
     workspaceSections: a.workspaceSections,
@@ -113,7 +116,8 @@ export default function ActivitiesPage() {
         if (view === "paused")
           return a.eligibility.eligible && (a.lifecycle === "paused" || a.lifecycle === "dormant");
         return (
-          (a.eligibility.eligible || board.items.some((w) => w.project === a.id)) &&
+          ((a.eligibility.eligible && a.eligibility.tier !== "finite_task") ||
+            board.items.some((w) => w.project === a.id)) &&
           a.lifecycle !== "paused" &&
           a.lifecycle !== "dormant" &&
           a.lifecycle !== "concluded" &&

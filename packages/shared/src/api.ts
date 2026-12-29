@@ -384,6 +384,9 @@ export type ActivitySummary = {
     flexibilityNote: string;
     updatedAt: string;
   } | null;
+  priority?: "high" | "normal" | "low" | null;
+  dueAt?: string | null;
+  objectiveHint?: string | null;
   currentState: string;
   readableSummary: string;
   relevanceScore: number;
@@ -632,6 +635,7 @@ export type ReopenOverviewResponse = {
     failedCount: number;
     hasContext: boolean;
   };
+  preferredName?: string;
   sample?: boolean;
 };
 
@@ -660,6 +664,7 @@ export type UniverseAction =
   | "quick_actions"
   | "quick_action_log"
   | "update_quick_action"
+  | "user_pref"
   | "activity_meta"
   | "create_activity"
   | "description"

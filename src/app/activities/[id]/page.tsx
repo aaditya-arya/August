@@ -30,6 +30,7 @@ import { ActivityProgressCard } from "@/components/ActivityProgressCard";
 import { LivingWorkspace } from "@/components/LivingWorkspace";
 import { PracticeWorkspace } from "@/components/PracticeWorkspace";
 import { SetupWorkspace } from "@/components/SetupWorkspace";
+import { ResponsibilityWorkspace } from "@/components/ResponsibilityWorkspace";
 import {
   WorkspaceIconPicker,
   type WorkspaceIconSelection,
@@ -379,6 +380,21 @@ export default function ActivityDetailPage({
     childActivities: children,
     explicitFlow: board.flows[activity.id],
   });
+
+  if (resolution.primaryLayout === "responsibility") {
+    return (
+      <ResponsibilityWorkspace
+        activity={activity}
+        linkedTasks={linkedTasks as typeof tasks}
+        resolvedIdentity={resolvedIdentity}
+        onRefresh={refresh}
+        onTaskToggle={async (taskId, patch) => {
+          await updateTask(taskId, patch);
+          refresh();
+        }}
+      />
+    );
+  }
 
   if (resolution.primaryLayout === "setup") {
     return (

@@ -1,11 +1,12 @@
 import { canonicalCategory, isObligation, type LedgerItem } from './ledger';
 import { intentionState, localDay, type IntentionState } from './intention-state';
-import { taskMetadata, type TaskKind, type TaskSubtask } from './task-state';
+import { taskMetadata, type TaskKind, type TaskPriority, type TaskSubtask } from './task-state';
 import { zonedDateTimeToUtc } from './time';
 import { memorySource } from './memory-source';
 
 export type JournalTask = {
   id: string; title: string; content: string; due_at: string | null; kind: TaskKind;
+  priority?: TaskPriority;
   completed: boolean; completed_at: string | null; updated_at: string;
   created_at: string; tags: string[]; subtasks: TaskSubtask[];
 };
@@ -121,7 +122,14 @@ export function toTask(item: LedgerItem, timezone = 'UTC'): JournalTask | null {
   }
   const deadline = taskMetadata({ version: 1, title, due_at: due })?.due_at || null;
   const kind = metadata?.kind ?? (category === 'Reminder' || item.calendar_action?.kind === 'reminder' ? 'reminder' : 'task');
-  return { id: item.id, title, kind,
+  const priority: TaskPriority =
+    metadata?.priority ??
+    (/\b(high\s+priority|top\s+priority|priority\s*!|urgent|asap|bahut\s+important|bohot\s+important|very\s+important|zaroori|critical)\b/i.test(
+      `${title} ${item.content}`,
+    )
+      ? 'high'
+      : 'normal');
+  return { id: item.id, title, kind, priority,
     content: item.content, due_at: deadline, completed: plan?.status === 'completed',
     completed_at: plan?.status === 'completed' ? plan.updated_at : null,
     updated_at: plan?.updated_at || item.created_at, created_at: item.created_at, tags: item.tags || [],

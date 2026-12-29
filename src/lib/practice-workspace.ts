@@ -1,4 +1,26 @@
 import type { WorkspaceCoverTheme } from "./workspace-identity";
+import { isValidRecurringFrequency } from "./recurrence";
+
+export type DailyPracticeStatus =
+  | "practised"
+  | "partial"
+  | "rest"
+  | "not_done"
+  | "later"
+  | "pending";
+
+export type DailyPracticeState = {
+  dateKey: string;
+  status: DailyPracticeStatus;
+  sessionCount: number;
+  totalMinutes: number;
+  reason: string | null;
+  note: string | null;
+  observationId: string | null;
+  noteId: string | null;
+  isHealthRoutine: boolean;
+  metaphor: PracticeMetaphor;
+};
 
 export type PracticeHistoryInput = {
   observationId: string;
@@ -43,6 +65,9 @@ export type PracticeActivityInput = {
     flexibilityNote: string;
     updatedAt: string;
   } | null;
+  priority?: "high" | "normal" | "low" | null;
+  dueAt?: string | null;
+  objectiveHint?: string | null;
   history: PracticeHistoryInput[];
 };
 
@@ -184,6 +209,7 @@ export type PracticeGardenModel = {
   notDoneToday: boolean;
   laterToday: boolean;
   todaySessionCount: number;
+  todayReason: string | null;
   todayObservationId: string | null;
   todayNoteId: string | null;
   weekCells: PracticeDayCell[];
@@ -355,12 +381,23 @@ function extractNoteDetailFromEntry(entry: PracticeHistoryInput): string {
 
 function extractReasonFromNonCompletion(entry: PracticeHistoryInput): string {
   const detail = extractNoteDetailFromEntry(entry);
-  if (!detail) return "";
-  const firstPart = detail.split("·")[0].trim();
-  if (
-    /^(forgot|busy|didn'?t feel like it|rest day|other)$/i.test(firstPart)
-  ) {
-    return firstPart;
+  if (detail) {
+    const firstPart = detail.split("·")[0].trim();
+    if (/^(forgot|busy|didn'?t feel like it|rest day|other)$/i.test(firstPart)) {
+      return firstPart;
+    }
+    if (firstPart.length > 0 && firstPart.length <= 40) {
+      return firstPart;
+    }
+  }
+  const combined = `${entry.summary || ""} ${entry.source.quote || ""}`;
+  const match = /\b(forgot|busy|didn'?t feel like it|rest day)\b/i.exec(combined);
+  if (match) {
+    const raw = match[1].toLowerCase();
+    if (raw === "forgot") return "Forgot";
+    if (raw === "busy") return "Busy";
+    if (raw.startsWith("didn")) return "Didn't feel like it";
+    if (raw === "rest day") return "Rest day";
   }
   return "";
 }
@@ -372,13 +409,143 @@ function isHealthExerciseText(text: string): boolean {
 }
 
 /**
+ * Single source of truth for an activity's daily practice state on a given local date.
+ * Used identically by Home, My World, and PracticeWorkspace so today's check-in state
+ * NEVER contradicts itself across views or reloads.
+ */
+export function resolveDailyPracticeState(
+  activity: Pick<
+    PracticeActivityInput,
+    "name" | "kind" | "paths" | "description" | "history"
+  >,
+  options: { now?: Date; timezone?: string; dateKey?: string } = {},
+): DailyPracticeState {
+  const now = options.now || new Date();
+  const timezone = options.timezone || "UTC";
+  const targetKey = options.dateKey || formatLocalDateKey(now, timezone);
+  const metaphor = selectPracticeMetaphor(activity);
+
+  const dayEntries = activity.history
+    .filter((entry) => formatLocalDateKey(entry.occurredAt, timezone) === targetKey)
+    .slice()
+    .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+
+  let sessionCount = 0;
+  let totalMinutes = 0;
+  let hasFullSession = false;
+  let hasPartialSession = false;
+  let latestSessionEntry: PracticeHistoryInput | null = null;
+  let latestNonCompletion: {
+    status: "rest" | "not_done" | "later";
+    entry: PracticeHistoryInput;
+    reason: string | null;
+    note: string | null;
+  } | null = null;
+
+  for (const entry of dayEntries) {
+    if (isPerformedPracticeEntry(entry)) {
+      const qty =
+        entry.semantics?.unit === "sessions" &&
+        entry.semantics.quantity &&
+        entry.semantics.quantity > 0
+          ? Math.round(entry.semantics.quantity)
+          : 1;
+      sessionCount += qty;
+      if (typeof entry.semantics?.durationMinutes === "number" && entry.semantics.durationMinutes > 0) {
+        totalMinutes += Math.round(entry.semantics.durationMinutes);
+      }
+      if (isPartialPracticeEntry(entry)) {
+        hasPartialSession = true;
+      } else {
+        hasFullSession = true;
+      }
+      latestSessionEntry = entry;
+    } else if (isDeferredLaterEntry(entry)) {
+      latestNonCompletion = {
+        status: "later",
+        entry,
+        reason: null,
+        note: extractNoteDetailFromEntry(entry) || null,
+      };
+    } else if (isNotDoneEntry(entry)) {
+      const reason = extractReasonFromNonCompletion(entry) || null;
+      latestNonCompletion = {
+        status: "not_done",
+        entry,
+        reason,
+        note: extractNoteDetailFromEntry(entry) || null,
+      };
+    } else if (isIntentionalRestEntry(entry)) {
+      latestNonCompletion = {
+        status: "rest",
+        entry,
+        reason: "Rest day",
+        note: extractNoteDetailFromEntry(entry) || null,
+      };
+    }
+  }
+
+  if (hasFullSession || hasPartialSession) {
+    return {
+      dateKey: targetKey,
+      status: hasFullSession ? "practised" : "partial",
+      sessionCount,
+      totalMinutes,
+      reason: null,
+      note: latestSessionEntry ? extractNoteDetailFromEntry(latestSessionEntry) || null : null,
+      observationId: latestSessionEntry?.observationId || null,
+      noteId: latestSessionEntry?.noteId || null,
+      isHealthRoutine: metaphor.isHealthRoutine,
+      metaphor,
+    };
+  }
+
+  if (latestNonCompletion) {
+    return {
+      dateKey: targetKey,
+      status: latestNonCompletion.status,
+      sessionCount: 0,
+      totalMinutes: 0,
+      reason: latestNonCompletion.reason,
+      note: latestNonCompletion.note,
+      observationId: latestNonCompletion.entry.observationId,
+      noteId: latestNonCompletion.entry.noteId,
+      isHealthRoutine: metaphor.isHealthRoutine,
+      metaphor,
+    };
+  }
+
+  return {
+    dateKey: targetKey,
+    status: "pending",
+    sessionCount: 0,
+    totalMinutes: 0,
+    reason: null,
+    note: null,
+    observationId: null,
+    noteId: null,
+    isHealthRoutine: metaphor.isHealthRoutine,
+    metaphor,
+  };
+}
+
+/**
  * Dynamically determines whether an activity should render as a recurring-practice
- * workspace based on its semantic signals and capabilities — NEVER hardcoded by name.
+ * workspace based on explicit recurring evidence — NEVER for finite tasks, one-time
+ * forms/deadlines, purchases, or bare nouns without practice evidence.
  */
 export function isRecurringPracticeActivity(
   activity: Pick<
     PracticeActivityInput,
-    "id" | "name" | "kind" | "nature" | "paths" | "description" | "recurrencePreference" | "history"
+    | "id"
+    | "name"
+    | "kind"
+    | "nature"
+    | "paths"
+    | "description"
+    | "recurrencePreference"
+    | "objectiveHint"
+    | "history"
   >,
   boardItems: ReadonlyArray<{ project: string; kind?: string }> = [],
   explicitFlow?: string,
@@ -386,6 +553,23 @@ export function isRecurringPracticeActivity(
   if (
     explicitFlow &&
     ["Software", "Career", "Markets", "Competition", "Movies"].includes(explicitFlow)
+  ) {
+    return false;
+  }
+
+  // Incompatible conditions: finite responsibilities, one-off events, entities, purchases,
+  // or creative/software/setup projects NEVER become daily practice trackers.
+  if (
+    activity.nature === "finite_task" ||
+    activity.nature === "event" ||
+    activity.nature === "entity" ||
+    activity.objectiveHint === "finite_responsibility" ||
+    activity.objectiveHint === "experience_or_purchase" ||
+    activity.objectiveHint === "setup_onboarding" ||
+    activity.objectiveHint === "job_search" ||
+    activity.objectiveHint === "software_project" ||
+    activity.objectiveHint === "creative_project" ||
+    activity.objectiveHint === "monitoring"
   ) {
     return false;
   }
@@ -402,14 +586,29 @@ export function isRecurringPracticeActivity(
     .join(" ")
     .toLowerCase();
 
-  const isSetupOrCareerOrTech =
-    /\b(profile\s+setup|freelanc\w*|upwork|fiverr|linkedin|account\s+setup|registration|software|operating system|linux|desktop|webapp|app\b|api|backend|frontend|github|repo|job\s*hunt|job\s*search|career|application|interview|intern\w*|trading|portfolio|invest\w*|stock|equity|commodit\w*|signaldesk|competition|hackathon|clinical trial|b\.?tech)\b/.test(
+  const isIncompatibleDomain =
+    /\b(profile\s+setup|account\s+setup|onboarding|software|operating\s+system|linux|desktop|webapp|app\b|api\b|backend|frontend|github|repo\b|job\s*hunt|job\s*search|career|application\s+form|project\s+form|passport|driving\s+licen[cs]e|university\s+fees?|scholarship|interview|intern\w*|trading|portfolio|invest\w*|stock|equity|commodit\w*|competition|hackathon|clinical\s+trial|b\.?tech|youtube\s+channel|podcast\s+channel)\b/.test(
       text,
     );
-  if (isSetupOrCareerOrTech) return false;
+  if (isIncompatibleDomain) return false;
 
-  if (activity.recurrencePreference) return true;
+  // Explicit runtime AI objective hint for recurring practice or health routine
+  if (
+    activity.objectiveHint === "recurring_practice" ||
+    activity.objectiveHint === "health_routine"
+  ) {
+    return true;
+  }
 
+  // Validated repeated cadence (strictly excludes "once", "one-time", "ongoing")
+  if (
+    activity.recurrencePreference &&
+    isValidRecurringFrequency(activity.recurrencePreference.frequency)
+  ) {
+    return true;
+  }
+
+  // Actual recorded practice / check-in events (only when not a finite task!)
   if (
     activity.history.some(
       (h) =>
@@ -424,11 +623,13 @@ export function isRecurringPracticeActivity(
 
   if (explicitFlow === "Fitness") return true;
 
-  const isPersonalPracticeDomain =
-    /\b(yoga|meditat\w*|mindful\w*|pranayama|breathwork|stretch\w*|vestibular|physio\w*|rehab\w*|exercise|workout|fitness|running|jogging|cycling|swimming|walking|calisthenics|gym|habit|routine|reading|journaling|guitar|piano|violin|music practice|language practice|german|japanese|spanish|french|sketching|drawing|painting)\b/.test(
+  // Explicit therapeutic/health routine or personal habit/exercise commitment (NOT bare nouns like "guitar")
+  const isExplicitHabitOrHealth =
+    isHealthExerciseText(text) ||
+    /\b(yoga|meditat\w*|mindful\w*|pranayama|breathwork|stretch\w*|workout|calisthenics|gym\s+routine|daily\s+habit|morning\s+routine|evening\s+routine|practis(?:e|ing)\s+\w+|practic(?:e|ing)\s+\w+)\b/.test(
       text,
     );
-  if (isPersonalPracticeDomain && activity.nature !== "entity" && activity.nature !== "event") {
+  if (isExplicitHabitOrHealth && activity.nature !== "observation") {
     return true;
   }
 
@@ -829,16 +1030,14 @@ export function buildPracticeGardenModel(
     const isToday = dateKey === todayKey;
     const isFuture = dateKey > todayKey;
 
-    // Effective day state: performed > partial > rest > not_done > later > future > empty
-    // If the user later practises after choosing "Not today" or "Later", the day updates cleanly!
-    const hasFull = sessions.some((s) => !s.isPartial);
-    const hasPartial = sessions.some((s) => s.isPartial);
+    // Effective day state: use chronological resolution (performed > latest explicit non-completion)
+    const daily = resolveDailyPracticeState(activity, { now, timezone, dateKey });
     let status: PracticeDayStatus = "empty";
-    if (hasFull) status = "practised";
-    else if (hasPartial) status = "partial";
-    else if (restEntries.length > 0) status = "rest";
-    else if (notDoneEntries.length > 0) status = "not_done";
-    else if (laterEntries.length > 0) status = "later";
+    if (daily.status === "practised") status = "practised";
+    else if (daily.status === "partial") status = "partial";
+    else if (daily.status === "rest") status = "rest";
+    else if (daily.status === "not_done") status = "not_done";
+    else if (daily.status === "later") status = "later";
     else if (isFuture) status = "future";
 
     const totalMinutes = sessions.reduce((sum, s) => sum + (s.durationMinutes || 0), 0);
@@ -1155,11 +1354,7 @@ export function buildPracticeGardenModel(
     .reverse();
 
   const todayCell = makeDayCell(todayKey);
-  const latestTodayNonCompletion = [
-    ...todayCell.notDoneEntries,
-    ...todayCell.restEntries,
-    ...todayCell.laterEntries,
-  ].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))[0];
+  const todayDaily = resolveDailyPracticeState(activity, { now, timezone, dateKey: todayKey });
 
   return {
     stage,
@@ -1168,20 +1363,15 @@ export function buildPracticeGardenModel(
     intention,
     todayKey,
     todayStatus: todayCell.status,
-    practisedToday: todayCell.status === "practised",
-    partialToday: todayCell.status === "partial",
-    restedToday: todayCell.status === "rest",
-    notDoneToday: todayCell.status === "not_done",
-    laterToday: todayCell.status === "later",
-    todaySessionCount: todayCell.sessions.length,
-    todayObservationId:
-      todayCell.sessions.at(-1)?.observationId ||
-      latestTodayNonCompletion?.observationId ||
-      null,
-    todayNoteId:
-      todayCell.sessions.at(-1)?.noteId ||
-      latestTodayNonCompletion?.noteId ||
-      null,
+    practisedToday: todayDaily.status === "practised",
+    partialToday: todayDaily.status === "partial",
+    restedToday: todayDaily.status === "rest",
+    notDoneToday: todayDaily.status === "not_done",
+    laterToday: todayDaily.status === "later",
+    todaySessionCount: todayDaily.sessionCount,
+    todayReason: todayDaily.reason,
+    todayObservationId: todayDaily.observationId,
+    todayNoteId: todayDaily.noteId,
     weekCells,
     monthLabel,
     monthYear,

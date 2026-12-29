@@ -29,6 +29,10 @@ type Preview = {
 
 export default function SettingsPage() {
   const [email, setEmail] = useState<string | null>(null);
+  const [preferredName, setPreferredName] = useState("");
+  const [savedPreferredName, setSavedPreferredName] = useState("");
+  const [savingName, setSavingName] = useState(false);
+  const [nameFeedback, setNameFeedback] = useState<string | null>(null);
   const [lookup, setLookup] = useState(false);
   const [undoId, setUndoId] = useState<string | undefined>(undefined);
   const [pendingJobs, setPendingJobs] = useState(0);
@@ -57,6 +61,9 @@ export default function SettingsPage() {
         setLookup(Boolean(u.lookup));
         setUndoId(u.undo);
         setPendingJobs(Array.isArray(u.jobs) ? u.jobs.length : 0);
+        const pref = typeof u.preferredName === "string" ? u.preferredName : "";
+        setPreferredName(pref);
+        setSavedPreferredName(pref);
       }
       if (actRes.ok) {
         const a = await actRes.json();
@@ -83,6 +90,9 @@ export default function SettingsPage() {
           setLookup(Boolean(u.lookup));
           setUndoId(u.undo);
           setPendingJobs(Array.isArray(u.jobs) ? u.jobs.length : 0);
+          const pref = typeof u.preferredName === "string" ? u.preferredName : "";
+          setPreferredName(pref);
+          setSavedPreferredName(pref);
         }
         if (actRes.ok && active) {
           const a = await actRes.json();
@@ -187,6 +197,26 @@ export default function SettingsPage() {
     }
   }
 
+  async function handleSavePreferredName(nextRaw: string) {
+    const clean = nextRaw.replace(/[\r\n\t]+/g, " ").trim().slice(0, 40);
+    setSavingName(true);
+    setNameFeedback(null);
+    try {
+      await runUniverseAction("user_pref", "preferred_name", clean);
+      setPreferredName(clean);
+      setSavedPreferredName(clean);
+      try {
+        if (clean) localStorage.setItem("august-preferred-name", clean);
+        else localStorage.removeItem("august-preferred-name");
+      } catch {}
+      setNameFeedback(clean ? `Home will greet you as ${clean}.` : "Greeting name cleared.");
+    } catch (e) {
+      setNameFeedback(e instanceof Error ? e.message : "Could not save name.");
+    } finally {
+      setSavingName(false);
+    }
+  }
+
   return (
     <div className="mx-auto w-full max-w-[1440px] px-6 py-8 md:px-10 md:py-10 space-y-8">
       <header className="space-y-2">
@@ -197,11 +227,59 @@ export default function SettingsPage() {
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="august-card rounded-2xl p-6 space-y-3">
+        <section className="august-card rounded-2xl p-6 space-y-4">
           <h2 className="text-lg font-serif font-medium text-foreground flex items-center gap-2">
             <User size={18} className="text-accent" /> Account
           </h2>
           <p className="text-base text-foreground">{email || "Signed in"}</p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleSavePreferredName(preferredName);
+            }}
+            className="space-y-2 pt-2 border-t border-border/60"
+          >
+            <label htmlFor="preferred-name-input" className="block text-sm font-medium text-foreground">
+              Preferred display name
+            </label>
+            <p className="text-xs text-muted">
+              Used for your personal greeting on Home. Leave blank for a simple greeting without a name.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                id="preferred-name-input"
+                type="text"
+                maxLength={40}
+                placeholder="e.g. Aaditya"
+                value={preferredName}
+                onChange={(e) => setPreferredName(e.target.value)}
+                disabled={savingName}
+                className="flex-1 min-w-[180px] rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:border-accent"
+              />
+              <button
+                type="submit"
+                disabled={savingName || preferredName.trim() === savedPreferredName}
+                className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white dark:text-background hover:opacity-95 disabled:opacity-40 cursor-pointer"
+              >
+                {savingName ? "Saving…" : "Save"}
+              </button>
+              {savedPreferredName && (
+                <button
+                  type="button"
+                  disabled={savingName}
+                  onClick={() => void handleSavePreferredName("")}
+                  className="rounded-xl border border-border px-3 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            {nameFeedback && (
+              <p role="status" className="text-xs text-accent">
+                {nameFeedback}
+              </p>
+            )}
+          </form>
           <p className="text-sm text-muted">
             Your data is stored in your authenticated Supabase account with per-user PostgreSQL Row Level Security.
           </p>

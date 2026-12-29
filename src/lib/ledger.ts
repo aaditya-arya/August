@@ -235,7 +235,23 @@ export function parseExtraction(value: unknown, referenceTime: string, catalogue
       const reminder = category === "Reminder" || calendar_action.kind === "reminder" || raw.task_action.kind === "reminder";
       const kind = reminder ? "reminder" : raw.task_action.kind;
       const due = raw.task_action.due_at ?? (reminder ? calendar_action.start_time : null) ?? null;
-      const task = taskMetadata({ version: 1, title: raw.task_action.title, due_at: due, kind, subtasks: raw.task_action.subtasks });
+      const rawPriority = raw.task_action.priority;
+      const priority =
+        rawPriority === "high" || rawPriority === "normal" || rawPriority === "low"
+          ? rawPriority
+          : /\b(high\s+priority|top\s+priority|priority\s*!|urgent|asap|bahut\s+important|bohot\s+important|zaroori|very\s+important|critical)\b/i.test(
+                raw.content,
+              )
+            ? "high"
+            : undefined;
+      const task = taskMetadata({
+        version: 1,
+        title: raw.task_action.title,
+        due_at: due,
+        kind,
+        ...(priority ? { priority } : {}),
+        subtasks: raw.task_action.subtasks,
+      });
       if (!task) throw new Error('Invalid task title, deadline, or subtasks.');
       calendar_action.task = task;
     }
