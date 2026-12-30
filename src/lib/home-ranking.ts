@@ -234,8 +234,9 @@ function localDateKey(isoOrDate: string | Date, timezone: string): string {
   const dt = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
   if (!Number.isFinite(dt.getTime())) return String(isoOrDate).slice(0, 10);
   try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: timezone || "UTC",
+    const tz = timezone || "UTC";
+    return getHomeDtf(`ldk:${tz}`, "en-CA", {
+      timeZone: tz,
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -252,12 +253,23 @@ function dayDiffFromKeys(fromKey: string, toKey: string): number {
   return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000);
 }
 
+const homeDtfCache = new Map<string, Intl.DateTimeFormat>();
+function getHomeDtf(key: string, locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  let fmt = homeDtfCache.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, options);
+    homeDtfCache.set(key, fmt);
+  }
+  return fmt;
+}
+
 function formatReadableDate(iso: string, timezone: string, shortMonth = false): string {
   const dt = new Date(iso);
   if (!Number.isFinite(dt.getTime())) return "";
   try {
-    return new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone || "UTC",
+    const tz = timezone || "UTC";
+    return getHomeDtf(`rd:${tz}:${shortMonth ? "s" : "l"}`, "en-US", {
+      timeZone: tz,
       month: shortMonth ? "short" : "long",
       day: "numeric",
     }).format(dt);
@@ -270,8 +282,9 @@ function formatDayMonthShort(iso: string, timezone: string): string {
   const dt = new Date(iso);
   if (!Number.isFinite(dt.getTime())) return "";
   try {
-    return new Intl.DateTimeFormat("en-GB", {
-      timeZone: timezone || "UTC",
+    const tz = timezone || "UTC";
+    return getHomeDtf(`dm:${tz}`, "en-GB", {
+      timeZone: tz,
       day: "numeric",
       month: "short",
     }).format(dt);
@@ -1045,7 +1058,31 @@ export function buildHomePlan(input: {
       }
     }
 
-    // 2. Saved wish / interest for free time (e.g. Silver Palace gameplay) — NEVER after "Dekh liya"!
+    // 2. Saved wish / interest for later (e.g. Silver Palace gameplay) — NEVER after "Dekh liya"!
+    //    Exclude project/setup/portfolio/work ideas (e.g. a 3D showcase video for Freelancer Profile belongs with its project!).
+    const WORK_OR_PROJECT_HINTS = new Set([
+      "setup_onboarding",
+      "software_project",
+      "creative_project",
+      "job_search",
+      "finite_responsibility",
+      "monitoring",
+      "health_routine",
+      "recurring_practice",
+    ]);
+    const WORK_PATH_RE = /\b(work|career|freelanc|portfolio|client|projects?|setup|college|school|study|admin|finance|builds?)\b/i;
+    const PROJECT_CONTEXT_NAMES = input.activities
+      .filter(
+        (act) =>
+          act.nature === "project" ||
+          act.objectiveHint === "setup_onboarding" ||
+          act.objectiveHint === "software_project" ||
+          act.objectiveHint === "creative_project" ||
+          act.objectiveHint === "job_search",
+      )
+      .map((act) => act.name.toLowerCase())
+      .filter((n) => n.length >= 4);
+
     for (const a of input.activities) {
       if (alreadyVisibleActivityIds.has(a.id)) continue;
       if (a.hiddenFromHome || a.excludedFromDiscovery || a.lifecycle === "archived" || a.lifecycle === "concluded") continue;
@@ -1053,12 +1090,44 @@ export function buildHomePlan(input: {
       if (dismissed.has(`resurface:${a.id}`)) continue;
       if (a.owner && a.owner.toLowerCase() !== "self") continue;
 
+      // Project/setup-linked items belong with their workspace, NEVER under leisure wishes
+      if (a.parentId) continue;
+      if (
+        a.nature === "project" ||
+        a.nature === "finite_task" ||
+        a.nature === "temporary_responsibility" ||
+        a.nature === "research"
+      ) {
+        continue;
+      }
+      if (a.objectiveHint && WORK_OR_PROJECT_HINTS.has(a.objectiveHint)) continue;
+      if ((a.paths || []).some((p) => p.some((seg) => WORK_PATH_RE.test(seg)))) continue;
+
       const journalEntries = (a.history || []).filter((h) => !h.quickActionId && !h.quickActionLabel);
       const earliest = journalEntries[0];
       if (!earliest) continue;
       const contract = earliest.semanticContract as import("./semantic-contract").ObservationSemanticContract | null | undefined;
       if (contract?.valence === "negative" || contract?.continuity === "temporary_circumstance") continue;
       if (contract?.revoked || contract?.cancelled || contract?.negated) continue;
+      if (
+        contract?.actionRequirement === "explicit_finite_responsibility" ||
+        contract?.actionRequirement === "existing_responsibility_update"
+      ) {
+        continue;
+      }
+
+      const combinedText = `${a.name} ${earliest.source.quote || ""} ${a.readableSummary || ""}`.toLowerCase();
+      // If an idea explicitly references an active project/setup/portfolio/profile (e.g. showcase video for Freelancer Profile),
+      // keep it with its work context instead of surfacing it as a leisure wish.
+      const referencesWorkContext =
+        /\b(freelanc\w*|portfolio|client|profile\s+setup|showcase\s+video|demo\s+reel|resume|interview|submission|repo|deploy)\b/i.test(
+          combinedText,
+        ) ||
+        PROJECT_CONTEXT_NAMES.some((pname) => {
+          const tokens = pname.split(/\s+/).filter((t) => t.length >= 4);
+          return tokens.length > 0 && tokens.every((t) => combinedText.includes(t));
+        });
+      if (referencesWorkContext) continue;
 
       const isWish =
         a.nature === "interest" ||
@@ -1075,7 +1144,7 @@ export function buildHomePlan(input: {
           title: formatWorkspaceDisplayTitle(a.name),
           kind: "wish",
           headline: earliest.source.quote || a.readableSummary,
-          whyResurfaced: `Saved ${daysAgo === 1 ? "yesterday" : `${daysAgo} days ago`} for a free moment`,
+          whyResurfaced: `Saved ${daysAgo === 1 ? "yesterday" : `${daysAgo} days ago`} · Revisit anytime`,
           dateLabel: formatReadableDate(earliest.occurredAt, timezone, true),
           sourceQuote: earliest.source.quote || a.readableSummary,
           primaryActionLabel: "Open note",

@@ -1,122 +1,71 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 
 import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
+  Bell,
   Calendar,
+  ChevronRight,
   ExternalLink,
   EyeOff,
   List,
   Mountain,
-  PinOff,
+  Quote,
   Sparkles,
+  Sun,
   X,
 } from "lucide-react";
 import type { DayOutcomePoint } from "@/lib/activity-projection";
 import type { DayMemoryPoint, DayScenePeriod } from "@/lib/home-ranking";
 
-// Deterministic, fixed star coordinates across the upper sky so earlier stars NEVER jump on refresh.
-const SELECTABLE_STAR_SLOTS: ReadonlyArray<[number, number]> = [
-  [168, 42],
-  [276, 30],
-  [394, 48],
-  [514, 34],
-  [634, 46],
-  [736, 32],
-];
-
-// Decorative ambient twilight stars — tiny, low-opacity, strictly non-interactive (aria-hidden).
-const DECORATIVE_STARS: ReadonlyArray<[number, number, number]> = [
-  [64, 24, 1.1],
-  [112, 54, 0.9],
-  [222, 18, 1.0],
-  [338, 22, 1.2],
-  [454, 20, 0.9],
-  [574, 52, 1.1],
-  [688, 19, 1.0],
-  [796, 42, 1.2],
-  [842, 26, 0.9],
-];
-
-// Fixed cabin window slots for saved personal moments & memories (NOT called achievements!).
-const CABIN_WINDOW_SLOTS: ReadonlyArray<{ x: number; y: number; w: number; h: number }> = [
-  { x: 642, y: 121, w: 12, h: 13 },
-  { x: 660, y: 121, w: 12, h: 13 },
-  { x: 651, y: 105, w: 11, h: 9 },
-];
-
-type Palette = {
-  skyTop: string;
-  skyMid: string;
-  skyHorizon: string;
-  sunMoonFill: string;
-  sunMoonGlow: string;
-  hillFar: string;
-  hillMid: string;
-  hillNear: string;
-  lakeTop: string;
-  lakeBottom: string;
-  cabinBody: string;
-  cabinRoof: string;
-  mist: string;
-  showDecorativeStars: boolean;
-  isMoon: boolean;
-};
-
-const PALETTES: Record<DayScenePeriod, Palette> = {
+const PANORAMA_BY_PERIOD: Record<
+  DayScenePeriod,
+  {
+    src: string;
+    fallbackBg: string;
+    scrimClass: string;
+    alt: string;
+  }
+> = {
   dawn: {
-    skyTop: "#4e3954",
-    skyMid: "#a86f7c",
-    skyHorizon: "#f2cfb1",
-    sunMoonFill: "#fff4dc",
-    sunMoonGlow: "#f5c68f",
-    hillFar: "#816075",
-    hillMid: "#5b485c",
-    hillNear: "#3c3242",
-    lakeTop: "#d7a592",
-    lakeBottom: "#67576e",
-    cabinBody: "#2d212b",
-    cabinRoof: "#462b38",
-    mist: "#f7dec6",
-    showDecorativeStars: true,
-    isMoon: false,
+    src: "/art/dawn.webp",
+    fallbackBg: "linear-gradient(180deg, #5d4368 0%, #c9867b 58%, #f1c69d 100%)",
+    scrimClass:
+      "bg-gradient-to-b from-[#2b1a34]/55 via-[#2b1a34]/12 to-[#2b1a34]/55",
+    alt: "Illustrated mountain valley at dawn with glowing cabin by the lake",
   },
   daylight: {
-    skyTop: "#cfd9df",
-    skyMid: "#e5e3da",
-    skyHorizon: "#f7ecda",
-    sunMoonFill: "#fff9ec",
-    sunMoonGlow: "#f5dfba",
-    hillFar: "#9eb0a5",
-    hillMid: "#718b7e",
-    hillNear: "#455d53",
-    lakeTop: "#89a5ad",
-    lakeBottom: "#557480",
-    cabinBody: "#5e3d35",
-    cabinRoof: "#7c3b4c",
-    mist: "#faf5eb",
-    showDecorativeStars: false,
-    isMoon: false,
+    src: "/art/day.webp",
+    fallbackBg: "linear-gradient(180deg, #6ba4d6 0%, #a9cde8 55%, #7c9b84 100%)",
+    scrimClass:
+      "bg-gradient-to-b from-[#172638]/52 via-[#172638]/10 to-[#172638]/52",
+    alt: "Illustrated mountain valley in daylight with sunlit cabin by the lake",
   },
   evening: {
-    skyTop: "#1a1526",
-    skyMid: "#3b2442",
-    skyHorizon: "#8f4e5d",
-    sunMoonFill: "#f7e5be",
-    sunMoonGlow: "#d8a657",
-    hillFar: "#382540",
-    hillMid: "#291c33",
-    hillNear: "#191322",
-    lakeTop: "#5f3c55",
-    lakeBottom: "#231a30",
-    cabinBody: "#16101c",
-    cabinRoof: "#2a1b2b",
-    mist: "#b0767e",
-    showDecorativeStars: true,
-    isMoon: true,
+    src: "/art/evening.webp",
+    fallbackBg: "linear-gradient(180deg, #251b3d 0%, #5a355c 54%, #9e5c64 100%)",
+    scrimClass:
+      "bg-gradient-to-b from-[#181026]/55 via-[#181026]/12 to-[#181026]/60",
+    alt: "Illustrated mountain valley at evening under a crescent moon with warm lit cabin",
   },
 };
+
+/**
+ * Deterministic open-sky coordinates (percentage of panorama container) for selectable real
+ * stars/glints. Deliberately positioned clear of left greeting text and the cabin (~73%).
+ */
+const REAL_MARKER_SLOTS: ReadonlyArray<{ left: string; top: string }> = [
+  { left: "46%", top: "22%" },
+  { left: "58%", top: "16%" },
+  { left: "38%", top: "15%" },
+  { left: "65%", top: "27%" },
+  { left: "51%", top: "33%" },
+  { left: "32%", top: "28%" },
+  { left: "78%", top: "18%" },
+  { left: "84%", top: "28%" },
+];
 
 type SelectedLandmark =
   | { kind: "star"; outcome: DayOutcomePoint }
@@ -125,550 +74,466 @@ type SelectedLandmark =
 export function IllustratedDayScene({
   period,
   dateLabel,
+  greetingText,
   outcomes,
   memories,
+  dueReminderCount = 0,
+  loading = false,
+  onBellClick,
   onUnpinMemory,
   onHideMemory,
 }: {
   period: DayScenePeriod;
   dateLabel: string;
+  greetingText: string;
   outcomes: DayOutcomePoint[];
   memories: DayMemoryPoint[];
+  dueReminderCount?: number;
+  loading?: boolean;
+  onBellClick?: () => void;
   onUnpinMemory?: (activityId: string) => void;
   onHideMemory?: (activityId: string) => void;
 }) {
   const [selected, setSelected] = useState<SelectedLandmark | null>(null);
   const [showList, setShowList] = useState(false);
 
-  const pal = PALETTES[period];
-  const visibleStars = outcomes.slice(0, SELECTABLE_STAR_SLOTS.length);
-  const overflowStars = Math.max(0, outcomes.length - SELECTABLE_STAR_SLOTS.length);
-  const litMemories = memories.slice(0, CABIN_WINDOW_SLOTS.length);
-  const totalInteractive = outcomes.length + memories.length;
+  const art = PANORAMA_BY_PERIOD[period];
+  const visibleStars = outcomes.slice(0, REAL_MARKER_SLOTS.length);
+  const overflowStars = Math.max(0, outcomes.length - REAL_MARKER_SLOTS.length);
+  const hasAnyMarkers = outcomes.length > 0 || memories.length > 0;
 
-  const activeSelected: SelectedLandmark | null = (() => {
-    if (!selected) return null;
-    if (selected.kind === "star") {
-      const fresh = outcomes.find((o) => o.id === selected.outcome.id);
-      return fresh ? { kind: "star", outcome: fresh } : null;
-    }
-    const fresh = memories.find((m) => m.id === selected.memory.id);
-    return fresh ? { kind: "memory", memory: fresh } : null;
-  })();
+  const primaryMoment = memories[0] || null;
+  const primaryStar = outcomes[0] || null;
 
-  const statusCaption = (() => {
-    const parts: string[] = [];
-    if (outcomes.length > 0) {
-      parts.push(`${outcomes.length} ${outcomes.length === 1 ? "lit star" : "lit stars"}`);
+  function openRevisit() {
+    if (primaryMoment) {
+      setSelected({ kind: "memory", memory: primaryMoment });
+    } else if (primaryStar) {
+      setSelected({ kind: "star", outcome: primaryStar });
+    } else {
+      setShowList(true);
     }
-    if (memories.length > 0) {
-      parts.push(`${memories.length} ${memories.length === 1 ? "saved moment" : "saved moments"}`);
-    }
-    return parts.length > 0 ? parts.join(" · ") : "A quiet day — yours to keep";
-  })();
+  }
 
   return (
     <section
-      aria-label="Illustrated day landscape"
+      aria-label="Your illustrated day"
       data-testid="illustrated-day-scene"
-      data-scene-period={period}
-      className="space-y-2.5"
+      className="relative w-full"
     >
-      <div className="relative overflow-hidden rounded-[26px] border border-border/75 bg-surface shadow-[var(--paper-shadow)]">
-        {/* Top quiet overlay bar: Today marker + Journey navigation + Scene/List toggle */}
-        <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-2 px-3.5 py-2.5 sm:px-5 sm:py-3 pointer-events-none">
-          <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-background/82 dark:bg-[#141219]/78 backdrop-blur-md border border-border/60 px-3 py-1 text-[11px] font-medium text-foreground shadow-xs">
-            <span className="h-2 w-2 rounded-full bg-[#d6a34a]" aria-hidden="true" />
-            <span>Today · {dateLabel}</span>
-          </div>
-
-          <div className="pointer-events-auto flex items-center gap-1.5">
-            {totalInteractive > 0 && (
-              <button
-                type="button"
-                aria-pressed={showList}
-                onClick={() => setShowList((v) => !v)}
-                className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-background/82 dark:bg-[#141219]/78 backdrop-blur-md border border-border/60 px-3 py-1 text-[11px] font-medium text-foreground hover:border-accent/50 transition-colors cursor-pointer"
-              >
-                {showList ? <Mountain size={12} /> : <List size={12} />}
-                <span>{showList ? "Scene" : "List"}</span>
-              </button>
-            )}
-            <Link
-              href="/journey"
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-background/82 dark:bg-[#141219]/78 backdrop-blur-md border border-border/60 px-3 py-1 text-[11px] font-medium text-foreground hover:text-accent transition-colors"
-            >
-              <Calendar size={11} />
-              <span>Journey</span>
-              <ArrowRight size={11} />
-            </Link>
-          </div>
-        </div>
-
-        {/* Layered Hand-Crafted Landscape SVG */}
+      <div
+        className="relative w-full overflow-hidden rounded-none md:rounded-[28px] shadow-[var(--paper-shadow)]"
+        style={{ background: art.fallbackBg }}
+      >
         {!showList ? (
-          <div className="relative h-[134px] sm:h-[184px] lg:h-[208px] w-full select-none">
-            <svg
-              viewBox="0 0 900 220"
-              preserveAspectRatio="xMidYMid slice"
-              role="img"
-              aria-label={`Illustrated ${period} landscape for ${dateLabel}. ${statusCaption}.`}
-              className="h-full w-full block"
-            >
-              <defs>
-                <linearGradient id={`sky-${period}`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={pal.skyTop} />
-                  <stop offset="56%" stopColor={pal.skyMid} />
-                  <stop offset="100%" stopColor={pal.skyHorizon} />
-                </linearGradient>
-                <radialGradient id={`celestial-${period}`} cx="38%" cy="32%" r="24%">
-                  <stop offset="0%" stopColor={pal.sunMoonGlow} stopOpacity="0.45" />
-                  <stop offset="100%" stopColor={pal.sunMoonGlow} stopOpacity="0" />
-                </radialGradient>
-                <linearGradient id={`lake-${period}`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={pal.lakeTop} />
-                  <stop offset="100%" stopColor={pal.lakeBottom} />
-                </linearGradient>
-                <radialGradient id="star-halo" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#f7dc94" stopOpacity="0.95" />
-                  <stop offset="50%" stopColor="#e5b357" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="#e5b357" stopOpacity="0" />
-                </radialGradient>
-                <radialGradient id="cabin-glow" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#f7cf78" stopOpacity="0.55" />
-                  <stop offset="100%" stopColor="#f7cf78" stopOpacity="0" />
-                </radialGradient>
-              </defs>
+          <div className="relative h-[238px] sm:h-[268px] lg:h-[300px] w-full select-none">
+            {/* Real supplied 1536×338 valley panorama, cabin focal point near 73% */}
+            <img
+              src={art.src}
+              alt={art.alt}
+              width={1536}
+              height={338}
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
+              className="absolute inset-0 h-full w-full object-cover object-[73%_54%] sm:object-[71%_54%]"
+            />
 
-              {/* Sky & ambient celestial glow */}
-              <rect width="900" height="220" fill={`url(#sky-${period})`} />
-              <rect width="900" height="220" fill={`url(#celestial-${period})`} />
+            {/* Local contrast scrim so live HTML controls remain crisp in dawn, day, and evening */}
+            <div className={`pointer-events-none absolute inset-0 ${art.scrimClass}`} />
+            <div
+              className="pointer-events-none absolute inset-y-0 left-0 w-[72%] sm:w-[58%]"
+              style={{
+                background:
+                  "linear-gradient(90deg, rgba(24,14,32,0.52) 0%, rgba(24,14,32,0.22) 65%, rgba(24,14,32,0) 100%)",
+              }}
+            />
 
-              {/* Sun or Crescent Moon */}
-              {pal.isMoon ? (
-                <g aria-hidden="true">
-                  <circle cx="340" cy="64" r="14" fill={pal.sunMoonFill} opacity="0.92" />
-                  <circle cx="346" cy="60" r="12.5" fill={pal.skyTop} opacity="0.88" />
-                </g>
-              ) : (
-                <circle cx="340" cy="70" r="17" fill={pal.sunMoonFill} opacity="0.88" aria-hidden="true" />
-              )}
+            {/* Top bar integrated right onto the valley sky */}
+            <div className="relative z-20 flex items-center justify-between gap-3 px-4 pt-3.5 sm:px-7 sm:pt-5">
+              <div className="flex items-center gap-2.5">
+                <Link
+                  href="/"
+                  className="md:hidden font-serif italic font-semibold text-[24px] leading-none text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.4)]"
+                >
+                  August
+                </Link>
+                <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-black/32 backdrop-blur-md border border-white/18 px-3 py-1 text-xs font-medium text-white/95">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: "#F2C672" }}
+                    aria-hidden="true"
+                  />
+                  Today · {dateLabel}
+                </span>
+              </div>
 
-              {/* Decorative non-interactive ambient twilight stars (distinct from selectable stars!) */}
-              {pal.showDecorativeStars && (
-                <g aria-hidden="true" data-decorative-stars="true">
-                  {DECORATIVE_STARS.map(([cx, cy, r], idx) => (
-                    <circle
-                      key={`dec-${idx}`}
-                      cx={cx}
-                      cy={cy}
-                      r={r}
-                      fill="#fff6e0"
-                      opacity={0.34}
-                    />
-                  ))}
-                </g>
-              )}
-
-              {/* Far mountain ridge */}
-              <path
-                d="M0 144 Q120 96 248 122 T520 104 T770 116 L900 104 L900 220 L0 220 Z"
-                fill={pal.hillFar}
-                opacity="0.86"
-              />
-
-              {/* Soft valley mist */}
-              <ellipse cx="420" cy="140" rx="340" ry="18" fill={pal.mist} opacity="0.16" />
-
-              {/* Mid rolling hills */}
-              <path
-                d="M0 156 Q165 118 332 146 T672 132 T900 144 L900 220 L0 220 Z"
-                fill={pal.hillMid}
-              />
-
-              {/* Pine tree silhouettes along the mid ridge */}
-              <g fill={pal.hillNear} opacity="0.72" aria-hidden="true">
-                <path d="M582 136 L588 118 L594 136 Z M596 138 L603 114 L610 138 Z M614 137 L619 122 L624 137 Z" />
-                <path d="M700 136 L706 116 L712 136 Z M716 139 L724 114 L732 139 Z M736 140 L741 124 L746 140 Z" />
-                <path d="M84 152 L91 130 L98 152 Z M102 154 L108 136 L114 154 Z" />
-              </g>
-
-              {/* Foreground slopes & winding reflective lake */}
-              <path
-                d="M0 168 Q210 146 420 168 T900 156 L900 220 L0 220 Z"
-                fill={pal.hillNear}
-              />
-              <path
-                d="M126 220 Q258 170 402 184 Q518 196 632 174 Q712 162 790 220 Z"
-                fill={`url(#lake-${period})`}
-                opacity="0.94"
-              />
-              {/* Lake shimmer & lantern reflection */}
-              <g stroke="#f8e8c6" strokeLinecap="round" fill="none" opacity="0.34" aria-hidden="true">
-                <path d="M276 192 Q324 189 372 193" strokeWidth="1.5" />
-                <path d="M438 198 Q494 195 548 199" strokeWidth="1.3" />
-                <path d="M626 184 Q656 182 686 185" strokeWidth="1.6" />
-                <path d="M636 194 Q658 193 678 195" strokeWidth="1.2" />
-              </g>
-
-              {/* Cozy Hillside Cabin */}
-              <g aria-hidden="true">
-                {litMemories.length > 0 && (
-                  <circle cx="656" cy="126" r="42" fill="url(#cabin-glow)" />
-                )}
-                {/* Chimney & gentle wisp */}
-                <rect x="670" y="96" width="8" height="16" fill={pal.cabinRoof} />
-                <path
-                  d="M674 94 Q678 86 673 79 Q670 73 676 68"
-                  stroke={pal.mist}
-                  strokeOpacity="0.45"
-                  strokeWidth="2"
-                  fill="none"
-                  strokeLinecap="round"
-                />
-                {/* Cabin roof & walls */}
-                <polygon points="622,115 656,92 690,115" fill={pal.cabinRoof} />
-                <rect x="630" y="114" width="52" height="32" rx="2" fill={pal.cabinBody} />
-                {/* Default warm home hearth glow even on a quiet day */}
-                <rect
-                  x="642"
-                  y="121"
-                  width="12"
-                  height="13"
-                  rx="1.5"
-                  fill={litMemories.length > 0 ? "#f7cf73" : "#d8a860"}
-                  opacity={litMemories.length > 0 ? 0.96 : 0.42}
-                />
-                <rect
-                  x="660"
-                  y="121"
-                  width="12"
-                  height="13"
-                  rx="1.5"
-                  fill={litMemories.length > 1 ? "#f7cf73" : "#d8a860"}
-                  opacity={litMemories.length > 1 ? 0.96 : 0.34}
-                />
-              </g>
-
-              {/* Interactive Lit Cabin Windows (Saved Personal Moments / Wishes) */}
-              {litMemories.map((mem, idx) => {
-                const win = CABIN_WINDOW_SLOTS[idx];
-                const isSel = activeSelected?.kind === "memory" && activeSelected.memory.id === mem.id;
-                return (
-                  <g
-                    key={mem.id}
-                    role="button"
-                    tabIndex={0}
-                    data-testid={`day-window-${idx}`}
-                    aria-pressed={isSel}
-                    aria-label={`Saved moment: ${mem.title} (${mem.dateLabel})`}
-                    onClick={() => setSelected({ kind: "memory", memory: mem })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setSelected({ kind: "memory", memory: mem });
-                      }
-                    }}
-                    className="cursor-pointer outline-none"
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                {hasAnyMarkers && (
+                  <button
+                    type="button"
+                    onClick={() => setShowList(true)}
+                    aria-label="View today's markers as a text list"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-full bg-black/32 hover:bg-black/45 backdrop-blur-md border border-white/18 px-3 py-1.5 text-xs font-medium text-white transition-colors cursor-pointer"
                   >
-                    {/* Generous hit target */}
-                    <circle cx={win.x + win.w / 2} cy={win.y + win.h / 2} r={22} fill="transparent" />
-                    {isSel && (
-                      <rect
-                        x={win.x - 3}
-                        y={win.y - 3}
-                        width={win.w + 6}
-                        height={win.h + 6}
-                        rx="3"
-                        fill="none"
-                        stroke="#fff5d4"
-                        strokeWidth="2"
+                    <List size={13} />
+                    <span className="hidden sm:inline">List</span>
+                  </button>
+                )}
+
+                <Link
+                  href="/journey"
+                  className="hidden sm:inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-black/32 hover:bg-black/45 backdrop-blur-md border border-white/18 px-3 py-1.5 text-xs font-medium text-white transition-colors"
+                >
+                  <Calendar size={13} />
+                  <span>Journey</span>
+                  <ArrowRight size={12} />
+                </Link>
+
+                {onBellClick ? (
+                  <button
+                    type="button"
+                    onClick={onBellClick}
+                    aria-label={
+                      dueReminderCount > 0
+                        ? `Reminders (${dueReminderCount} due now)`
+                        : "Reminders and notifications"
+                    }
+                    className="relative min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full bg-black/32 hover:bg-black/45 backdrop-blur-md border border-white/18 text-white transition-colors cursor-pointer"
+                  >
+                    <Bell size={18} />
+                    {dueReminderCount > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-2.5 right-2.5 h-2.5 w-2.5 rounded-full bg-[#F5B959] ring-2 ring-[#251b3d]"
                       />
                     )}
-                    <rect
-                      x={win.x}
-                      y={win.y}
-                      width={win.w}
-                      height={win.h}
-                      rx="1.5"
-                      fill="#fae094"
-                      className="motion-reduce:transition-none transition-opacity duration-300"
-                    />
-                  </g>
-                );
-              })}
+                  </button>
+                ) : (
+                  <Link
+                    href="/settings#reminders"
+                    aria-label="Reminders and notifications"
+                    className="relative min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full bg-black/32 hover:bg-black/45 backdrop-blur-md border border-white/18 text-white transition-colors"
+                  >
+                    <Bell size={18} />
+                    {dueReminderCount > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-2.5 right-2.5 h-2.5 w-2.5 rounded-full bg-[#F5B959] ring-2 ring-[#251b3d]"
+                      />
+                    )}
+                  </Link>
+                )}
+              </div>
+            </div>
 
-              {/* Interactive Selectable Lit Stars (Confirmed Decisions & Milestones ONLY) */}
-              {visibleStars.map((pt, idx) => {
-                const [cx, cy] = SELECTABLE_STAR_SLOTS[idx];
-                const isSel = activeSelected?.kind === "star" && activeSelected.outcome.id === pt.id;
-                return (
-                  <g
-                    key={pt.id}
-                    role="button"
-                    tabIndex={0}
-                    data-testid={`day-star-${idx}`}
-                    aria-pressed={isSel}
-                    aria-label={`Lit star: ${pt.title} — ${pt.workspaceName} (${pt.timeLabel || "today"})`}
-                    onClick={() => setSelected({ kind: "star", outcome: pt })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setSelected({ kind: "star", outcome: pt });
-                      }
+            {/* Selectable REAL markers (clearly distinct from decorative painted sky!) */}
+            {visibleStars.map((outcome, idx) => {
+              const slot = REAL_MARKER_SLOTS[idx];
+              const isSelected = selected?.kind === "star" && selected.outcome.id === outcome.id;
+              return (
+                <button
+                  key={outcome.id}
+                  type="button"
+                  data-testid="real-day-star"
+                  aria-label={`${period === "daylight" ? "Glint" : "Star"}: ${outcome.title} — ${outcome.detail}`}
+                  onClick={() => setSelected({ kind: "star", outcome })}
+                  style={{ left: slot.left, top: slot.top }}
+                  className={`absolute z-20 -translate-x-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full cursor-pointer transition-transform focus-visible:outline-2 focus-visible:outline-white ${
+                    isSelected ? "scale-125" : "hover:scale-115"
+                  }`}
+                >
+                  <span
+                    className="relative flex h-6 w-6 items-center justify-center rounded-full"
+                    style={{
+                      background:
+                        period === "daylight"
+                          ? "radial-gradient(circle, rgba(255,250,224,0.95) 0%, rgba(255,222,138,0.45) 55%, rgba(255,222,138,0) 75%)"
+                          : "radial-gradient(circle, rgba(255,244,200,0.95) 0%, rgba(242,193,98,0.45) 55%, rgba(242,193,98,0) 75%)",
                     }}
-                    className="cursor-pointer outline-none"
                   >
-                    {/* Generous touch target */}
-                    <circle cx={cx} cy={cy} r={24} fill="transparent" />
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={isSel ? 18 : 13}
-                      fill="url(#star-halo)"
-                      className="motion-reduce:transition-none transition-all duration-300"
-                    />
-                    {/* Distinct 4-point compass star silhouette (clearly distinct from tiny decorative dots) */}
-                    <path
-                      d={`M${cx} ${cy - (isSel ? 9 : 7.5)} L${cx + 2.4} ${cy - 2.4} L${cx + (isSel ? 9 : 7.5)} ${cy} L${cx + 2.4} ${cy + 2.4} L${cx} ${cy + (isSel ? 9 : 7.5)} L${cx - 2.4} ${cy + 2.4} L${cx - (isSel ? 9 : 7.5)} ${cy} L${cx - 2.4} ${cy - 2.4} Z`}
-                      fill="#fff7dc"
-                      stroke="#d6a34a"
-                      strokeWidth="0.9"
-                    />
-                  </g>
-                );
-              })}
-            </svg>
+                    {period === "daylight" ? (
+                      <Sun size={13} className="text-[#FFFDF2] drop-shadow-[0_0_6px_rgba(255,232,150,0.9)]" />
+                    ) : (
+                      <Sparkles size={13} className="text-[#FFF8DA] drop-shadow-[0_0_8px_rgba(246,204,114,0.95)]" />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
 
-            {/* Bottom whisper bar inside landscape: caption + clickable memory postcard chips */}
-            <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/55 via-black/25 to-transparent px-3.5 py-2 sm:px-5 sm:py-2.5 text-white">
-              <p className="text-[11.5px] sm:text-xs font-medium tracking-wide text-white/95 truncate">
-                {statusCaption}
-                {overflowStars > 0 ? ` (+${overflowStars} more)` : ""}
+            {/* Cabin warm highlight marker when a personal moment is present (never scored!) */}
+            {primaryMoment && (
+              <button
+                type="button"
+                data-testid="real-day-cabin-moment"
+                aria-label={`Saved personal moment: ${primaryMoment.title}`}
+                onClick={() => setSelected({ kind: "memory", memory: primaryMoment })}
+                style={{ left: "73%", top: "63%" }}
+                className="absolute z-20 -translate-x-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full cursor-pointer group focus-visible:outline-2 focus-visible:outline-white"
+                title={`Saved moment: ${primaryMoment.title}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-4 w-4 rounded-full bg-[#FFE29C]/85 ring-4 ring-[#F6C86B]/35 group-hover:scale-125 transition-transform shadow-[0_0_16px_rgba(255,224,138,0.95)]"
+                />
+              </button>
+            )}
+
+            {/* Editorial date, greeting & Revisit a moment pill over the left focal zone */}
+            <div className="relative z-10 flex flex-col justify-end px-4 pt-3 pb-10 sm:px-7 sm:pt-5 sm:pb-12">
+              <p className="md:hidden text-[13px] font-medium text-white/90 tracking-wide drop-shadow-[0_1px_4px_rgba(0,0,0,0.35)]">
+                {dateLabel}
               </p>
+              <h1 className="font-serif font-semibold text-[30px] sm:text-[38px] lg:text-[42px] leading-[1.08] tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.38)] mt-0.5">
+                {greetingText}
+              </h1>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                {memories.slice(0, 2).map((mem) => (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {hasAnyMarkers ? (
                   <button
-                    key={`chip-${mem.id}`}
                     type="button"
-                    onClick={() => setSelected({ kind: "memory", memory: mem })}
-                    className="inline-flex items-center gap-1 rounded-full bg-white/18 hover:bg-white/28 backdrop-blur-sm px-2.5 py-0.5 text-[11px] font-medium text-white transition-colors cursor-pointer max-w-[160px] truncate"
+                    onClick={openRevisit}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-black/38 hover:bg-black/52 backdrop-blur-md border border-white/22 px-3.5 py-1.5 text-xs font-medium text-white transition-colors cursor-pointer"
                   >
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#f7cf73] shrink-0" aria-hidden="true" />
-                    <span className="truncate">{mem.title}</span>
+                    <Mountain size={13} className="text-[#F5CF86]" />
+                    <span>
+                      {primaryMoment
+                        ? "Revisit a moment"
+                        : `${outcomes.length} ${outcomes.length === 1 ? "moment" : "moments"} today`}
+                    </span>
+                    <ChevronRight size={13} className="opacity-80" />
                   </button>
-                ))}
-                {outcomes.slice(0, 1).map((pt) => (
-                  <button
-                    key={`star-chip-${pt.id}`}
-                    type="button"
-                    onClick={() => setSelected({ kind: "star", outcome: pt })}
-                    className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[#d6a34a]/30 hover:bg-[#d6a34a]/45 backdrop-blur-sm px-2.5 py-0.5 text-[11px] font-medium text-[#fff5dc] transition-colors cursor-pointer max-w-[180px] truncate"
+                ) : !loading ? (
+                  <Link
+                    href="/journey"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-black/36 hover:bg-black/50 backdrop-blur-md border border-white/22 px-3.5 py-1.5 text-xs font-medium text-white transition-colors"
                   >
-                    <Sparkles size={10} className="shrink-0" />
-                    <span className="truncate">{pt.title}</span>
-                  </button>
-                ))}
+                    <Mountain size={13} className="text-[#F5CF86]" />
+                    <span>Revisit a moment</span>
+                    <ChevronRight size={13} className="opacity-80" />
+                  </Link>
+                ) : null}
+
+                {hasAnyMarkers && (
+                  <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-black/28 backdrop-blur-sm px-3 py-1 text-[11.5px] font-medium text-white/90">
+                    {outcomes.length > 0 && (
+                      <span>
+                        {outcomes.length} {period === "daylight" ? "glint" : "star"}
+                        {outcomes.length === 1 ? "" : "s"}
+                      </span>
+                    )}
+                    {outcomes.length > 0 && memories.length > 0 && <span aria-hidden="true">·</span>}
+                    {memories.length > 0 && (
+                      <span>
+                        {memories.length} saved {memories.length === 1 ? "moment" : "moments"}
+                      </span>
+                    )}
+                    {overflowStars > 0 && <span>(+{overflowStars} in list)</span>}
+                  </span>
+                )}
               </div>
             </div>
           </div>
         ) : (
-          /* Equivalent Accessible Text List for all stars & lit cabin windows */
-          <div
-            data-testid="day-scene-text-list"
-            className="pt-12 pb-4 px-4 sm:px-5 space-y-3 bg-surface"
-          >
-            {outcomes.length > 0 && (
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">
-                  Lit stars today ({outcomes.length})
+          /* Equivalent keyboard-accessible text list for ALL real stars & moments */
+          <div className="bg-surface text-foreground px-5 pt-5 pb-10 space-y-3 border border-border/80 md:rounded-[28px]">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent">
+                  Today · {dateLabel}
                 </p>
-                <ol className="divide-y divide-border/60 rounded-2xl border border-border/70 bg-background/50">
-                  {outcomes.map((pt) => (
-                    <li key={pt.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setSelected({ kind: "star", outcome: pt })}
-                        className="text-left min-w-0 flex-1 cursor-pointer group"
-                      >
-                        <p className="text-sm font-medium text-foreground group-hover:text-accent truncate">
-                          ✦ {pt.title}
-                        </p>
-                        <p className="text-xs text-muted truncate">{pt.detail}</p>
-                      </button>
-                      <span className="text-[11px] text-muted shrink-0">{pt.timeLabel || "Today"}</span>
-                    </li>
-                  ))}
-                </ol>
+                <h2 className="text-lg font-serif font-medium text-foreground">
+                  Markers in your day
+                </h2>
               </div>
-            )}
+              <button
+                type="button"
+                onClick={() => setShowList(false)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
+              >
+                <Mountain size={13} /> Back to scene
+              </button>
+            </div>
 
-            {memories.length > 0 && (
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">
-                  Saved moments &amp; postcards ({memories.length})
-                </p>
-                <ul className="divide-y divide-border/60 rounded-2xl border border-border/70 bg-background/50">
-                  {memories.map((mem) => (
-                    <li key={mem.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setSelected({ kind: "memory", memory: mem })}
-                        className="text-left min-w-0 flex-1 cursor-pointer group"
-                      >
-                        <p className="text-sm font-medium text-foreground group-hover:text-accent truncate">
-                          {mem.title}
-                        </p>
-                        <p className="text-xs text-muted truncate">{mem.summary}</p>
-                      </button>
-                      <span className="text-[11px] text-muted shrink-0">{mem.dateLabel}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+            {outcomes.length === 0 && memories.length === 0 ? (
+              <p className="text-sm text-muted">
+                No markers recorded yet today — write a line below or visit{" "}
+                <Link href="/journey" className="text-accent hover:underline">
+                  Journey
+                </Link>{" "}
+                to revisit earlier days.
+              </p>
+            ) : (
+              <ul className="divide-y divide-border/60">
+                {outcomes.map((o) => (
+                  <li key={o.id} className="py-2.5 flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSelected({ kind: "star", outcome: o })}
+                      className="min-h-[40px] text-left min-w-0 flex-1 hover:text-accent transition-colors cursor-pointer"
+                    >
+                      <span className="text-sm font-medium text-foreground block truncate">
+                        ✦ {o.title}
+                      </span>
+                      <span className="text-xs text-muted block truncate">{o.detail}</span>
+                    </button>
+                    <Link
+                      href={o.href}
+                      className="min-h-[40px] inline-flex items-center px-2.5 text-xs font-medium text-accent hover:underline shrink-0"
+                    >
+                      Open →
+                    </Link>
+                  </li>
+                ))}
+                {memories.map((m) => (
+                  <li key={m.id} className="py-2.5 flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSelected({ kind: "memory", memory: m })}
+                      className="min-h-[40px] text-left min-w-0 flex-1 hover:text-accent transition-colors cursor-pointer"
+                    >
+                      <span className="text-sm font-medium text-foreground block truncate">
+                        • {m.title}
+                      </span>
+                      <span className="text-xs text-muted block truncate">
+                        {m.dateLabel} · {m.summary}
+                      </span>
+                    </button>
+                    <Link
+                      href={m.href}
+                      className="min-h-[40px] inline-flex items-center px-2.5 text-xs font-medium text-accent hover:underline shrink-0"
+                    >
+                      Open →
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         )}
       </div>
 
-      {/* Small Sheet for the selected lit star or cabin window / postcard */}
-      {activeSelected && (
+      {/* Selected Landmark Detail Sheet */}
+      {selected && (
         <div
-          role="region"
-          aria-label="Selected day moment"
+          role="dialog"
+          aria-modal="true"
+          aria-label={selected.kind === "star" ? selected.outcome.title : selected.memory.title}
           data-testid="day-landmark-sheet"
-          className="rounded-2xl border border-border/80 bg-surface p-4 shadow-[var(--paper-shadow)] space-y-2.5"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px] p-0 sm:p-4"
+          onClick={() => setSelected(null)}
         >
-          {activeSelected.kind === "star" ? (
-            <>
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 space-y-0.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#a37625] dark:text-[#e6be72]">
-                    Lit star · {activeSelected.outcome.timeLabel || "Today"}
-                  </p>
-                  <p className="text-base font-serif font-medium text-foreground">
-                    {activeSelected.outcome.title}
-                  </p>
-                  <p className="text-xs text-muted">{activeSelected.outcome.detail}</p>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Close detail"
-                  onClick={() => setSelected(null)}
-                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
-                >
-                  <X size={15} />
-                </button>
+          <div
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-border bg-surface p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent">
+                  {selected.kind === "star"
+                    ? `Confirmed today · ${dateLabel}`
+                    : `Saved moment · ${selected.memory.dateLabel}`}
+                </p>
+                <h3 className="text-xl font-serif font-medium text-foreground">
+                  {selected.kind === "star" ? selected.outcome.title : selected.memory.title}
+                </h3>
               </div>
-              {activeSelected.outcome.sourceQuote && (
-                <blockquote className="rounded-xl bg-[var(--surface-subtle)]/70 border-l-2 border-[#d6a34a] px-3 py-2 text-xs text-foreground/85 italic">
-                  “{activeSelected.outcome.sourceQuote}”
-                </blockquote>
-              )}
-              <div className="flex flex-wrap items-center gap-3 pt-0.5">
-                <Link
-                  href={activeSelected.outcome.href}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"
-                >
-                  Open {activeSelected.outcome.workspaceName} <ArrowRight size={12} />
-                </Link>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 space-y-0.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">
-                    {activeSelected.memory.kind === "wish" ? "Saved postcard" : "Personal moment"} · {activeSelected.memory.dateLabel}
-                  </p>
-                  <p className="text-base font-serif font-medium text-foreground">
-                    {activeSelected.memory.title}
-                  </p>
-                  <p className="text-xs text-muted">{activeSelected.memory.summary}</p>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Close moment"
-                  onClick={() => setSelected(null)}
-                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
-                >
-                  <X size={15} />
-                </button>
-              </div>
-              {activeSelected.memory.sourceQuote && (
-                <blockquote className="rounded-xl bg-[var(--surface-subtle)]/70 border-l-2 border-accent/60 px-3 py-2 text-xs text-foreground/85 italic">
-                  “{activeSelected.memory.sourceQuote}”
-                </blockquote>
-              )}
-              <div className="flex flex-wrap items-center gap-2.5 pt-0.5 text-xs">
-                <Link
-                  href={activeSelected.memory.href}
-                  className="inline-flex items-center gap-1 font-semibold text-accent hover:underline"
-                >
-                  Open note <ArrowRight size={12} />
-                </Link>
-                {activeSelected.memory.realLinkUrl && (
-                  <a
-                    href={activeSelected.memory.realLinkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-foreground hover:text-accent"
-                  >
-                    {activeSelected.memory.realLinkLabel || "Open link"} <ExternalLink size={11} />
-                  </a>
-                )}
-                {activeSelected.memory.pinnedToDay && onUnpinMemory && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onUnpinMemory(activeSelected.memory.activityId);
-                      setSelected(null);
-                    }}
-                    className="ml-auto inline-flex items-center gap-1 text-muted hover:text-foreground cursor-pointer"
-                  >
-                    <PinOff size={12} /> Unpin
-                  </button>
-                )}
-                {onHideMemory && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onHideMemory(activeSelected.memory.activityId);
-                      setSelected(null);
-                    }}
-                    className="inline-flex items-center gap-1 text-muted hover:text-foreground cursor-pointer"
-                  >
-                    <EyeOff size={12} /> Hide from day
-                  </button>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      )}
+              <button
+                type="button"
+                aria-label="Close detail"
+                onClick={() => setSelected(null)}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer shrink-0"
+              >
+                <X size={18} />
+              </button>
+            </div>
 
-      {/* Always-present screen-reader equivalent list */}
-      {!showList && totalInteractive > 0 && (
-        <div className="sr-only">
-          {outcomes.length > 0 && (
-            <ol aria-label="Lit stars today">
-              {outcomes.map((pt) => (
-                <li key={`sr-star-${pt.id}`}>
-                  {pt.title} — {pt.detail} ({pt.timeLabel || "today"})
-                </li>
-              ))}
-            </ol>
-          )}
-          {memories.length > 0 && (
-            <ul aria-label="Saved moments today">
-              {memories.map((mem) => (
-                <li key={`sr-mem-${mem.id}`}>
-                  {mem.title} — {mem.summary} ({mem.dateLabel})
-                </li>
-              ))}
-            </ul>
-          )}
+            {selected.kind === "star" ? (
+              <div className="space-y-3">
+                <p className="text-sm text-foreground leading-relaxed">
+                  {selected.outcome.detail}
+                </p>
+                {selected.outcome.sourceQuote && (
+                  <blockquote className="rounded-2xl bg-[var(--surface-subtle)]/80 border border-border/60 px-3.5 py-2.5 text-xs text-muted italic flex items-start gap-2">
+                    <Quote size={12} className="shrink-0 mt-0.5 text-accent/70" />
+                    <span>“{selected.outcome.sourceQuote}”</span>
+                  </blockquote>
+                )}
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <Link
+                    href={selected.outcome.href}
+                    onClick={() => setSelected(null)}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95"
+                  >
+                    Open {selected.outcome.workspaceName} <ArrowRight size={13} />
+                  </Link>
+                  <Link
+                    href="/journey"
+                    onClick={() => setSelected(null)}
+                    className="min-h-[44px] inline-flex items-center px-3 text-xs font-medium text-muted hover:text-accent"
+                  >
+                    View Journey
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm text-foreground leading-relaxed">
+                  {selected.memory.summary}
+                </p>
+                {selected.memory.sourceQuote && (
+                  <blockquote className="rounded-2xl bg-[var(--surface-subtle)]/80 border border-border/60 px-3.5 py-2.5 text-xs text-muted italic flex items-start gap-2">
+                    <Quote size={12} className="shrink-0 mt-0.5 text-accent/70" />
+                    <span>“{selected.memory.sourceQuote}”</span>
+                  </blockquote>
+                )}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Link
+                    href={selected.memory.href}
+                    onClick={() => setSelected(null)}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95"
+                  >
+                    Open note <ArrowRight size={13} />
+                  </Link>
+                  {selected.memory.realLinkUrl && (
+                    <a
+                      href={selected.memory.realLinkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-4 py-2 text-xs font-medium text-foreground hover:border-accent/45"
+                    >
+                      <ExternalLink size={12} /> {selected.memory.realLinkLabel || "Open saved link"}
+                    </a>
+                  )}
+                  {selected.memory.pinnedToDay && onUnpinMemory && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUnpinMemory(selected.memory.activityId);
+                        setSelected(null);
+                      }}
+                      className="min-h-[44px] inline-flex items-center gap-1 rounded-full border border-border px-3.5 py-2 text-xs text-muted hover:text-foreground cursor-pointer"
+                    >
+                      Unpin
+                    </button>
+                  )}
+                  {onHideMemory && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onHideMemory(selected.memory.activityId);
+                        setSelected(null);
+                      }}
+                      className="min-h-[44px] inline-flex items-center gap-1 rounded-full border border-border px-3.5 py-2 text-xs text-muted hover:text-foreground cursor-pointer"
+                    >
+                      <EyeOff size={12} /> Hide
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </section>

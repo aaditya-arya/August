@@ -27,6 +27,7 @@ import { QuickCapture } from "@/components/QuickCapture";
 import {
   resolveWorkspaceMotif,
   WorkspaceArtCover,
+  WorkspaceArtPicker,
 } from "@/components/WorkspaceArt";
 import {
   WorkspaceIconPicker,
@@ -446,37 +447,50 @@ export function SetupWorkspace({
         )}
       </div>
 
-      {/* HEADER — Clear Objective */}
-      {activity.coverTheme !== "none" && (
-        <div className="relative h-24 md:h-28 w-full rounded-2xl overflow-hidden border border-border/60 shadow-sm">
-          <WorkspaceArtCover
-            motif={resolveWorkspaceMotif({
+      {/* HEADER — Clear Objective with V2 artwork & picker */}
+      <div className="relative">
+        <WorkspaceArtCover
+          motif={resolveWorkspaceMotif({
+            id: activity.id,
+            layout: "setup",
+            objectiveHint: activity.objectiveHint,
+            name: activity.name,
+            kind: activity.kind,
+            coverTheme: activity.coverTheme,
+          })}
+          hidden={activity.coverTheme === "none"}
+        />
+        <div className={activity.coverTheme === "none" ? "" : "absolute left-4 bottom-3 z-20"}>
+          <WorkspaceArtPicker
+            activityName={displayTitle}
+            currentMotif={resolveWorkspaceMotif({
+              id: activity.id,
               layout: "setup",
+              objectiveHint: activity.objectiveHint,
               name: activity.name,
               kind: activity.kind,
               coverTheme: activity.coverTheme,
             })}
-            className="w-full h-full"
-          />
-          <button
-            type="button"
+            coverTheme={activity.coverTheme}
             disabled={busy}
-            onClick={async () => {
+            onChangeCoverTheme={async (next) => {
               setBusy(true);
               try {
-                await runUniverseAction("activity_meta", activity.id, JSON.stringify({ coverTheme: "none" }));
+                await runUniverseAction("activity_meta", activity.id, JSON.stringify({ coverTheme: next }));
                 notifyUniverseUpdated();
                 onRefresh();
               } finally {
                 setBusy(false);
               }
             }}
-            className="absolute right-2.5 bottom-2 rounded-lg bg-surface/85 backdrop-blur-sm border border-border/70 px-2 py-1 text-[11px] font-medium text-muted hover:text-foreground cursor-pointer"
-          >
-            Hide cover
-          </button>
+            trigger={
+              <span className="min-h-[36px] inline-flex items-center gap-1.5 rounded-full bg-surface/90 backdrop-blur-sm border border-border/75 px-3 py-1 text-xs font-medium text-foreground hover:border-accent/50 shadow-xs">
+                {activity.coverTheme === "none" ? "+ Add artwork" : "Change artwork"}
+              </span>
+            }
+          />
         </div>
-      )}
+      </div>
       <header className="space-y-2.5">
         <div className="flex items-start gap-3.5">
           <WorkspaceIconPicker

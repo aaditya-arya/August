@@ -1,292 +1,406 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 
+import { useEffect, useId, useRef, useState } from "react";
+import { RotateCcw, Slash } from "lucide-react";
 import type { WorkspaceCoverTheme } from "@/lib/workspace-identity";
 
-export type WorkspaceMotif =
-  | "lake"
-  | "notebook"
-  | "workbench"
-  | "postcard"
-  | "desk"
-  | "garden"
-  | "horizon";
-
 /**
- * Deterministic, purely visual local art assignment shared across Home, My World, and Detail.
- * Art choices NEVER determine functionality or workspace capabilities.
+ * August V2 local artwork collection — uses the supplied transparent 448×448 WebP miniatures
+ * copied into /public/art/*.webp. Art NEVER determines semantic behavior.
  */
-export function resolveWorkspaceMotif(input: {
-  layout?: string;
-  objective?: string;
-  name?: string;
-  kind?: string;
-  coverTheme?: WorkspaceCoverTheme | string;
-}): WorkspaceMotif {
-  if (input.coverTheme === "forest") return "garden";
-  if (input.coverTheme === "sunrise") return "lake";
-  if (input.coverTheme === "dusk") return "postcard";
+export type WorkspaceArtMotif =
+  | "lake"
+  | "yoga"
+  | "film"
+  | "notebook"
+  | "build"
+  | "briefcase"
+  | "game"
+  | "telescope"
+  | "photos";
 
-  if (input.layout === "responsibility") return "notebook";
-  if (input.layout === "practice") return "lake";
-  if (input.layout === "setup") return "desk";
-  if (input.layout === "memory_only") return "postcard";
+export type WorkspaceArtOption = {
+  motif: WorkspaceArtMotif;
+  label: string;
+  src: string;
+  tintVar: string;
+};
 
-  if (input.objective === "monitoring") return "horizon";
-  if (input.objective === "software_development" || input.objective === "research_competition") {
-    return "workbench";
-  }
-  if (input.objective === "creative_deliverable" || input.objective === "learning_practice") {
-    return "garden";
-  }
+export const WORKSPACE_ART_COLLECTION: readonly WorkspaceArtOption[] = [
+  { motif: "lake", label: "Mountain lake", src: "/art/lake.webp", tintVar: "var(--tint-mist)" },
+  { motif: "yoga", label: "Practice mat", src: "/art/yoga.webp", tintVar: "var(--tint-blush)" },
+  { motif: "film", label: "Showcase & media", src: "/art/film.webp", tintVar: "var(--tint-lilac)" },
+  { motif: "notebook", label: "Ochre notebook", src: "/art/notebook.webp", tintVar: "var(--tint-apricot)" },
+  { motif: "build", label: "Workbench & code", src: "/art/build.webp", tintVar: "var(--tint-mist)" },
+  { motif: "briefcase", label: "Career & roles", src: "/art/briefcase.webp", tintVar: "var(--tint-linen)" },
+  { motif: "game", label: "Play & leisure", src: "/art/game.webp", tintVar: "var(--tint-lilac)" },
+  { motif: "telescope", label: "Research & watch", src: "/art/telescope.webp", tintVar: "var(--tint-mist)" },
+  { motif: "photos", label: "Personal moments", src: "/art/photos.webp", tintVar: "var(--tint-linen)" },
+] as const;
 
-  const text = `${input.name || ""} ${input.kind || ""}`.toLowerCase();
-  if (/\b(exercise|vestibular|yoga|walk|run|swim|breath|physio|health|habit)\b/.test(text)) return "lake";
-  if (/\b(form|bill|tax|renew|deadline|application|submission|exam|college)\b/.test(text)) return "notebook";
-  if (/\b(os|app|code|build|api|voice|software|project|agent|system)\b/.test(text)) return "workbench";
-  if (/\b(profile|setup|onboard|account|store)\b/.test(text)) return "desk";
-  if (/\b(portfolio|trade|market|stock|invest)\b/.test(text)) return "horizon";
-  if (/\b(game|movie|book|song|wish|palace|watch|travel|memory)\b/.test(text)) return "postcard";
-  return "garden";
+const ART_BY_MOTIF = new Map<WorkspaceArtMotif, WorkspaceArtOption>(
+  WORKSPACE_ART_COLLECTION.map((o) => [o.motif, o]),
+);
+
+const LEGACY_TO_V2: Record<string, WorkspaceArtMotif> = {
+  workbench: "build",
+  postcard: "photos",
+  desk: "film",
+  garden: "yoga",
+  horizon: "lake",
+};
+
+function normalizeMotif(raw: string): WorkspaceArtMotif {
+  if (ART_BY_MOTIF.has(raw as WorkspaceArtMotif)) return raw as WorkspaceArtMotif;
+  return LEGACY_TO_V2[raw] || "notebook";
 }
 
-function MotifSvg({ motif, variant }: { motif: WorkspaceMotif; variant: "thumb" | "cover" }) {
-  const vb = variant === "cover" ? "0 0 640 160" : "0 0 64 64";
+function stableHash(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
 
-  if (motif === "lake") {
-    return variant === "cover" ? (
-      <svg viewBox={vb} preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="w-full h-full block">
-        <defs>
-          <linearGradient id="wa-lake-sky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#efe7dc" />
-            <stop offset="55%" stopColor="#dde5e2" />
-            <stop offset="100%" stopColor="#c7d5d6" />
-          </linearGradient>
-          <linearGradient id="wa-lake-water" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#6f8c96" />
-            <stop offset="100%" stopColor="#46606d" />
-          </linearGradient>
-        </defs>
-        <rect width="640" height="160" fill="url(#wa-lake-sky)" />
-        <circle cx="495" cy="46" r="18" fill="#fbf2df" opacity="0.9" />
-        <path d="M0 98 Q150 62 320 88 T640 76 L640 160 L0 160 Z" fill="#9fb2aa" opacity="0.65" />
-        <path d="M0 112 Q200 84 410 106 T640 94 L640 160 L0 160 Z" fill="#6d867e" opacity="0.6" />
-        <path d="M70 160 Q210 118 350 132 T600 120 L640 160 Z" fill="url(#wa-lake-water)" opacity="0.92" />
-        <path d="M210 138 Q275 135 340 140 M390 134 Q455 131 510 136" stroke="#f7eedd" strokeWidth="1.5" strokeOpacity="0.45" fill="none" strokeLinecap="round" />
-      </svg>
-    ) : (
-      <svg viewBox={vb} aria-hidden="true" className="w-full h-full block">
-        <rect width="64" height="64" fill="#e5ecea" />
-        <circle cx="46" cy="18" r="6" fill="#f7e7c8" />
-        <path d="M0 36 Q18 24 38 33 T64 29 L64 64 L0 64 Z" fill="#8ca79f" />
-        <path d="M0 44 Q22 36 44 45 T64 41 L64 64 L0 64 Z" fill="#526f7a" />
-        <path d="M12 52 Q26 50 40 53 M34 57 Q44 56 54 58" stroke="#f7efe0" strokeWidth="1.5" strokeOpacity="0.55" fill="none" strokeLinecap="round" />
-      </svg>
-    );
+/**
+ * Deterministic visual motif resolver across Home, My World, and Workspace Detail.
+ * Purely visual — NEVER decides semantic behavior or capability selection.
+ * Avoids giving every software/project workspace the same monitor miniature.
+ */
+export function resolveWorkspaceMotif(input: {
+  id?: string;
+  layout?: string;
+  objectiveHint?: string | null;
+  nature?: string | null;
+  kind?: string | null;
+  name?: string | null;
+  coverTheme?: WorkspaceCoverTheme | string | null;
+}): WorkspaceArtMotif {
+  // 1. Respect explicit user V2 miniature override
+  if (input.coverTheme && input.coverTheme.startsWith("art:")) {
+    const chosen = input.coverTheme.slice(4);
+    if (ART_BY_MOTIF.has(chosen as WorkspaceArtMotif)) {
+      return chosen as WorkspaceArtMotif;
+    }
   }
 
-  if (motif === "notebook") {
-    return variant === "cover" ? (
-      <svg viewBox={vb} preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="w-full h-full block">
-        <defs>
-          <linearGradient id="wa-nb-bg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#f5e7cf" />
-            <stop offset="60%" stopColor="#ebd3b0" />
-            <stop offset="100%" stopColor="#dfc093" />
-          </linearGradient>
-        </defs>
-        <rect width="640" height="160" fill="url(#wa-nb-bg)" />
-        <rect x="44" y="22" width="190" height="122" rx="10" fill="#fbf6ec" stroke="#c8ab81" strokeWidth="1.5" />
-        <rect x="44" y="22" width="18" height="122" rx="4" fill="#8b3252" opacity="0.85" />
-        <path d="M196 22 L196 74 L205 66 L214 74 L214 22 Z" fill="#c98f3a" />
-        <path d="M78 52 H174 M78 72 H164 M78 92 H152 M78 112 H138" stroke="#b99e77" strokeWidth="2" strokeLinecap="round" opacity="0.7" />
-        <circle cx="515" cy="96" r="54" fill="#c98f3a" opacity="0.14" />
-        <path d="M360 128 Q455 86 585 112" stroke="#8b3252" strokeWidth="1.5" strokeOpacity="0.28" fill="none" />
-      </svg>
-    ) : (
-      <svg viewBox={vb} aria-hidden="true" className="w-full h-full block">
-        <rect width="64" height="64" fill="#f2dfc1" />
-        <rect x="13" y="10" width="38" height="44" rx="5" fill="#fbf6ec" stroke="#c6a678" strokeWidth="1.5" />
-        <rect x="13" y="10" width="7" height="44" rx="2" fill="#8b3252" />
-        <path d="M39 10 V27 L42.5 24 L46 27 V10 Z" fill="#d49b3f" />
-        <path d="M25 26 H36 M25 34 H43 M25 42 H39" stroke="#bfa47c" strokeWidth="2" strokeLinecap="round" />
-      </svg>
-    );
+  const hint = (input.objectiveHint || "").toLowerCase();
+  const layout = (input.layout || "").toLowerCase();
+  const nature = (input.nature || "").toLowerCase();
+  const text = `${input.name || ""} ${input.kind || ""}`.toLowerCase();
+
+  // 2. Domain-specific tactile match without hardcoding single examples
+  if (/\b(yoga|meditat|stretch|breath|pilates|mindful|mat)\b/.test(text)) return "yoga";
+  if (hint === "health_routine" || /\b(vestibular|physio|rehab|exercise|walk|run|swim|water|sleep|recovery)\b/.test(text)) {
+    return "lake";
+  }
+  if (layout === "practice" || hint === "recurring_practice") {
+    return /\b(read|write|journal|study|guitar|music|piano|sketch)\b/.test(text) ? "notebook" : "yoga";
+  }
+  if (/\b(game|gameplay|play|console|steam|zelda|cod|rpg|switch)\b/.test(text)) return "game";
+  if (/\b(video|film|cinema|movie|showcase|freelanc|portfolio|3d|design|edit|reel|animation)\b/.test(text) || hint === "creative_project") {
+    return "film";
+  }
+  if (hint === "job_search" || /\b(job|career|interview|resume|application|recruit|offer|hiring)\b/.test(text)) {
+    return "briefcase";
+  }
+  if (hint === "monitoring" || nature === "research" || /\b(monitor|research|watch|invest|portfolio|stock|market|track|paper|science|astronomy)\b/.test(text)) {
+    return "telescope";
+  }
+  if (layout === "responsibility" || hint === "finite_responsibility" || /\b(form|college|exam|passport|renew|tax|bill|document|paperwork|submit)\b/.test(text)) {
+    return "notebook";
+  }
+  if (layout === "setup" || hint === "setup_onboarding") {
+    return "film";
+  }
+  if (layout === "memory_only" || hint === "experience_or_purchase" || nature === "interest" || nature === "event" || nature === "observation") {
+    return /\b(watch|film|movie|anime|series|show)\b/.test(text) ? "film" : "photos";
+  }
+  if (hint === "software_project" || nature === "project") {
+    // Rotate cleanly across build / telescope / notebook so software projects don't all look identical
+    const palette: WorkspaceArtMotif[] = ["build", "telescope", "notebook", "film"];
+    const seed = stableHash((input.id || input.name || "project").toLowerCase());
+    return palette[seed % palette.length];
   }
 
-  if (motif === "workbench") {
-    return variant === "cover" ? (
-      <svg viewBox={vb} preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="w-full h-full block">
-        <defs>
-          <linearGradient id="wa-wb-bg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#26222c" />
-            <stop offset="65%" stopColor="#352b3b" />
-            <stop offset="100%" stopColor="#463345" />
-          </linearGradient>
-        </defs>
-        <rect width="640" height="160" fill="url(#wa-wb-bg)" />
-        <path d="M0 112 H640" stroke="#e2b96f" strokeOpacity="0.28" strokeWidth="1.5" />
-        <rect x="64" y="34" width="168" height="78" rx="6" fill="#1d1a22" stroke="#d8ad62" strokeOpacity="0.45" />
-        <path d="M84 56 H196 M84 72 H170 M84 88 H148" stroke="#e8c888" strokeOpacity="0.55" strokeWidth="2" strokeLinecap="round" />
-        <circle cx="520" cy="48" r="36" fill="#f1cf84" opacity="0.16" />
-        <circle cx="520" cy="48" r="10" fill="#f4d898" opacity="0.72" />
-      </svg>
-    ) : (
-      <svg viewBox={vb} aria-hidden="true" className="w-full h-full block">
-        <rect width="64" height="64" fill="#2d2633" />
-        <rect x="11" y="14" width="42" height="28" rx="4" fill="#1f1b24" stroke="#d7aa5c" strokeWidth="1.5" strokeOpacity="0.75" />
-        <path d="M18 24 H40 M18 31 H34" stroke="#efd18c" strokeWidth="2" strokeLinecap="round" opacity="0.85" />
-        <path d="M8 49 H56" stroke="#b38c67" strokeWidth="3" strokeLinecap="round" />
-        <circle cx="48" cy="18" r="3.5" fill="#f3d48c" opacity="0.85" />
-      </svg>
-    );
-  }
+  return "photos";
+}
 
-  if (motif === "postcard") {
-    return variant === "cover" ? (
-      <svg viewBox={vb} preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="w-full h-full block">
-        <defs>
-          <linearGradient id="wa-pc-sky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#35263d" />
-            <stop offset="55%" stopColor="#65415c" />
-            <stop offset="100%" stopColor="#c48a78" />
-          </linearGradient>
-        </defs>
-        <rect width="640" height="160" fill="url(#wa-pc-sky)" />
-        <circle cx="470" cy="48" r="16" fill="#f9e6ba" opacity="0.9" />
-        <circle cx="132" cy="34" r="1.6" fill="#fff5dd" opacity="0.8" />
-        <circle cx="212" cy="48" r="1.3" fill="#fff5dd" opacity="0.6" />
-        <circle cx="348" cy="28" r="1.5" fill="#fff5dd" opacity="0.7" />
-        <path d="M0 112 Q180 76 370 104 T640 88 L640 160 L0 160 Z" fill="#462d47" opacity="0.8" />
-        <path d="M0 130 Q230 100 450 124 T640 112 L640 160 L0 160 Z" fill="#291b2e" />
-        <rect x="136" y="102" width="18" height="14" rx="1.5" fill="#1e1422" />
-        <rect x="142" y="106" width="6" height="6" rx="0.8" fill="#f7cb72" />
-      </svg>
-    ) : (
-      <svg viewBox={vb} aria-hidden="true" className="w-full h-full block">
-        <defs>
-          <linearGradient id="wa-pc-t" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#3d2b45" />
-            <stop offset="65%" stopColor="#774c67" />
-            <stop offset="100%" stopColor="#cc9682" />
-          </linearGradient>
-        </defs>
-        <rect width="64" height="64" fill="url(#wa-pc-t)" />
-        <circle cx="45" cy="18" r="5.5" fill="#fae5b8" />
-        <path d="M0 44 Q22 31 44 41 T64 36 L64 64 L0 64 Z" fill="#2e1e33" />
-        <rect x="16" y="38" width="9" height="8" rx="1" fill="#1c1320" />
-        <rect x="19" y="40" width="3" height="3.5" fill="#f7ca6e" />
-      </svg>
-    );
-  }
+export function getWorkspaceArtOption(motif: WorkspaceArtMotif | string): WorkspaceArtOption {
+  return ART_BY_MOTIF.get(normalizeMotif(motif)) || WORKSPACE_ART_COLLECTION[0];
+}
 
-  if (motif === "desk") {
-    return variant === "cover" ? (
-      <svg viewBox={vb} preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="w-full h-full block">
-        <rect width="640" height="160" fill="#efe9df" />
-        <rect x="52" y="24" width="150" height="114" rx="10" fill="#fffdf8" stroke="#d4c6b4" />
-        <circle cx="74" cy="52" r="5" fill="#8b3252" />
-        <path d="M88 52 H174" stroke="#7d6e66" strokeWidth="2.2" strokeLinecap="round" />
-        <circle cx="74" cy="78" r="5" fill="#2f6f4e" />
-        <path d="M88 78 H162" stroke="#7d6e66" strokeWidth="2.2" strokeLinecap="round" />
-        <circle cx="74" cy="104" r="5" fill="none" stroke="#c59643" strokeWidth="2" />
-        <path d="M88 104 H150" stroke="#a6988d" strokeWidth="2.2" strokeLinecap="round" />
-        <circle cx="515" cy="82" r="42" fill="#8b3252" opacity="0.09" />
-      </svg>
-    ) : (
-      <svg viewBox={vb} aria-hidden="true" className="w-full h-full block">
-        <rect width="64" height="64" fill="#efe8de" />
-        <rect x="14" y="11" width="36" height="42" rx="5" fill="#fffdf9" stroke="#cfc0ae" strokeWidth="1.5" />
-        <circle cx="23" cy="23" r="3" fill="#2f6f4e" />
-        <path d="M30 23 H42" stroke="#85766c" strokeWidth="2" strokeLinecap="round" />
-        <circle cx="23" cy="34" r="3" fill="#8b3252" />
-        <path d="M30 34 H42" stroke="#85766c" strokeWidth="2" strokeLinecap="round" />
-        <circle cx="23" cy="44" r="2.8" fill="none" stroke="#c59643" strokeWidth="1.6" />
-        <path d="M30 44 H39" stroke="#b3a497" strokeWidth="2" strokeLinecap="round" />
-      </svg>
-    );
-  }
+export function getWorkspaceTintStyle(motif: WorkspaceArtMotif | string): { backgroundColor: string } {
+  const opt = getWorkspaceArtOption(motif);
+  return { backgroundColor: opt.tintVar };
+}
 
-  if (motif === "horizon") {
-    return variant === "cover" ? (
-      <svg viewBox={vb} preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="w-full h-full block">
-        <rect width="640" height="160" fill="#e8ece9" />
-        <path d="M0 116 Q160 80 340 100 T640 72 L640 160 L0 160 Z" fill="#b7c6be" />
-        <path d="M0 132 Q220 102 440 120 T640 96 L640 160 L0 160 Z" fill="#6f877d" opacity="0.65" />
-        <path d="M48 118 L170 92 L280 104 L410 74 L560 82" stroke="#8b3252" strokeWidth="2" fill="none" strokeOpacity="0.65" strokeLinecap="round" />
-      </svg>
-    ) : (
-      <svg viewBox={vb} aria-hidden="true" className="w-full h-full block">
-        <rect width="64" height="64" fill="#e6ece8" />
-        <path d="M0 44 Q22 30 44 38 T64 28 L64 64 L0 64 Z" fill="#8ca398" />
-        <path d="M10 42 L24 31 L37 36 L54 20" stroke="#8b3252" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    );
-  }
-
-  // Default: botanical garden
-  return variant === "cover" ? (
-    <svg viewBox={vb} preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="w-full h-full block">
-      <rect width="640" height="160" fill="#ebe7df" />
-      <path d="M0 114 Q190 74 390 106 T640 88 L640 160 L0 160 Z" fill="#a8bba7" opacity="0.65" />
-      <path d="M0 134 Q250 102 510 126 T640 114 L640 160 L0 160 Z" fill="#6a856b" opacity="0.6" />
-      <circle cx="515" cy="46" r="18" fill="#f7e8ca" opacity="0.85" />
-    </svg>
-  ) : (
-    <svg viewBox={vb} aria-hidden="true" className="w-full h-full block">
-      <rect width="64" height="64" fill="#ece7de" />
-      <circle cx="44" cy="18" r="6" fill="#f5e3be" />
-      <path d="M0 42 Q20 26 42 38 T64 32 L64 64 L0 64 Z" fill="#829e83" />
-      <path d="M0 50 Q24 40 48 48 T64 44 L64 64 L0 64 Z" fill="#516c55" />
-    </svg>
+/**
+ * Substantial transparent WebP miniature — preserves aspect ratio & transparency,
+ * reserves width/height to prevent layout shifts, and lazy-loads cleanly.
+ */
+export function WorkspaceMiniature({
+  motif,
+  size = 96,
+  className = "",
+  priority = false,
+  alt = "",
+}: {
+  motif: WorkspaceArtMotif | string;
+  size?: number;
+  className?: string;
+  priority?: boolean;
+  alt?: string;
+}) {
+  const opt = getWorkspaceArtOption(motif);
+  return (
+    <img
+      src={opt.src}
+      alt={alt}
+      width={size}
+      height={size}
+      loading={priority ? "eager" : "lazy"}
+      decoding="async"
+      aria-hidden={alt === "" ? true : undefined}
+      className={`object-contain select-none pointer-events-none drop-shadow-[0_8px_16px_rgba(48,32,45,0.14)] dark:drop-shadow-[0_10px_20px_rgba(0,0,0,0.45)] ${className}`}
+    />
   );
 }
 
+/**
+ * Compact square thumbnail for compact lists, Home mini cards, and secondary routes.
+ */
 export function WorkspaceArtThumb({
   motif,
-  emoji,
-  size = 44,
+  size = 48,
   className = "",
+  priority = false,
 }: {
-  motif: WorkspaceMotif;
-  emoji?: string | null;
+  motif: WorkspaceArtMotif | string;
   size?: number;
   className?: string;
+  priority?: boolean;
 }) {
+  const opt = getWorkspaceArtOption(motif);
   return (
     <div
-      style={{ width: size, height: size }}
-      className={`relative shrink-0 overflow-hidden rounded-2xl border border-border/70 shadow-xs select-none ${className}`}
+      style={{ width: size, height: size, backgroundColor: opt.tintVar }}
+      className={`shrink-0 rounded-2xl flex items-center justify-center overflow-hidden p-1.5 ${className}`}
+      aria-hidden="true"
     >
-      <MotifSvg motif={motif} variant="thumb" />
-      {emoji && (
-        <span
-          aria-hidden="true"
-          className="absolute bottom-0.5 right-0.5 flex h-5 w-5 items-center justify-center rounded-lg bg-surface/92 text-[11px] shadow-xs ring-1 ring-border/50"
-        >
-          {emoji}
-        </span>
-      )}
+      <img
+        src={opt.src}
+        alt=""
+        width={Math.round(size * 0.84)}
+        height={Math.round(size * 0.84)}
+        loading={priority ? "eager" : "lazy"}
+        decoding="async"
+        className="w-full h-full object-contain select-none"
+      />
     </div>
   );
 }
 
+/**
+ * Tinted editorial header banner for Workspace Detail pages combining soft motif tint
+ * with the same transparent miniature shown on Home and My World.
+ */
 export function WorkspaceArtCover({
   motif,
-  hidden = false,
   className = "",
+  hidden = false,
 }: {
-  motif: WorkspaceMotif;
-  hidden?: boolean;
+  motif: WorkspaceArtMotif | string;
   className?: string;
+  hidden?: boolean;
 }) {
   if (hidden) return null;
+  const opt = getWorkspaceArtOption(motif);
   return (
     <div
-      className={`relative w-full h-24 sm:h-28 overflow-hidden rounded-3xl border border-border/65 bg-surface ${className}`}
+      style={{ backgroundColor: opt.tintVar }}
+      className={`relative h-28 sm:h-32 w-full rounded-[24px] border border-border/45 flex items-center justify-end pr-6 sm:pr-10 overflow-hidden ${className}`}
+      aria-hidden="true"
     >
-      <div className="w-full h-full dark:opacity-80">
-        <MotifSvg motif={motif} variant="cover" />
-      </div>
+      <div
+        className="pointer-events-none absolute -left-16 -top-16 h-48 w-48 rounded-full opacity-35 blur-2xl"
+        style={{ backgroundColor: "var(--surface)" }}
+      />
+      <img
+        src={opt.src}
+        alt=""
+        width={132}
+        height={132}
+        loading="eager"
+        decoding="async"
+        className="relative z-10 h-[86%] w-auto max-w-[140px] object-contain select-none drop-shadow-[0_10px_18px_rgba(48,32,45,0.16)]"
+      />
+    </div>
+  );
+}
+
+/**
+ * Interactive V2 artwork picker — click header artwork or motif thumbnail to pick any of the
+ * 9 supplied miniatures, remove artwork, or reset to automatic selection.
+ */
+export function WorkspaceArtPicker({
+  activityName,
+  currentMotif,
+  coverTheme,
+  disabled = false,
+  align = "left",
+  trigger,
+  onChangeCoverTheme,
+}: {
+  activityName: string;
+  currentMotif: WorkspaceArtMotif;
+  coverTheme?: WorkspaceCoverTheme;
+  disabled?: boolean;
+  align?: "left" | "right";
+  trigger?: React.ReactNode;
+  onChangeCoverTheme: (next: WorkspaceCoverTheme) => Promise<void> | void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    function onDown(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  async function select(next: WorkspaceCoverTheme) {
+    setBusy(true);
+    try {
+      await onChangeCoverTheme(next);
+      setOpen(false);
+      triggerRef.current?.focus();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div ref={containerRef} className="relative inline-flex" onClick={(e) => e.stopPropagation()}>
+      <button
+        ref={triggerRef}
+        type="button"
+        disabled={disabled || busy}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? popoverId : undefined}
+        aria-label={`Change artwork for ${activityName}`}
+        title="Change artwork"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        className="group inline-flex items-center justify-center rounded-2xl focus-visible:outline-2 focus-visible:outline-accent cursor-pointer transition-transform hover:scale-[1.02]"
+      >
+        {trigger || (
+          coverTheme === "none" ? (
+            <span className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-dashed border-border bg-surface/80 px-3 text-xs font-medium text-muted hover:text-foreground">
+              Add artwork
+            </span>
+          ) : (
+            <WorkspaceArtThumb motif={currentMotif} size={56} className="ring-1 ring-border/60 group-hover:ring-accent/50" />
+          )
+        )}
+      </button>
+
+      {open && (
+        <div
+          id={popoverId}
+          role="dialog"
+          aria-label={`Artwork options for ${activityName}`}
+          className={`absolute top-full mt-2 z-50 w-[308px] rounded-2xl border border-border bg-surface p-3.5 shadow-xl space-y-3 ${
+            align === "right" ? "right-0" : "left-0"
+          }`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-foreground">Workspace artwork</p>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void select("auto")}
+                className="min-h-[32px] inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                title="Reset to default motif"
+              >
+                <RotateCcw size={11} /> Reset
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void select("none")}
+                className="min-h-[32px] inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                title="Remove artwork"
+              >
+                <Slash size={11} /> Remove
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {WORKSPACE_ART_COLLECTION.map((opt) => {
+              const selected =
+                coverTheme !== "none" &&
+                (coverTheme === `art:${opt.motif}` || (!coverTheme?.startsWith("art:") && currentMotif === opt.motif));
+              return (
+                <button
+                  key={opt.motif}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void select(`art:${opt.motif}` as WorkspaceCoverTheme)}
+                  style={{ backgroundColor: opt.tintVar }}
+                  className={`flex flex-col items-center justify-center gap-1 rounded-xl p-2 text-center transition-all cursor-pointer ${
+                    selected
+                      ? "ring-2 ring-accent shadow-sm"
+                      : "ring-1 ring-border/50 hover:ring-accent/45"
+                  }`}
+                >
+                  <img
+                    src={opt.src}
+                    alt=""
+                    width={48}
+                    height={48}
+                    loading="lazy"
+                    decoding="async"
+                    className="h-12 w-12 object-contain"
+                  />
+                  <span className="text-[10.5px] font-medium text-foreground leading-tight line-clamp-1">
+                    {opt.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

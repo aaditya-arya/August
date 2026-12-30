@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import {
   ArrowRight,
   Bell,
-  Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -31,8 +31,10 @@ import { IllustratedDayScene } from "@/components/IllustratedDayScene";
 import { WritingSurface } from "@/components/WritingSurface";
 import { ReminderSheet } from "@/components/ReminderSheet";
 import {
+  getWorkspaceTintStyle,
   resolveWorkspaceMotif,
   WorkspaceArtThumb,
+  WorkspaceMiniature,
 } from "@/components/WorkspaceArt";
 import { useAccount } from "@/components/AuthBoundary";
 import { useBoard } from "@/components/WorkBoard";
@@ -58,7 +60,6 @@ import {
 } from "@/lib/reminders";
 import {
   formatWorkspaceDisplayTitle,
-  resolveWorkspaceIdentityMap,
 } from "@/lib/workspace-identity";
 import { getPushClientStatus } from "@/lib/push-client";
 
@@ -109,6 +110,7 @@ type HomeNotice = {
 };
 
 export default function HomePage() {
+  const router = useRouter();
   const user = useAccount();
   const { data, loading, error, refresh } = useReopenOverview(14);
   const {
@@ -123,7 +125,6 @@ export default function HomePage() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<HomeNotice | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [openSourceId, setOpenSourceId] = useState<string | null>(null);
   const [moreExpanded, setMoreExpanded] = useState(false);
   const [copiedTitle, setCopiedTitle] = useState(false);
   const [hasPushChannel, setHasPushChannel] = useState(false);
@@ -235,7 +236,6 @@ export default function HomePage() {
 
   const snap = data?.snapshot;
   const organization = data?.organization;
-  const identityMap = useMemo(() => resolveWorkspaceIdentityMap(activities), [activities]);
 
   const dismissedPrompts = useMemo(
     () => new Set<string>(data?.dismissedPrompts || []),
@@ -282,11 +282,20 @@ export default function HomePage() {
 
   const primaryFocus = homePlan.primaryFocus;
   const primaryDueReminder = homePlan.dueReminders[0] || null;
+  const featuredReminder =
+    primaryDueReminder ||
+    homePlan.todaysRoutines.find((r) => r.reminder.needsTimeSelection) ||
+    homePlan.todaysRoutines[0] ||
+    null;
   const secondaryAttention = homePlan.needsAttention.slice(1);
   const nonDueRoutines = homePlan.todaysRoutines.filter(
-    (r) => !primaryDueReminder || r.activity.id !== primaryDueReminder.activity.id,
+    (r) => !featuredReminder || r.activity.id !== featuredReminder.activity.id,
   );
-  const extraDueReminders = homePlan.dueReminders.slice(1);
+  const extraDueReminders = homePlan.dueReminders.filter(
+    (r) => !featuredReminder || r.activity.id !== featuredReminder.activity.id,
+  );
+  const [dismissedOrgKey, setDismissedOrgKey] = useState<string | null>(null);
+  const [retryingOrg, setRetryingOrg] = useState(false);
 
   // Reusable reminder windows from user's other active schedules
   const reusableReminderWindows = useMemo(() => {
@@ -784,7 +793,7 @@ export default function HomePage() {
   const mm = String(Math.floor(timerDisplaySec / 60)).padStart(2, "0");
   const ss = String(timerDisplaySec % 60).padStart(2, "0");
 
-  const hasNowItems = Boolean(primaryDueReminder || primaryFocus);
+  const hasNowItems = Boolean(featuredReminder || primaryFocus);
   const moreCount =
     extraDueReminders.length +
     nonDueRoutines.length +
@@ -792,234 +801,179 @@ export default function HomePage() {
     homePlan.continueWork.length;
 
   const formattedToday = format(today, "EEE, d MMM");
+  const orgKey = organization
+    ? `${organization.state}:${(organization.pendingNoteIds || []).join(",")}:${(organization.failedNoteIds || []).join(",")}:${organization.pendingCount}:${organization.failedCount}`
+    : null;
+  const showOrgBanner = Boolean(
+    organization &&
+      (organization.state === "processing" || organization.state === "failed") &&
+      (organization.pendingCount > 0 || organization.failedCount > 0) &&
+      dismissedOrgKey !== orgKey,
+  );
+  const sectionHeading = primaryFocus?.compactMetaLine && /due (today|tomorrow)/i.test(primaryFocus.compactMetaLine)
+    ? "Before tomorrow"
+    : "What matters right now";
+  const hasLeftColumn = Boolean(primaryFocus || moreCount > 0);
+  const hasRightColumn = Boolean(featuredReminder || homePlan.resurfacedMemory);
+  const useTwoColumns = hasLeftColumn && hasRightColumn;
 
   return (
-    <div className="mx-auto w-full max-w-[1040px] px-4 py-4 sm:px-6 sm:py-6 md:px-10 md:py-8 space-y-5 sm:space-y-6">
-      {/* Compact Editorial Greeting */}
-      <header className="flex items-baseline justify-between gap-3">
-        <h1 className="text-2xl sm:text-3xl md:text-[36px] leading-[1.15] font-serif font-medium text-foreground tracking-tight">
-          {homePlan.greetingText}
-        </h1>
-      </header>
+    <div className="mx-auto w-full max-w-[1200px] px-0 md:px-8 lg:px-10 md:py-6 pb-8 space-y-5 sm:space-y-6">
+      {/* CONTINUOUS V2 SCENE + INTEGRATED COMPOSER */}
+      <div className="space-y-0">
+        <IllustratedDayScene
+          period={homePlan.scenePeriod}
+          dateLabel={formattedToday}
+          greetingText={homePlan.greetingText}
+          outcomes={homePlan.dayOutcomes}
+          memories={homePlan.dayMemories}
+          dueReminderCount={homePlan.dueReminders.length}
+          loading={loading || activitiesLoading}
+          onBellClick={() => {
+            if (featuredReminder) {
+              setReminderSheetActivityId(featuredReminder.activity.id);
+            } else {
+              router.push("/settings#reminders");
+            }
+          }}
+          onUnpinMemory={async (actId) => {
+            await runUniverseAction("day_pin", actId, "unpin");
+            await refreshAll();
+          }}
+          onHideMemory={async (actId) => {
+            await runUniverseAction("day_pin", actId, "hide");
+            await refreshAll();
+          }}
+        />
 
-      {/* 01A. THE ILLUSTRATED DAY LANDSCAPE (dawn/daylight/evening, lit stars, cabin windows/postcards) */}
-      <IllustratedDayScene
-        period={homePlan.scenePeriod}
-        dateLabel={formattedToday}
-        outcomes={homePlan.dayOutcomes}
-        memories={homePlan.dayMemories}
-        onUnpinMemory={async (actId) => {
-          await runUniverseAction("day_pin", actId, "unpin");
-          await refreshAll();
-        }}
-        onHideMemory={async (actId) => {
-          await runUniverseAction("day_pin", actId, "hide");
-          await refreshAll();
-        }}
-      />
+        <WritingSurface
+          variant="integrated"
+          prompt={homePlan.writingPrompt}
+          onDismissPrompt={(id) => void handleDismissPrompt(id)}
+          onSaved={() => {
+            setNotice(null);
+            setDismissedOrgKey(null);
+            void refreshAll();
+          }}
+          onOpenReminderPicker={(actId) => setReminderSheetActivityId(actId)}
+          onQuickLaterReminder={handleQuickLaterReminder}
+          timezone={timezone}
+        />
+      </div>
 
-      {/* Recoverable Error Banner */}
-      {actionError && (
-        <div
-          role="alert"
-          className="rounded-2xl border border-rose-500/40 bg-rose-500/[0.06] px-4 py-3 text-sm text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3"
-        >
-          <span>{actionError}</span>
-          <button
-            type="button"
-            onClick={() => setActionError(null)}
-            className="text-xs underline cursor-pointer shrink-0 min-h-[36px] px-2"
+      {/* Main Content Container (padded cleanly on mobile, flush with 1200px panorama on desktop) */}
+      <div className="px-4 sm:px-6 md:px-0 space-y-5 sm:space-y-6">
+        {/* Recoverable Error Banner */}
+        {actionError && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-rose-500/40 bg-rose-500/[0.06] px-4 py-3 text-sm text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3"
           >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* Quiet Status Toast with Undo */}
-      {notice && (
-        <div
-          role="status"
-          className="rounded-2xl bg-[var(--sage-soft)] text-[var(--sage-ink)] px-4 py-3 text-sm font-medium flex flex-wrap items-center justify-between gap-2"
-        >
-          <span className="inline-flex items-center gap-2">
-            <Check size={15} className="shrink-0" /> {notice.text}
-          </span>
-          <div className="flex items-center gap-3 text-xs">
-            {(notice.noteId || notice.undoChangeId || notice.undoCompletion) && (
-              <button
-                type="button"
-                disabled={Boolean(busyAction)}
-                onClick={() => void handleUndoNotice()}
-                className="min-h-[34px] inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer"
-              >
-                <Undo2 size={12} /> Undo
-              </button>
-            )}
+            <span>{actionError}</span>
             <button
               type="button"
-              onClick={() => setNotice(null)}
-              className="min-h-[34px] opacity-75 hover:opacity-100 cursor-pointer"
+              onClick={() => setActionError(null)}
+              className="text-xs underline cursor-pointer shrink-0 min-h-[40px] px-2"
             >
               Dismiss
             </button>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* 01B. THE INVITATION TO WRITE (generous, immediately editable surface) */}
-      <WritingSurface
-        prompt={homePlan.writingPrompt}
-        onDismissPrompt={(id) => void handleDismissPrompt(id)}
-        onSaved={() => {
-          setNotice(null);
-          void refreshAll();
-        }}
-        onOpenReminderPicker={(actId) => setReminderSheetActivityId(actId)}
-        onQuickLaterReminder={handleQuickLaterReminder}
-        timezone={timezone}
-      />
-
-      {organization?.state === "processing" && (
-        <p className="august-card rounded-2xl px-4 py-3 text-sm text-muted" role="status">
-          Your writing is saved. August is still organizing some of it.
-        </p>
-      )}
-      {organization?.state === "failed" && (
-        <p className="august-card rounded-2xl px-4 py-3 text-sm text-muted" role="status">
-          Some saved writing could not be organized yet. Your original entries are safe.
-        </p>
-      )}
-
-      {error || activitiesError || boardError ? (
-        <div
-          role="alert"
-          className="august-card rounded-2xl p-5 text-sm text-foreground flex items-center justify-between gap-4"
-        >
-          <span>{error || activitiesError || boardError}</span>
-          <button
-            type="button"
-            onClick={() => void refreshAll()}
-            className="min-h-[42px] august-pill rounded-xl px-4 py-2 text-sm font-medium cursor-pointer"
+        {/* Quiet Status Toast with Undo */}
+        {notice && (
+          <div
+            role="status"
+            className="rounded-2xl bg-[var(--sage-soft)] text-[var(--sage-ink)] px-4 py-3 text-sm font-medium flex flex-wrap items-center justify-between gap-2"
           >
-            Try again
-          </button>
-        </div>
-      ) : loading || activitiesLoading || !boardReady ? (
-        <p className="flex items-center gap-2.5 text-sm text-muted py-4" role="status">
-          <Loader2 size={15} className="animate-spin text-accent" /> Opening your day…
-        </p>
-      ) : (
-        <>
-          {/* 01C. WHAT MATTERS RIGHT NOW — Due reminder + Genuinely urgent obligation together */}
-          {hasNowItems && (
-            <section
-              aria-labelledby="now-heading"
-              data-testid="what-matters-now"
-              className="space-y-3"
-            >
-              <div className="flex items-baseline justify-between gap-3">
-                <h2
-                  id="now-heading"
-                  className="text-lg sm:text-xl font-serif font-medium text-foreground tracking-tight"
+            <span className="inline-flex items-center gap-2">
+              <Check size={15} className="shrink-0" /> {notice.text}
+            </span>
+            <div className="flex items-center gap-3 text-xs">
+              {(notice.noteId || notice.undoChangeId || notice.undoCompletion) && (
+                <button
+                  type="button"
+                  disabled={Boolean(busyAction)}
+                  onClick={() => void handleUndoNotice()}
+                  className="min-h-[38px] inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer"
                 >
-                  What matters right now
-                </h2>
-                <Link
-                  href="/tasks"
-                  className="text-xs text-muted hover:text-accent transition-colors inline-flex items-center gap-1"
-                >
-                  All tasks <ArrowRight size={12} />
-                </Link>
-              </div>
-
-              <div
-                className={
-                  primaryDueReminder && primaryFocus
-                    ? "grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start"
-                    : "grid grid-cols-1 gap-3.5"
-                }
+                  <Undo2 size={12} /> Undo
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="min-h-[38px] opacity-75 hover:opacity-100 cursor-pointer"
               >
-                {/* DUE REMINDER ROW (surfaces alongside urgent obligation when due!) */}
-                {primaryDueReminder && (() => {
-                  const r = primaryDueReminder;
-                  const due = r.reminder.dueOccurrence!;
-                  const motif = resolveWorkspaceMotif({
-                    layout: "practice",
-                    name: r.title,
-                    kind: r.activity.kind,
-                    coverTheme: r.activity.coverTheme,
-                  });
-                  const emoji = identityMap.get(r.activity.id)?.emoji || null;
-                  const isBusy = busyAction?.includes(r.activity.id) || busyAction?.includes(due.occurrenceKey);
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
-                  return (
-                    <article
-                      data-testid="due-reminder-card"
-                      className="rounded-3xl border border-accent/35 bg-[var(--accent-soft)]/45 dark:bg-surface p-4 sm:p-5 space-y-3 shadow-[var(--paper-shadow)]"
-                    >
-                      <div className="flex items-start gap-3">
-                        <WorkspaceArtThumb motif={motif} emoji={emoji} size={46} />
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <Link
-                              href={`/activities/${encodeURIComponent(r.activity.id)}`}
-                              className="text-[17px] font-serif font-medium text-foreground hover:text-accent transition-colors truncate"
-                            >
-                              {r.title}
-                            </Link>
-                            <button
-                              type="button"
-                              onClick={() => setReminderSheetActivityId(r.activity.id)}
-                              aria-label={`Edit reminder times for ${r.title}`}
-                              className="min-h-[34px] inline-flex items-center gap-1 rounded-full bg-surface/90 border border-border/80 px-2.5 py-1 text-[11px] font-semibold text-accent hover:border-accent cursor-pointer shrink-0"
-                            >
-                              <Bell size={11} />
-                              <span>{due.slotLabel}</span>
-                            </button>
-                          </div>
-                          <p className="text-xs sm:text-sm text-foreground/85 font-medium">
-                            {r.reminder.statusLine}
-                          </p>
-                          <p className="text-[11.5px] text-muted">
-                            {r.reminder.schedule?.channel === "web_push"
-                              ? "Phone & browser push active"
-                              : "In August only · No phone alert"}
-                          </p>
-                        </div>
-                      </div>
+        {/* Scoped, Non-Stale Organizing Banner with Safe Retry & Dismiss */}
+        {showOrgBanner && organization && (
+          <div
+            role="status"
+            data-testid="scoped-organizing-banner"
+            className="august-card rounded-2xl px-4 py-3 text-sm text-foreground flex flex-wrap items-center justify-between gap-3"
+          >
+            <span className="text-muted">
+              {organization.state === "processing"
+                ? `Organizing ${organization.pendingCount} recent ${organization.pendingCount === 1 ? "note" : "notes"} — your original writing is saved.`
+                : `${organization.failedCount} saved ${organization.failedCount === 1 ? "note needs" : "notes need"} a retry to finish organizing. Your originals are safe.`}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={retryingOrg}
+                onClick={async () => {
+                  setRetryingOrg(true);
+                  try {
+                    await runUniverseAction("retry_pending", "", "retry");
+                    await refreshAll();
+                  } finally {
+                    setRetryingOrg(false);
+                  }
+                }}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3.5 py-1.5 text-xs font-semibold text-accent hover:bg-accent hover:text-white dark:hover:text-background transition-colors cursor-pointer"
+              >
+                {retryingOrg && <Loader2 size={12} className="animate-spin" />}
+                Retry organizing
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedOrgKey(orgKey)}
+                className="min-h-[38px] px-2 text-xs text-muted hover:text-foreground cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={Boolean(isBusy)}
-                          onClick={() => void handleLogRoutineSession(r)}
-                          className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 disabled:opacity-45 cursor-pointer"
-                        >
-                          <Check size={14} /> Log session
-                        </button>
-                        <button
-                          type="button"
-                          disabled={Boolean(isBusy)}
-                          onClick={() => void handleSnoozeDueOccurrence(r, 30)}
-                          className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                        >
-                          <Clock size={13} /> Later
-                        </button>
-                        <button
-                          type="button"
-                          disabled={Boolean(isBusy)}
-                          onClick={() => void handleSkipDueOccurrence(r)}
-                          className="min-h-[42px] inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
-                        >
-                          <SkipForward size={12} /> Skip this one
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })()}
-
-                {/* GENUINELY URGENT OBLIGATION ROW (deduplicated, estimate + prerequisite upfront!) */}
-                {primaryFocus && (() => {
+        {error || activitiesError || boardError ? (
+          <div
+            role="alert"
+            className="august-card rounded-2xl p-5 text-sm text-foreground flex items-center justify-between gap-4"
+          >
+            <span>{error || activitiesError || boardError}</span>
+            <button
+              type="button"
+              onClick={() => void refreshAll()}
+              className="min-h-[44px] august-pill rounded-full px-4 py-2 text-sm font-medium cursor-pointer"
+            >
+              Try again
+            </button>
+          </div>
+        ) : loading || activitiesLoading || !boardReady ? (
+          <p className="flex items-center gap-2.5 text-sm text-muted py-4" role="status">
+            <Loader2 size={15} className="animate-spin text-accent" /> Opening your day…
+          </p>
+        ) : (
+          <div className={useTwoColumns ? "grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 lg:gap-6 items-start" : "space-y-4 sm:space-y-5"}>
+            {/* LEFT / PRIMARY COLUMN: Urgent Obligation (first on both mobile & desktop) */}
+            {primaryFocus && (() => {
                   const item = primaryFocus;
                   const proj = item.projection;
                   const activePrereq = proj?.openPrerequisite || proj?.confirmedPrerequisite || null;
@@ -1033,276 +987,238 @@ export default function HomePage() {
                         proj.plannedBlock),
                   );
                   const motif = resolveWorkspaceMotif({
+                    id: item.activityId,
                     layout: proj?.resolution.primaryLayout || "responsibility",
+                    objectiveHint: item.activity?.objectiveHint,
+                    nature: item.activity?.nature,
                     name: item.title,
                     kind: item.activity?.kind,
                     coverTheme: item.activity?.coverTheme,
                   });
-                  const emoji = item.activityId ? identityMap.get(item.activityId)?.emoji || null : null;
 
                   return (
-                    <article
-                      data-testid="primary-focus-card"
-                      className={`rounded-3xl border p-4 sm:p-5 space-y-3 shadow-[var(--paper-shadow)] ${
-                        item.isHighPriority || item.isPastDeadline
-                          ? "bg-surface border-accent/30"
-                          : "bg-surface border-border/80"
-                      }`}
+                    <section
+                      aria-labelledby="now-heading"
+                      data-testid="what-matters-now"
+                      className={useTwoColumns ? "lg:col-span-7 space-y-2.5 sm:space-y-3" : "space-y-2.5 sm:space-y-3"}
                     >
-                      <div className="flex items-start gap-3">
-                        <WorkspaceArtThumb motif={motif} emoji={emoji} size={46} />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <Link
-                              href={
-                                item.activityId
-                                  ? `/activities/${encodeURIComponent(item.activityId)}`
-                                  : "/tasks"
-                              }
-                              className="text-[17px] font-serif font-medium text-foreground hover:text-accent transition-colors leading-snug"
-                            >
-                              {item.title}
-                            </Link>
-                            <button
-                              type="button"
-                              aria-label={`Dismiss ${item.title}`}
-                              onClick={async () => {
-                                if (item.attentionItem) {
-                                  await runUniverseAction("attention_state", item.attentionItem.id, "dismissed");
-                                  refresh();
-                                } else {
-                                  dismissLocalItem(item.id);
-                                }
-                              }}
-                              className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-muted hover:text-foreground cursor-pointer shrink-0 -mr-1 -mt-1"
-                            >
-                              <X size={14} />
-                            </button>
-                          </div>
-
-                          {/* Prominent compact metadata: e.g. "Due tomorrow · Allow 1 hour" */}
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                            {item.isHighPriority && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-accent/14 px-2 py-0.5 text-[11px] font-semibold text-accent">
-                                <Flag size={9} /> Priority
-                              </span>
-                            )}
-                            {item.compactMetaLine ? (
-                              <span
-                                data-testid="primary-compact-meta"
-                                className={`inline-flex items-center gap-1 font-medium ${
-                                  item.isPastDeadline
-                                    ? "text-amber-700 dark:text-amber-400"
-                                    : "text-foreground/80"
-                                }`}
-                              >
-                                <Calendar size={11} className="text-muted" /> {item.compactMetaLine}
-                              </span>
-                            ) : item.dueDateLabel ? (
-                              <span className="inline-flex items-center gap-1 text-muted">
-                                <Calendar size={11} /> {item.dueDateLabel}
-                              </span>
-                            ) : null}
-                          </div>
-
-                          {/* Grounded 1-sentence status */}
-                          {showProjectedFlow && proj ? (
-                            <p
-                              data-testid="primary-focus-headline"
-                              className="text-sm text-muted leading-snug pt-0.5"
-                            >
-                              <span className="font-medium text-foreground">{proj.headline}</span>
-                              {proj.subline ? ` · ${proj.subline}` : ""}
-                            </p>
-                          ) : item.secondaryLine ? (
-                            <p className="text-sm text-muted">{shortenLine(item.secondaryLine, 120)}</p>
-                          ) : null}
-                        </div>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <h2
+                          id="now-heading"
+                          className="text-[22px] sm:text-2xl font-serif font-semibold text-foreground tracking-tight"
+                        >
+                          {sectionHeading}
+                        </h2>
+                        <Link
+                          href="/tasks"
+                          className="min-h-[36px] inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-accent transition-colors"
+                        >
+                          All tasks <ArrowRight size={12} />
+                        </Link>
                       </div>
 
-                      {/* Best available action row */}
-                      {showProjectedFlow && proj && item.activityId ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          {proj.primaryAction.id === "resolve_prerequisite" && activePrereq && (
-                            <button
-                              type="button"
-                              onClick={() => setHeroPanel(heroPanel === "prereq" ? "none" : "prereq")}
-                              className="min-h-[42px] rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
-                            >
-                              {proj.primaryAction.label}
-                            </button>
-                          )}
-
-                          {proj.primaryAction.id === "open_resource" && proj.primaryAction.url && (
-                            <a
-                              href={proj.primaryAction.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95"
-                            >
-                              {proj.primaryAction.label} <ExternalLink size={12} />
-                            </a>
-                          )}
-
-                          {(proj.primaryAction.id === "start_focus" ||
-                            proj.primaryAction.id === "resume_partial") && (
-                            <button
-                              type="button"
-                              onClick={() => setHeroPanel(heroPanel === "focus" ? "none" : "focus")}
-                              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
-                            >
-                              <Play size={12} /> {proj.primaryAction.label}
-                            </button>
-                          )}
-
-                          {(proj.primaryAction.id === "mark_complete" ||
-                            proj.primaryAction.id === "submit_goal") && (
-                            <button
-                              type="button"
-                              disabled={Boolean(busyAction)}
-                              onClick={() => void handleCompleteAttentionTask(item)}
-                              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
-                            >
-                              <CheckCircle2 size={13} /> {proj.primaryAction.label}
-                            </button>
-                          )}
-
-                          {/* Easy Copy Title right on Home once title is confirmed */}
-                          {proj.confirmedPrerequisite?.value && (
-                            <button
-                              type="button"
-                              onClick={() => void copyChosenTitle(proj.confirmedPrerequisite!.value!)}
-                              className="min-h-[42px] inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                            >
-                              {copiedTitle ? <Check size={12} className="text-accent" /> : <Copy size={12} />}
-                              {copiedTitle ? "Copied" : "Copy title"}
-                            </button>
-                          )}
-
-                          {proj.secondaryAction?.id === "start_focus" && (
-                            <button
-                              type="button"
-                              onClick={() => setHeroPanel(heroPanel === "focus" ? "none" : "focus")}
-                              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                            >
-                              <Play size={12} /> Start focus
-                            </button>
-                          )}
-
-                          {proj.secondaryAction?.id === "add_link" && (
-                            <button
-                              type="button"
-                              onClick={() => setHeroPanel(heroPanel === "link" ? "none" : "link")}
-                              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                            >
-                              <Link2 size={12} /> Add link
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            aria-expanded={heroPanel === "more"}
-                            onClick={() => setHeroPanel(heroPanel === "more" ? "none" : "more")}
-                            className="min-h-[42px] inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-muted hover:text-foreground hover:border-accent/45 cursor-pointer"
-                          >
-                            <MoreHorizontal size={13} /> More
-                          </button>
-                        </div>
-                      ) : item.kind === "work_verification" && item.workItem ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          {item.workItem.state === "Awaiting verification" ? (
-                            <>
+                      <article
+                        data-testid="primary-focus-card"
+                        style={getWorkspaceTintStyle(motif)}
+                        className="relative rounded-[24px] p-4 sm:p-6 shadow-[var(--paper-shadow)] border border-border/45 space-y-3.5 overflow-hidden"
+                      >
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <Link
+                                href={
+                                  item.activityId
+                                    ? `/activities/${encodeURIComponent(item.activityId)}`
+                                    : "/tasks"
+                                }
+                                className="text-[20px] sm:text-[23px] font-serif font-semibold text-foreground hover:text-accent transition-colors leading-snug"
+                              >
+                                {item.title}
+                              </Link>
                               <button
                                 type="button"
-                                disabled={Boolean(busyAction)}
-                                onClick={() =>
-                                  void updateWorkItem(
-                                    item.workItem!,
-                                    {
-                                      state: "Completed",
-                                      operation: "Verified",
-                                      comment: "Verified working from Home.",
-                                    },
-                                    `Verified “${item.workItem!.title}”.`,
-                                  )
-                                }
-                                className="min-h-[42px] rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
+                                aria-label={`Dismiss ${item.title}`}
+                                onClick={async () => {
+                                  if (item.attentionItem) {
+                                    await runUniverseAction("attention_state", item.attentionItem.id, "dismissed");
+                                    refresh();
+                                  } else {
+                                    dismissLocalItem(item.id);
+                                  }
+                                }}
+                                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl text-muted hover:text-foreground cursor-pointer shrink-0 -mr-1 -mt-1"
                               >
-                                Works now
+                                <X size={15} />
                               </button>
-                              <button
-                                type="button"
-                                disabled={Boolean(busyAction)}
-                                onClick={() =>
-                                  void updateWorkItem(
-                                    item.workItem!,
-                                    {
-                                      state: "Failed verification",
-                                      operation: "Failed",
-                                      comment: "Still broken on test.",
-                                    },
-                                    `Marked “${item.workItem!.title}” as still broken.`,
-                                  )
-                                }
-                                className="min-h-[42px] rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                              >
-                                Still broken
-                              </button>
-                            </>
-                          ) : (
-                            <Link
-                              href={`/activities/${encodeURIComponent(item.workItem.project)}`}
-                              className="min-h-[42px] inline-flex items-center rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95"
-                            >
-                              Open test notes
-                            </Link>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={Boolean(busyAction)}
-                            aria-busy={isCompleting}
-                            onClick={() => void handleCompleteAttentionTask(item)}
-                            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
-                          >
-                            {isCompleting ? (
-                              <Loader2 size={13} className="animate-spin" />
+                            </div>
+
+                            {/* Prominent grounded metadata: e.g. "Due tomorrow · Allow 1 hour" */}
+                            <div className="flex flex-wrap items-center gap-2 text-[13.5px]">
+                              {item.isHighPriority && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-surface/80 px-2.5 py-0.5 text-[11px] font-semibold text-accent">
+                                  <Flag size={10} /> Priority
+                                </span>
+                              )}
+                              {item.compactMetaLine ? (
+                                <span
+                                  data-testid="primary-compact-meta"
+                                  className={`font-medium ${
+                                    item.isPastDeadline
+                                      ? "text-amber-800 dark:text-amber-300"
+                                      : "text-foreground/85"
+                                  }`}
+                                >
+                                  {item.compactMetaLine}
+                                </span>
+                              ) : item.dueDateLabel ? (
+                                <span className="text-muted font-medium">{item.dueDateLabel}</span>
+                              ) : null}
+                            </div>
+
+                            {showProjectedFlow && proj && proj.confirmedPrerequisite?.value ? (
+                              <p data-testid="primary-focus-headline" className="text-sm text-foreground/85 leading-snug">
+                                <span className="font-semibold text-foreground">{proj.headline}</span>
+                                {proj.subline ? ` · ${proj.subline}` : ""}
+                              </p>
+                            ) : showProjectedFlow && proj && !item.compactMetaLine ? (
+                              <p data-testid="primary-focus-headline" className="text-sm text-muted leading-snug">
+                                {proj.headline}
+                              </p>
+                            ) : item.secondaryLine && !showProjectedFlow ? (
+                              <p className="text-sm text-muted">{shortenLine(item.secondaryLine, 120)}</p>
+                            ) : null}
+
+                            {/* Primary mulberry pill action row */}
+                            {showProjectedFlow && proj && item.activityId ? (
+                              <div className="flex flex-wrap items-center gap-2 pt-2">
+                                {proj.primaryAction.id === "resolve_prerequisite" && activePrereq && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setHeroPanel(heroPanel === "prereq" ? "none" : "prereq")}
+                                    className="min-h-[44px] rounded-full bg-accent px-4 sm:px-5 py-2 text-[13.5px] sm:text-sm font-semibold text-white dark:text-background hover:opacity-95 shadow-sm cursor-pointer"
+                                  >
+                                    {proj.primaryAction.label}
+                                  </button>
+                                )}
+
+                                {proj.primaryAction.id === "open_resource" && proj.primaryAction.url && (
+                                  <a
+                                    href={proj.primaryAction.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 shadow-sm"
+                                  >
+                                    {proj.primaryAction.label} <ExternalLink size={13} />
+                                  </a>
+                                )}
+
+                                {(proj.primaryAction.id === "start_focus" ||
+                                  proj.primaryAction.id === "resume_partial") && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setHeroPanel(heroPanel === "focus" ? "none" : "focus")}
+                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 shadow-sm cursor-pointer"
+                                  >
+                                    <Play size={13} /> {proj.primaryAction.label}
+                                  </button>
+                                )}
+
+                                {(proj.primaryAction.id === "mark_complete" ||
+                                  proj.primaryAction.id === "submit_goal") && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(busyAction)}
+                                    onClick={() => void handleCompleteAttentionTask(item)}
+                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 shadow-sm cursor-pointer"
+                                  >
+                                    <CheckCircle2 size={14} /> {proj.primaryAction.label}
+                                  </button>
+                                )}
+
+                                {proj.confirmedPrerequisite?.value && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void copyChosenTitle(proj.confirmedPrerequisite!.value!)}
+                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-surface/90 px-4 py-2 text-xs font-semibold text-foreground hover:border-accent/50 cursor-pointer"
+                                  >
+                                    {copiedTitle ? <Check size={13} className="text-accent" /> : <Copy size={13} />}
+                                    {copiedTitle ? "Copied" : "Copy title"}
+                                  </button>
+                                )}
+
+                                {proj.hasUnobtrusiveAddLink && !proj.openPrerequisite && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setHeroPanel(heroPanel === "link" ? "none" : "link")}
+                                    className="min-h-[44px] inline-flex items-center gap-1 rounded-full border border-border/80 bg-surface/90 px-3.5 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+                                  >
+                                    <Link2 size={12} /> Add link
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  aria-expanded={heroPanel === "more"}
+                                  onClick={() => setHeroPanel(heroPanel === "more" ? "none" : "more")}
+                                  className="min-h-[44px] inline-flex items-center gap-1 rounded-full border border-border/75 bg-surface/85 px-3.5 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+                                >
+                                  <MoreHorizontal size={14} /> More
+                                </button>
+                              </div>
                             ) : (
-                              <CheckCircle2 size={13} />
+                              <div className="flex flex-wrap items-center gap-2 pt-2">
+                                {item.taskId && (
+                                  <button
+                                    type="button"
+                                    disabled={isCompleting}
+                                    onClick={() => void handleCompleteAttentionTask(item)}
+                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 disabled:opacity-50 cursor-pointer"
+                                  >
+                                    <CheckCircle2 size={14} /> {isCompleting ? "Saving…" : "Mark done"}
+                                  </button>
+                                )}
+                                {item.workItem && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(busyAction)}
+                                    onClick={() =>
+                                      void updateWorkItem(
+                                        item.workItem!,
+                                        { state: "Completed", operation: "verify", comment: "Verified on Home" },
+                                        `Verified “${item.title}”.`,
+                                      )
+                                    }
+                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
+                                  >
+                                    <Check size={14} /> Confirm verified
+                                  </button>
+                                )}
+                                {item.activityId && (
+                                  <Link
+                                    href={`/activities/${encodeURIComponent(item.activityId)}`}
+                                    className="min-h-[44px] inline-flex items-center gap-1 rounded-full border border-border/80 bg-surface/90 px-4 py-2 text-xs font-semibold text-foreground hover:border-accent/50"
+                                  >
+                                    Open <ArrowRight size={12} />
+                                  </Link>
+                                )}
+                              </div>
                             )}
-                            Mark complete
-                          </button>
-                          <Link
-                            href={
-                              item.activityId
-                                ? `/activities/${encodeURIComponent(item.activityId)}`
-                                : "/tasks"
-                            }
-                            className="min-h-[42px] inline-flex items-center rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50"
-                          >
-                            Details
-                          </Link>
-                          {item.sourceQuote && (
-                            <button
-                              type="button"
-                              onClick={() => setOpenSourceId(openSourceId === item.id ? null : item.id)}
-                              className="text-xs text-muted hover:text-accent cursor-pointer ml-auto"
-                            >
-                              {openSourceId === item.id ? "Hide note" : "Original note"}
-                            </button>
+                          </div>
+
+                          {/* Substantial tactile WebP miniature right side (like concept!) */}
+                          {item.activity?.coverTheme !== "none" && (
+                            <div className="shrink-0 self-center">
+                              <WorkspaceMiniature
+                                motif={motif}
+                                size={124}
+                                priority
+                                className="w-[84px] h-[84px] sm:w-[118px] sm:h-[118px]"
+                              />
+                            </div>
                           )}
                         </div>
-                      )}
 
-                      {openSourceId === item.id && item.sourceQuote && (
-                        <blockquote className="text-xs text-muted border-l-2 border-accent/60 pl-3 italic">
-                          “{item.sourceQuote}”
-                        </blockquote>
-                      )}
-
-                      {/* INLINE PANEL: Choose Prerequisite (Accept title, candidate, or Already decided) */}
+                        {/* INLINE PANEL: Choose Prerequisite (Accept title, candidate, or Already decided) */}
                       {heroPanel === "prereq" && activePrereq && item.activityId && (
                         <div
                           data-testid="home-prereq-panel"
@@ -1685,277 +1601,441 @@ export default function HomePage() {
                           </Link>
                         </div>
                       )}
-                    </article>
+                      </article>
+                    </section>
                   );
                 })()}
-              </div>
-            </section>
-          )}
 
-          {/* COMPACT EXPANDABLE LIST: Other reminders, routines, urgent items & active work */}
-          {moreCount > 0 && (
-            <section aria-label="More for today" className="space-y-2.5">
-              <button
-                type="button"
-                aria-expanded={moreExpanded}
-                onClick={() => setMoreExpanded((v) => !v)}
-                className="min-h-[40px] w-full flex items-center justify-between gap-2 rounded-2xl border border-border/70 bg-surface/80 px-4 py-2 text-xs font-semibold uppercase tracking-[0.1em] text-muted hover:text-foreground hover:border-accent/40 transition-colors cursor-pointer"
+            {/* COMPACT EXPANDABLE LIST: Placed after primary obligation + featured reminder on mobile, below primary on desktop */}
+            {moreCount > 0 && (
+              <section
+                aria-label="More for today"
+                className={
+                  useTwoColumns
+                    ? "order-3 lg:order-none lg:col-span-7 space-y-2.5"
+                    : "space-y-2.5"
+                }
               >
-                <span>
-                  {hasNowItems ? `More for today (${moreCount})` : `Your routines & active threads (${moreCount})`}
-                </span>
-                {moreExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-              </button>
+                    <button
+                      type="button"
+                      aria-expanded={moreExpanded}
+                      onClick={() => setMoreExpanded((v) => !v)}
+                      className="min-h-[44px] w-full flex items-center justify-between gap-2 rounded-2xl border border-border/70 bg-surface/85 px-4 py-2 text-xs font-semibold uppercase tracking-[0.09em] text-muted hover:text-foreground hover:border-accent/40 transition-colors cursor-pointer"
+                    >
+                      <span>
+                        {hasNowItems ? `More for today (${moreCount})` : `Active threads (${moreCount})`}
+                      </span>
+                      {moreExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    </button>
 
-              {(moreExpanded || !hasNowItems) && (
-                <div className="divide-y divide-border/65 rounded-3xl border border-border/75 bg-surface shadow-[var(--paper-shadow)] px-4">
-                  {/* Additional routines & scheduled reminders (e.g. "2 of 3 logged · Next reminder at 7 pm") */}
-                  {[...extraDueReminders, ...nonDueRoutines].map((r) => {
-                    const motif = resolveWorkspaceMotif({
-                      layout: "practice",
-                      name: r.title,
-                      kind: r.activity.kind,
-                      coverTheme: r.activity.coverTheme,
-                    });
-                    const emoji = identityMap.get(r.activity.id)?.emoji || null;
-                    return (
-                      <div
-                        key={r.id}
-                        data-testid={`routine-row-${r.activity.id}`}
-                        className="py-3.5 flex flex-wrap items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <WorkspaceArtThumb motif={motif} emoji={emoji} size={40} />
-                          <div className="min-w-0">
+                    {(moreExpanded || !hasNowItems) && (
+                      <div className="divide-y divide-border/60 rounded-[24px] border border-border/70 bg-surface shadow-[var(--paper-shadow)] px-4">
+                        {[...extraDueReminders, ...nonDueRoutines].map((r) => {
+                          const motif = resolveWorkspaceMotif({
+                            id: r.activity.id,
+                            layout: "practice",
+                            objectiveHint: r.activity.objectiveHint,
+                            name: r.title,
+                            kind: r.activity.kind,
+                            coverTheme: r.activity.coverTheme,
+                          });
+                          return (
+                            <div
+                              key={r.id}
+                              data-testid={`routine-row-${r.activity.id}`}
+                              className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                            >
+                              <div className="flex items-center gap-3 min-w-0 flex-1">
+                                <WorkspaceArtThumb motif={motif} size={44} />
+                                <div className="min-w-0">
+                                  <Link
+                                    href={`/activities/${encodeURIComponent(r.activity.id)}`}
+                                    className="text-[15.5px] font-semibold text-foreground hover:text-accent truncate block"
+                                  >
+                                    {r.title}
+                                  </Link>
+                                  <p className="text-xs text-muted truncate">{r.reminder.statusLine}</p>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                {r.reminder.needsTimeSelection ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setReminderSheetActivityId(r.activity.id)}
+                                    className="min-h-[40px] inline-flex items-center gap-1 rounded-full bg-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
+                                  >
+                                    <Bell size={12} /> Set times
+                                  </button>
+                                ) : (
+                                  <>
+                                    {!r.reminder.allResolvedToday && (
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(busyAction)}
+                                        onClick={() => void handleLogRoutineSession(r)}
+                                        className="min-h-[40px] rounded-full bg-[var(--accent-soft)] px-3.5 py-1.5 text-xs font-semibold text-accent hover:bg-accent hover:text-white dark:hover:text-background transition-colors cursor-pointer"
+                                      >
+                                        Log session
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      aria-label={`Reminders for ${r.title}`}
+                                      onClick={() => setReminderSheetActivityId(r.activity.id)}
+                                      className="min-h-[40px] inline-flex items-center gap-1 rounded-full border border-border bg-background px-3 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
+                                    >
+                                      <Bell size={12} />
+                                      {r.reminder.bellLabel && <span>{r.reminder.bellLabel}</span>}
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {secondaryAttention.map((item) => {
+                          const motif = resolveWorkspaceMotif({
+                            id: item.activityId,
+                            layout: item.projection?.resolution.primaryLayout || "responsibility",
+                            objectiveHint: item.activity?.objectiveHint,
+                            name: item.title,
+                            kind: item.activity?.kind,
+                            coverTheme: item.activity?.coverTheme,
+                          });
+                          return (
+                            <div
+                              key={item.id}
+                              data-testid={`attention-item-${item.id}`}
+                              className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                            >
+                              <div className="flex items-center gap-3 min-w-0 flex-1">
+                                <WorkspaceArtThumb motif={motif} size={44} />
+                                <div className="min-w-0">
+                                  <Link
+                                    href={
+                                      item.activityId
+                                        ? `/activities/${encodeURIComponent(item.activityId)}`
+                                        : "/tasks"
+                                    }
+                                    className="text-[15.5px] font-semibold text-foreground hover:text-accent truncate block"
+                                  >
+                                    {item.title}
+                                  </Link>
+                                  <p className="text-xs text-muted truncate">
+                                    {item.compactMetaLine || item.dueDateLabel || item.subtitle}
+                                  </p>
+                                </div>
+                              </div>
+                              <Link
+                                href={
+                                  item.activityId
+                                    ? `/activities/${encodeURIComponent(item.activityId)}`
+                                    : "/tasks"
+                                }
+                                className="min-h-[40px] inline-flex items-center rounded-full border border-border px-3.5 py-1.5 text-xs font-medium text-foreground hover:border-accent/50 shrink-0"
+                              >
+                                Open
+                              </Link>
+                            </div>
+                          );
+                        })}
+
+                        {homePlan.continueWork.map((item) => {
+                          const motif = resolveWorkspaceMotif({
+                            id: item.activity.id,
+                            layout: item.resolution.primaryLayout,
+                            objectiveHint: item.activity.objectiveHint,
+                            nature: item.activity.nature,
+                            name: item.title,
+                            kind: item.activity.kind,
+                            coverTheme: item.activity.coverTheme,
+                          });
+                          return (
+                            <div
+                              key={item.id}
+                              className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                            >
+                              <div className="flex items-center gap-3 min-w-0 flex-1">
+                                <WorkspaceArtThumb motif={motif} size={44} />
+                                <div className="min-w-0">
+                                  <Link
+                                    href={`/activities/${encodeURIComponent(item.activity.id)}`}
+                                    className="text-[15.5px] font-semibold text-foreground hover:text-accent truncate block"
+                                  >
+                                    {item.title}
+                                  </Link>
+                                  <p className="text-xs text-muted truncate">
+                                    {item.nextStep ? `Next · ${item.nextStep.title}` : item.subtitle}
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {item.nextStep?.taskId && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(busyAction)}
+                                    onClick={() => void handleCompleteNextSetupStep(item)}
+                                    className="min-h-[40px] rounded-full bg-[var(--accent-soft)] px-3.5 py-1.5 text-xs font-semibold text-accent cursor-pointer"
+                                  >
+                                    Mark done
+                                  </button>
+                                )}
+                                <Link
+                                  href={`/activities/${encodeURIComponent(item.activity.id)}`}
+                                  className="min-h-[40px] inline-flex items-center rounded-full border border-border px-3.5 py-1.5 text-xs font-medium text-foreground hover:border-accent/50"
+                                >
+                                  Continue
+                                </Link>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                )}
+              </section>
+            )}
+
+            {/* RIGHT / COMPANION COLUMN: Tactile Reminder Card + At Most One Remembered Moment */}
+            {hasRightColumn && (
+              <div
+                className={
+                  useTwoColumns
+                    ? "order-2 lg:order-none lg:col-span-5 lg:row-span-2 lg:col-start-8 lg:row-start-1 space-y-4 sm:space-y-5 lg:pt-10"
+                    : "space-y-4 sm:space-y-5"
+                }
+              >
+                {/* FEATURED REMINDER / ROUTINE CARD (surfaces alongside urgent work!) */}
+                {featuredReminder && (() => {
+                  const r = featuredReminder;
+                  const due = r.reminder.dueOccurrence;
+                  const motif = resolveWorkspaceMotif({
+                    id: r.activity.id,
+                    layout: "practice",
+                    objectiveHint: r.activity.objectiveHint,
+                    name: r.title,
+                    kind: r.activity.kind,
+                    coverTheme: r.activity.coverTheme,
+                  });
+                  const isBusy =
+                    busyAction?.includes(r.activity.id) ||
+                    (due ? busyAction?.includes(due.occurrenceKey) : false);
+
+                  return (
+                    <article
+                      data-testid={due ? "due-reminder-card" : "featured-reminder-card"}
+                      style={getWorkspaceTintStyle(motif)}
+                      className="rounded-[24px] p-4 sm:p-5 border border-border/45 shadow-[var(--paper-shadow)] space-y-3"
+                    >
+                      <div className="flex items-center gap-3.5">
+                        {r.activity.coverTheme !== "none" && (
+                          <div className="shrink-0">
+                            <WorkspaceMiniature
+                              motif={motif}
+                              size={104}
+                              priority
+                              className="w-[82px] h-[82px] sm:w-[98px] sm:h-[98px]"
+                            />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-start justify-between gap-2">
                             <Link
                               href={`/activities/${encodeURIComponent(r.activity.id)}`}
-                              className="text-[15px] font-semibold text-foreground hover:text-accent truncate block"
+                              className="text-[19px] sm:text-[21px] font-serif font-semibold text-foreground hover:text-accent transition-colors leading-snug"
                             >
                               {r.title}
                             </Link>
-                            <p className="text-xs text-muted truncate">{r.reminder.statusLine}</p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          {r.reminder.needsTimeSelection ? (
                             <button
                               type="button"
                               onClick={() => setReminderSheetActivityId(r.activity.id)}
-                              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
+                              aria-label={`Edit reminder times for ${r.title}`}
+                              className="min-h-[34px] inline-flex items-center gap-1 rounded-full bg-surface/85 border border-border/70 px-2.5 py-1 text-[11px] font-semibold text-accent hover:border-accent cursor-pointer shrink-0"
                             >
-                              <Bell size={12} /> Choose times
+                              <Bell size={11} />
+                              <span>{due ? due.slotLabel : r.reminder.bellLabel || "Times"}</span>
                             </button>
-                          ) : (
-                            <>
-                              {!r.reminder.allResolvedToday && (
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction)}
-                                  onClick={() => void handleLogRoutineSession(r)}
-                                  className="min-h-[38px] rounded-xl bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent hover:text-white dark:hover:text-background transition-colors cursor-pointer"
-                                >
-                                  Log session
-                                </button>
-                              )}
+                          </div>
+
+                          <p className="text-[13.5px] font-medium text-foreground/85 leading-snug">
+                            {due
+                              ? r.reminder.statusLine
+                              : r.reminder.needsTimeSelection
+                                ? "Reminders off"
+                                : r.reminder.statusLine}
+                          </p>
+
+                          {r.reminder.schedule && (
+                            <p className="text-[11.5px] text-muted">
+                              {r.reminder.schedule.channel === "web_push"
+                                ? "Phone & browser push active"
+                                : "In August only · No phone alert"}
+                            </p>
+                          )}
+
+                          {/* Distinct actions: Due session vs Choosing times vs Upcoming */}
+                          {!due && r.reminder.needsTimeSelection && (
+                            <div className="pt-1.5">
                               <button
                                 type="button"
-                                aria-label={`Reminders for ${r.title}`}
                                 onClick={() => setReminderSheetActivityId(r.activity.id)}
-                                className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
+                                className="min-h-[42px] inline-flex items-center gap-1.5 rounded-full border border-foreground/30 bg-surface/90 px-4 py-1.5 text-xs font-semibold text-foreground hover:border-accent hover:text-accent cursor-pointer"
                               >
-                                <Bell size={12} />
-                                {r.reminder.bellLabel && <span>{r.reminder.bellLabel}</span>}
+                                Set times
                               </button>
-                            </>
+                            </div>
+                          )}
+
+                          {!due && !r.reminder.needsTimeSelection && !r.reminder.allResolvedToday && (
+                            <div className="pt-1.5 flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={Boolean(isBusy)}
+                                onClick={() => void handleLogRoutineSession(r)}
+                                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-full bg-surface/90 border border-border/80 px-4 py-1.5 text-xs font-semibold text-foreground hover:border-accent hover:text-accent cursor-pointer"
+                              >
+                                <Check size={13} /> Log session
+                              </button>
+                            </div>
                           )}
                         </div>
                       </div>
-                    );
-                  })}
 
-                  {/* Secondary urgent obligations (distinct responsibilities only — never duplicates!) */}
-                  {secondaryAttention.map((item) => {
-                    const motif = resolveWorkspaceMotif({
-                      layout: item.projection?.resolution.primaryLayout || "responsibility",
-                      name: item.title,
-                      kind: item.activity?.kind,
-                    });
-                    const emoji = item.activityId ? identityMap.get(item.activityId)?.emoji || null : null;
-                    return (
-                      <div
-                        key={item.id}
-                        data-testid={`attention-item-${item.id}`}
-                        className="py-3.5 flex flex-wrap items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <WorkspaceArtThumb motif={motif} emoji={emoji} size={40} />
-                          <div className="min-w-0">
-                            <Link
-                              href={
-                                item.activityId
-                                  ? `/activities/${encodeURIComponent(item.activityId)}`
-                                  : "/tasks"
+                      {due && (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            disabled={Boolean(isBusy)}
+                            onClick={() => void handleLogRoutineSession(r)}
+                            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 disabled:opacity-45 cursor-pointer shadow-sm"
+                          >
+                            <Check size={14} /> Log session
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(isBusy)}
+                            onClick={() => void handleSnoozeDueOccurrence(r, 30)}
+                            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-surface/95 px-4 py-2 text-xs font-semibold text-foreground hover:border-accent/50 cursor-pointer"
+                          >
+                            <Clock size={13} /> Later
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(isBusy)}
+                            onClick={() => void handleSkipDueOccurrence(r)}
+                            className="min-h-[44px] inline-flex items-center gap-1 rounded-full border border-border/75 bg-surface/85 px-3.5 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+                          >
+                            <SkipForward size={12} /> Skip this one
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })()}
+
+                {/* AT MOST ONE REMEMBERED MOMENT, PAST WISH, OR UNFINISHED THREAD */}
+                {homePlan.resurfacedMemory && (() => {
+                  const mem = homePlan.resurfacedMemory;
+                  const motif = resolveWorkspaceMotif({
+                    id: mem.activityId,
+                    name: mem.title,
+                    layout: mem.kind === "unfinished_thread" ? "project" : "memory_only",
+                    nature: mem.kind === "wish" ? "interest" : "observation",
+                  });
+                  return (
+                    <section
+                      aria-label="From your earlier notes"
+                      data-testid="resurfaced-memory-card"
+                      style={getWorkspaceTintStyle(motif)}
+                      className="rounded-[24px] border border-border/45 p-4 sm:p-5 shadow-[var(--paper-shadow)] space-y-3"
+                    >
+                      <div className="flex items-center gap-3.5">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+                            <span className="font-semibold uppercase tracking-[0.09em] text-accent">
+                              {mem.kind === "unfinished_thread"
+                                ? "Pick back up"
+                                : mem.kind === "wish"
+                                  ? "Saved for later"
+                                  : "From your journal"}
+                            </span>
+                            <span>{mem.dateLabel}</span>
+                          </div>
+                          <p className="text-[16px] font-serif font-medium text-foreground leading-snug">
+                            {mem.headline}
+                          </p>
+                          <p className="text-xs text-muted">{mem.whyResurfaced}</p>
+                        </div>
+                        <div className="shrink-0">
+                          <WorkspaceMiniature motif={motif} size={82} className="w-[72px] h-[72px] sm:w-[82px] sm:h-[82px]" />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
+                        <Link
+                          href={mem.primaryActionHref}
+                          className="min-h-[40px] inline-flex items-center gap-1.5 rounded-full bg-surface/90 border border-border/75 px-4 py-1.5 font-semibold text-foreground hover:text-accent hover:border-accent/50 transition-colors"
+                        >
+                          {mem.primaryActionLabel} <ArrowRight size={12} />
+                        </Link>
+                        {mem.externalUrl && (
+                          <a
+                            href={mem.externalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[40px] inline-flex items-center gap-1 rounded-full border border-border bg-surface/90 px-3.5 py-1.5 font-medium text-foreground hover:border-accent/50"
+                          >
+                            {mem.externalLabel || "Open link"} <ExternalLink size={11} />
+                          </a>
+                        )}
+                        {mem.canMarkConsumed && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busyAction)}
+                            onClick={async () => {
+                              setBusyAction(`wish:${mem.activityId}`);
+                              try {
+                                await runUniverseAction("wish_fulfilled", mem.activityId, "on");
+                                setNotice({ text: `Marked “${mem.title}” done — won't resurface again.` });
+                                await refreshAll();
+                              } finally {
+                                setBusyAction(null);
                               }
-                              className="text-[15px] font-semibold text-foreground hover:text-accent truncate block"
-                            >
-                              {item.title}
-                            </Link>
-                            <p className="text-xs text-muted truncate">
-                              {item.compactMetaLine || item.dueDateLabel || item.subtitle}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <Link
-                            href={
-                              item.activityId
-                                ? `/activities/${encodeURIComponent(item.activityId)}`
-                                : "/tasks"
-                            }
-                            className="min-h-[38px] inline-flex items-center rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:border-accent/50"
+                            }}
+                            className="min-h-[40px] inline-flex items-center gap-1 rounded-full border border-border bg-surface/90 px-3.5 py-1.5 font-medium text-foreground hover:border-accent/50 cursor-pointer"
                           >
-                            Open
-                          </Link>
-                        </div>
+                            <Check size={12} /> Done
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => dismissLocalItem(mem.id)}
+                          className="ml-auto min-h-[40px] inline-flex items-center gap-1 px-2.5 py-1 text-muted hover:text-foreground cursor-pointer"
+                        >
+                          <EyeOff size={12} /> Hide
+                        </button>
                       </div>
-                    );
-                  })}
+                    </section>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+        )}
 
-                  {/* Active setup & project continuations */}
-                  {homePlan.continueWork.map((item) => {
-                    const motif = resolveWorkspaceMotif({
-                      layout: item.resolution.primaryLayout,
-                      objective: item.resolution.objective,
-                      name: item.title,
-                      kind: item.activity.kind,
-                      coverTheme: item.activity.coverTheme,
-                    });
-                    const emoji = identityMap.get(item.activity.id)?.emoji || null;
-                    return (
-                      <div
-                        key={item.id}
-                        className="py-3.5 flex flex-wrap items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <WorkspaceArtThumb motif={motif} emoji={emoji} size={40} />
-                          <div className="min-w-0">
-                            <Link
-                              href={`/activities/${encodeURIComponent(item.activity.id)}`}
-                              className="text-[15px] font-semibold text-foreground hover:text-accent truncate block"
-                            >
-                              {item.title}
-                            </Link>
-                            <p className="text-xs text-muted truncate">
-                              {item.nextStep ? `Next · ${item.nextStep.title}` : item.subtitle}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {item.nextStep?.taskId && (
-                            <button
-                              type="button"
-                              disabled={Boolean(busyAction)}
-                              onClick={() => void handleCompleteNextSetupStep(item)}
-                              className="min-h-[38px] rounded-xl bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-accent cursor-pointer"
-                            >
-                              Mark done
-                            </button>
-                          )}
-                          <Link
-                            href={`/activities/${encodeURIComponent(item.activity.id)}`}
-                            className="min-h-[38px] inline-flex items-center rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:border-accent/50"
-                          >
-                            Continue
-                          </Link>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* 01C / 04. AT MOST ONE ROTATED EARLIER MEMORY OR UNFINISHED THREAD PER VISIT */}
-          {homePlan.resurfacedMemory && (() => {
-            const mem = homePlan.resurfacedMemory;
-            const motif = mem.kind === "unfinished_thread" ? "workbench" : "postcard";
-            return (
-              <section
-                aria-label="From your earlier notes"
-                data-testid="resurfaced-memory-card"
-                className="rounded-3xl border border-border/75 bg-surface p-4 sm:p-5 shadow-[var(--paper-shadow)] space-y-3"
-              >
-                <div className="flex items-start gap-3">
-                  <WorkspaceArtThumb motif={motif} size={46} />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
-                      <span className="font-semibold uppercase tracking-[0.09em] text-accent">
-                        {mem.kind === "unfinished_thread"
-                          ? "Pick back up"
-                          : mem.kind === "wish"
-                            ? "Saved for a free evening"
-                            : "From your journal"}
-                      </span>
-                      <span>{mem.dateLabel}</span>
-                    </div>
-                    <p className="text-[15px] font-serif font-medium text-foreground leading-snug">
-                      {mem.headline}
-                    </p>
-                    <p className="text-xs text-muted">{mem.whyResurfaced}</p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
-                  <Link
-                    href={mem.primaryActionHref}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[var(--surface-subtle)] px-3.5 py-1.5 font-semibold text-foreground hover:text-accent transition-colors"
-                  >
-                    {mem.primaryActionLabel} <ArrowRight size={12} />
-                  </Link>
-                  {mem.externalUrl && (
-                    <a
-                      href={mem.externalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 font-medium text-foreground hover:border-accent/50"
-                    >
-                      {mem.externalLabel || "Open link"} <ExternalLink size={11} />
-                    </a>
-                  )}
-                  {mem.canMarkConsumed && (
-                    <button
-                      type="button"
-                      disabled={Boolean(busyAction)}
-                      onClick={async () => {
-                        setBusyAction(`wish:${mem.activityId}`);
-                        try {
-                          await runUniverseAction("wish_fulfilled", mem.activityId, "on");
-                          setNotice({ text: `Marked “${mem.title}” done — won't resurface again.` });
-                          await refreshAll();
-                        } finally {
-                          setBusyAction(null);
-                        }
-                      }}
-                      className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                    >
-                      <Check size={12} /> Done
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => dismissLocalItem(mem.id)}
-                    className="ml-auto min-h-[38px] inline-flex items-center gap-1 px-2 py-1 text-muted hover:text-foreground cursor-pointer"
-                  >
-                    <EyeOff size={12} /> Hide
-                  </button>
-                </div>
-              </section>
-            );
-          })()}
-        </>
-      )}
+        {/* Clear route to My World (matching concept!) */}
+        {!loading && !activitiesLoading && (hasLeftColumn || hasRightColumn) && (
+          <div className="flex justify-center pt-1">
+            <Link
+              href="/world"
+              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-sm font-medium text-foreground hover:text-accent hover:bg-[var(--surface-subtle)] transition-colors"
+            >
+              More from My World <ArrowRight size={15} />
+            </Link>
+          </div>
+        )}
+      </div>
 
       {/* Compact Reminder Time & Delivery Sheet */}
       {activeReminderSheetSummary && (

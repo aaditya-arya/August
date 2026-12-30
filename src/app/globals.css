@@ -11,50 +11,62 @@
   --color-border: var(--border);
   --color-paper: var(--paper);
   --color-accent: var(--accent);
-  --font-serif: var(--font-lora), Georgia, Cambria, "Times New Roman", serif;
-  --font-sans: var(--font-dm-sans), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-serif: var(--font-lora, Georgia, Cambria, "Times New Roman", serif);
+  --font-sans: var(--font-dm-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
 }
 
-/* Studio Desk — warm linen light surface */
+/* August V2 — warm ivory paper, deep plum ink, mulberry primary, pastel motif tints */
 :root {
   color-scheme: light;
-  --background: #faf8f5;
-  --foreground: #231d20;
-  --surface: #fffefd;
-  --surface-subtle: #f3efea;
-  --sidebar: #f4f0eb;
-  --muted: #6b6367;
-  --border: #e6dfd7;
-  --paper: #fffefd;
-  --accent: #8b3252;
-  --accent-soft: #f7eaef;
-  --sage-soft: #e6f3ec;
-  --sage-ink: #1f5438;
-  --horizon-background: #f3eee8;
-  --media-background: #f7eaef;
-  --cost-background: #f5f0e8;
-  --paper-shadow: 0 1px 2px rgb(35 29 32 / 3%), 0 10px 30px -18px rgb(35 29 32 / 9%);
+  --background: #FBF8F3;
+  --foreground: #30202D;
+  --surface: #FFFDF9;
+  --surface-subtle: #F4EFE8;
+  --sidebar: #F6F1EA;
+  --muted: #6C5D68;
+  --border: #E8DFD5;
+  --paper: #FFFDF9;
+  --accent: #80234D;
+  --accent-soft: #F5E6ED;
+  --sage-soft: #E6F2EB;
+  --sage-ink: #1F5438;
+  --tint-apricot: #F9E9D8;
+  --tint-mist: #E7EEF7;
+  --tint-blush: #FBE6DE;
+  --tint-lilac: #EDE8F7;
+  --tint-sage: #E6F2EB;
+  --tint-linen: #F3ECE2;
+  --horizon-background: #F3ECE2;
+  --media-background: #F5E6ED;
+  --cost-background: #F9E9D8;
+  --paper-shadow: 0 1px 2px rgb(48 32 45 / 4%), 0 12px 30px -18px rgb(48 32 45 / 12%);
 }
 
-/* Restored preferred neutral graphite dark surface (from pre-brownish theme) */
+/* Considered accessible dark theme — deep neutral graphite-plum with high-contrast ivory type */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #101115;
-  --foreground: #eee8e0;
-  --surface: #191b22;
-  --surface-subtle: #24262a;
-  --sidebar: #14151b;
-  --muted: #a8a29b;
-  --border: #32343f;
-  --paper: #1b1c1f;
-  --accent: #e5a0b5;
-  --accent-soft: #2d2027;
-  --sage-soft: #182921;
-  --sage-ink: #9ad8b4;
-  --horizon-background: #202124;
-  --media-background: #231f26;
-  --cost-background: #22201e;
-  --paper-shadow: 0 2px 10px rgb(0 0 0 / 24%), 0 14px 32px -20px rgb(0 0 0 / 48%);
+  --background: #131117;
+  --foreground: #F3ECE6;
+  --surface: #1C1922;
+  --surface-subtle: #25212D;
+  --sidebar: #17141C;
+  --muted: #B3A6AF;
+  --border: #332C3C;
+  --paper: #1C1922;
+  --accent: #E39BB8;
+  --accent-soft: #31202B;
+  --sage-soft: #182B22;
+  --sage-ink: #9EDBB8;
+  --tint-apricot: #2D231D;
+  --tint-mist: #1D2532;
+  --tint-blush: #2F2122;
+  --tint-lilac: #262133;
+  --tint-sage: #1B2A23;
+  --tint-linen: #25211E;
+  --horizon-background: #201D26;
+  --media-background: #261E29;
+  --cost-background: #27221E;
+  --paper-shadow: 0 2px 10px rgb(0 0 0 / 28%), 0 16px 34px -20px rgb(0 0 0 / 54%);
 }
 
 /* Soft tonal elevation with whisper-quiet borders (fewer harsh rectangles) */
@@ -93,13 +105,13 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-dm-sans), Arial, Helvetica, sans-serif;
+  font-family: var(--font-dm-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 h1, h2, h3 {
-  font-family: var(--font-lora), Georgia, serif;
+  font-family: var(--font-lora, Georgia, serif);
   text-wrap: balance;
 }
 
@@ -117,7 +129,7 @@ button:not(:disabled), [role="button"] {
 }
 
 .entry-copy {
-  font-family: var(--font-lora), Georgia, serif;
+  font-family: var(--font-lora, Georgia, serif);
   font-size: 1.0625rem;
   font-weight: 400;
   line-height: 1.9;
@@ -183,14 +195,13 @@ button:not(:disabled), [role="button"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .theme-toggle,
-  .theme-toggle-thumb,
-  .august-card,
-  .august-pill {
-    transition: none;
-  }
-  .garden-bloom {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

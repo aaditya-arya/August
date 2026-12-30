@@ -57,14 +57,20 @@ export async function readUniverse(
   const world = project(rows, edits);
   const { data: jobs, error } = await db
     .from("universe_jobs")
-    .select("state,note")
+    .select("state,note,queued,due,attempts")
     .eq("user_id", user)
     .neq("state", "done")
     .limit(100);
   if (error) throw error;
   return {
     ...world,
-    jobs,
+    jobs: (jobs || []) as Array<{
+      state: string;
+      note: string;
+      queued?: string | null;
+      due?: string | null;
+      attempts?: number | null;
+    }>,
     undo: edits.at(-1)?.id,
     lookup: edits.filter((e) => e.action === "lookup").at(-1)?.value === "on",
   };

@@ -54,14 +54,41 @@ function clampInt(raw: string | null, fallback: number, min: number, max: number
   return Math.max(min, Math.min(max, n));
 }
 
+const ACTIVE_JOB_STALE_MS = 10 * 60_000;
+
 function homeOrganizationState(world: Awaited<ReturnType<typeof readUniverse>>) {
   const excluded = new Set([
     ...world.hiddenFromHome,
     ...world.excludedFromDiscovery,
   ]);
+  const nowMs = Date.now();
   const visibleJobs = world.jobs.filter((job) => !excluded.has(job.note));
-  const pendingCount = visibleJobs.filter((job) => job.state === "queued" || job.state === "running").length;
-  const failedCount = visibleJobs.filter((job) => job.state === "failed").length;
+  const pendingNoteIds: string[] = [];
+  const failedNoteIds: string[] = [];
+  let staleCount = 0;
+
+  for (const job of visibleJobs) {
+    if (job.state === "failed") {
+      failedNoteIds.push(job.note);
+      continue;
+    }
+    if (job.state === "queued" || job.state === "running") {
+      const queuedMs = job.queued ? Date.parse(job.queued) : NaN;
+      const dueMs = job.due ? Date.parse(job.due) : NaN;
+      const ageMs = Number.isFinite(queuedMs) ? nowMs - queuedMs : 0;
+      const leaseExpired = Number.isFinite(dueMs) && dueMs < nowMs - ACTIVE_JOB_STALE_MS;
+      const isStale = (Number.isFinite(queuedMs) && ageMs > ACTIVE_JOB_STALE_MS) || leaseExpired || (job.attempts ?? 0) >= 3;
+      if (isStale) {
+        staleCount += 1;
+        failedNoteIds.push(job.note);
+      } else {
+        pendingNoteIds.push(job.note);
+      }
+    }
+  }
+
+  const pendingCount = pendingNoteIds.length;
+  const failedCount = failedNoteIds.length;
   const hasContext = world.items.some((item) =>
     !excluded.has(item.id) &&
     item.history.some((entry) => entry.owner === "self" && !excluded.has(entry.note)),
@@ -70,6 +97,9 @@ function homeOrganizationState(world: Awaited<ReturnType<typeof readUniverse>>) 
     state: failedCount ? "failed" as const : pendingCount ? "processing" as const : hasContext ? "organized" as const : "empty" as const,
     pendingCount,
     failedCount,
+    staleCount,
+    pendingNoteIds: pendingNoteIds.slice(0, 6),
+    failedNoteIds: failedNoteIds.slice(0, 6),
     hasContext,
   };
 }

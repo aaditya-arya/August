@@ -25,9 +25,10 @@ const lora = localFont({
 });
 
 export const viewport: Viewport = {
-  themeColor: "#ec4899",
+  themeColor: "#80234D",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export const metadata: Metadata = {

@@ -91,6 +91,7 @@ export function WritingSurface({
   onOpenReminderPicker,
   onQuickLaterReminder,
   timezone = "UTC",
+  variant = "standalone",
 }: {
   prompt?: WritingPromptInvitation | null;
   onDismissPrompt?: (promptId: string) => void;
@@ -98,6 +99,7 @@ export function WritingSurface({
   onOpenReminderPicker?: (activityId: string) => void;
   onQuickLaterReminder?: (activityId: string, laterIso: string) => Promise<void>;
   timezone?: string;
+  variant?: "integrated" | "standalone";
 }) {
   const account = useAccount();
   const draftKey = `${DRAFT_KEY_PREFIX}${account.id}`;
@@ -105,6 +107,7 @@ export function WritingSurface({
   const lastReceiptKey = `${LAST_RECEIPT_KEY_PREFIX}${account.id}`;
 
   const [text, setText] = useState("");
+  const [focused, setFocused] = useState(false);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [savingPhase, setSavingPhase] = useState<"idle" | "saving" | "organizing">("idle");
   const [undoing, setUndoing] = useState(false);
@@ -390,81 +393,100 @@ export function WritingSurface({
 
   // Honest real time for "Later today" (computed in state/event handlers for render purity)
   const laterTodayLabel = formatTimeInTimezone(laterTodayIso, timezone) || "Later";
+  const isIntegrated = variant === "integrated";
+  const expanded = !isIntegrated || focused || text.trim().length > 0 || privacyOpen || listening || savingPhase !== "idle";
+  const hasContextualPrompt = Boolean(activePrompt && activePrompt.kind === "open_question");
 
   return (
     <section
       aria-label="Write in August"
       data-testid="home-writing-surface"
-      className="space-y-2.5"
+      className={
+        isIntegrated
+          ? "relative z-20 -mt-6 sm:-mt-7 mx-3 sm:mx-6 space-y-2.5"
+          : "space-y-2.5"
+      }
     >
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void submitNote();
         }}
-        className="rounded-[24px] border border-border/80 bg-surface shadow-[var(--paper-shadow)] transition-colors focus-within:border-accent/65"
+        className={`rounded-[26px] border border-border/75 bg-surface transition-all focus-within:border-accent/65 ${
+          isIntegrated
+            ? "px-4 sm:px-6 pt-4 pb-3.5 shadow-[0_14px_38px_-16px_rgba(48,32,45,0.22)] dark:shadow-[0_18px_42px_-16px_rgba(0,0,0,0.6)]"
+            : "p-4 shadow-[var(--paper-shadow)]"
+        }`}
       >
-        {/* At most ONE optional, dismissible invitation (never injected into note text!) */}
-        {activePrompt && (
-          <div
-            data-testid="writing-prompt-bar"
-            className="flex flex-col gap-1 px-4 pt-2.5 pb-1.5 border-b border-border/45 text-xs"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 flex-1 pt-0.5">
-                <span className="font-serif italic text-muted text-[13.5px]">
-                  {activePrompt.text}
-                </span>
-                {activePrompt.sourceQuote && (
-                  <button
-                    type="button"
-                    onClick={() => setShowPromptSource((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[11px] text-accent/85 hover:text-accent cursor-pointer"
-                  >
-                    <Quote size={10} />
-                    {showPromptSource ? "Hide source" : activePrompt.sourceLabel || "Source"}
-                  </button>
-                )}
-              </div>
-              {onDismissPrompt && (
+        {/* Editorial heading: "What's on your mind?" or single grounded dismissible invitation */}
+        <div className="flex items-start justify-between gap-2 pb-2.5">
+          <div className="min-w-0 flex-1 space-y-1">
+            <h2
+              data-testid="writing-prompt-bar"
+              className="font-serif font-semibold text-[21px] sm:text-[23px] leading-snug text-foreground tracking-tight"
+            >
+              {hasContextualPrompt && activePrompt
+                ? activePrompt.text
+                : "What’s on your mind?"}
+            </h2>
+            {hasContextualPrompt && activePrompt?.sourceQuote && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                 <button
                   type="button"
-                  aria-label="Dismiss writing prompt"
-                  onClick={() => {
-                    setLockedPrompt(null);
-                    onDismissPrompt(activePrompt.id);
-                  }}
-                  className="shrink-0 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg text-muted/70 hover:text-foreground cursor-pointer"
+                  onClick={() => setShowPromptSource((v) => !v)}
+                  className="inline-flex items-center gap-1 text-accent/90 hover:text-accent cursor-pointer"
                 >
-                  <X size={13} />
+                  <Quote size={11} />
+                  {showPromptSource ? "Hide source" : activePrompt.sourceLabel || "Source"}
                 </button>
-              )}
-            </div>
-            {showPromptSource && activePrompt.sourceQuote && (
-              <p className="w-full pb-0.5 text-[11.5px] text-muted italic">
-                From your note: “{activePrompt.sourceQuote}”
-                {activePrompt.sourceHref && (
-                  <>
-                    {" "}
-                    <Link href={activePrompt.sourceHref} className="text-accent not-italic hover:underline">
-                      Open →
-                    </Link>
-                  </>
+                {showPromptSource && (
+                  <span className="italic">
+                    “{activePrompt.sourceQuote}”
+                    {activePrompt.sourceHref && (
+                      <>
+                        {" "}
+                        <Link href={activePrompt.sourceHref} className="text-accent not-italic hover:underline">
+                          Open →
+                        </Link>
+                      </>
+                    )}
+                  </span>
                 )}
-              </p>
+              </div>
             )}
           </div>
-        )}
+          {hasContextualPrompt && activePrompt && onDismissPrompt && (
+            <button
+              type="button"
+              aria-label="Dismiss writing prompt"
+              onClick={() => {
+                setLockedPrompt(null);
+                onDismissPrompt(activePrompt.id);
+              }}
+              className="shrink-0 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl text-muted/75 hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
 
-        {/* Generous, immediately editable journal surface — first tap places cursor */}
+        {/* Immediately editable warm pill composer with inline circular burgundy mic */}
         <div
-          className="px-4 pt-3 pb-2 cursor-text"
+          className={`flex items-end gap-2 rounded-2xl border transition-colors cursor-text px-3.5 py-2 ${
+            expanded
+              ? "bg-background border-accent/45"
+              : "bg-[var(--surface-subtle)]/90 border-border/55 hover:border-border"
+          }`}
           onClick={() => textareaRef.current?.focus()}
         >
           <textarea
             ref={textareaRef}
-            rows={2}
+            rows={expanded ? 2 : 1}
             value={text}
+            onFocus={() => setFocused(true)}
+            onBlur={() => {
+              if (!text.trim()) setFocused(false);
+            }}
             onChange={(e) => {
               const nextVal = e.target.value;
               if (text.trim().length === 0 && nextVal.trim().length > 0) {
@@ -484,113 +506,136 @@ export function WritingSurface({
             placeholder={
               listening
                 ? "Listening…"
-                : "Write a line, a memory, a reminder, or an update…"
+                : "A few words are enough…"
             }
             disabled={savingPhase !== "idle"}
             aria-label="Write a note or update"
-            className="w-full min-h-[64px] resize-none bg-transparent font-serif text-[16px] leading-relaxed text-foreground placeholder:font-sans placeholder:text-[14.5px] placeholder:text-muted/70 outline-none"
+            className={`w-full resize-none bg-transparent text-[16px] leading-relaxed text-foreground placeholder:text-muted/80 outline-none py-1 ${
+              expanded ? "min-h-[56px]" : "min-h-[32px]"
+            }`}
           />
-        </div>
-
-        {/* Clean unobtrusive action bar — always reachable, >= 44px touch targets */}
-        <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1 border-t border-border/40">
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => setPrivacyOpen((v) => !v)}
-              disabled={savingPhase !== "idle"}
-              aria-expanded={privacyOpen}
-              aria-label="Privacy options"
-              title="Privacy options (save without AI, keep off Home)"
-              className={`min-h-[40px] min-w-[40px] inline-flex items-center justify-center gap-1 rounded-xl px-2 text-xs font-medium transition-colors cursor-pointer ${
-                activePrivacyCount > 0 || privacyOpen
-                  ? "bg-[var(--accent-soft)] text-accent"
-                  : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
-              }`}
-            >
-              {skipAi ? <Lock size={15} /> : <Shield size={15} />}
-              {activePrivacyCount > 0 && <span>{activePrivacyCount}</span>}
-            </button>
-
-            <label
-              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
-              title="Attach a .txt or .md file"
-            >
-              <Paperclip size={16} />
-              <input
-                type="file"
-                disabled={savingPhase !== "idle"}
-                aria-label="Attach text file"
-                className="sr-only"
-                accept=".txt,.md,text/plain,text/markdown"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!file) return;
-                  if (file.size > 16000 || !/\.(txt|md)$/i.test(file.name)) {
-                    setError("Choose a .txt or .md file under 16 KB.");
-                    return;
-                  }
-                  try {
-                    const content = await file.text();
-                    setText((prev) => [prev.trim(), content.trim()].filter(Boolean).join("\n"));
-                    requestAnimationFrame(() => resizeTextarea(textareaRef.current));
-                  } catch {
-                    setError("Could not read this file.");
-                  }
-                }}
-              />
-            </label>
-
-            <button
-              type="button"
-              onClick={toggleVoice}
-              disabled={savingPhase !== "idle"}
-              aria-label={listening ? "Stop voice input" : "Start voice dictation"}
-              aria-pressed={listening}
-              title={
-                !speechSupported
-                  ? "Voice dictation unavailable in this browser"
-                  : listening
-                    ? "Stop listening"
-                    : "Dictate a note"
-              }
-              className={`min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                listening
-                  ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
-                  : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
-              }`}
-            >
-              {listening ? <MicOff size={16} /> : <Mic size={16} />}
-            </button>
-
-            {/* Keep confirmation & correction reachable after transient feedback is dismissed */}
-            {!receipt && lastReceipt && (
-              <button
-                type="button"
-                onClick={() => setShowLastReceipt((v) => !v)}
-                className="ml-1 min-h-[36px] rounded-xl px-2.5 text-[11.5px] text-muted hover:text-accent transition-colors cursor-pointer"
-              >
-                {showLastReceipt ? "Hide last saved" : "Last saved"}
-              </button>
-            )}
-          </div>
 
           <button
-            type="submit"
-            disabled={savingPhase !== "idle" || !text.trim()}
-            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-accent px-4.5 py-2 text-sm font-semibold text-white dark:text-background transition-opacity disabled:opacity-40 cursor-pointer shrink-0"
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleVoice();
+            }}
+            disabled={savingPhase !== "idle"}
+            aria-label={listening ? "Stop voice input" : "Start voice dictation"}
+            aria-pressed={listening}
+            title={
+              !speechSupported
+                ? "Voice dictation unavailable in this browser"
+                : listening
+                  ? "Stop listening"
+                  : "Dictate a note"
+            }
+            className={`shrink-0 h-11 w-11 inline-flex items-center justify-center rounded-full transition-transform active:scale-95 cursor-pointer ${
+              listening
+                ? "bg-rose-600 text-white shadow-md"
+                : "bg-accent text-white dark:text-background shadow-sm hover:opacity-95"
+            }`}
           >
-            {savingPhase !== "idle" && <Loader2 size={14} className="animate-spin" />}
-            <span>
-              {savingPhase === "saving"
-                ? "Saving…"
-                : savingPhase === "organizing"
-                  ? "Organizing…"
-                  : "Save"}
-            </span>
+            {listening ? <MicOff size={18} /> : <Mic size={18} />}
           </button>
         </div>
+
+        {/* Expandable action row — always visible on focus, typing, or standalone capture */}
+        {expanded && (
+          <div className="flex items-center justify-between gap-2 pt-2.5 mt-1">
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => setPrivacyOpen((v) => !v)}
+                disabled={savingPhase !== "idle"}
+                aria-expanded={privacyOpen}
+                aria-label="Privacy options"
+                title="Privacy options (save without AI, keep off Home)"
+                className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1 rounded-xl px-2 text-xs font-medium transition-colors cursor-pointer ${
+                  activePrivacyCount > 0 || privacyOpen
+                    ? "bg-[var(--accent-soft)] text-accent"
+                    : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
+                }`}
+              >
+                {skipAi ? <Lock size={15} /> : <Shield size={15} />}
+                {activePrivacyCount > 0 && <span>{activePrivacyCount}</span>}
+              </button>
+
+              <label
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                title="Attach a .txt or .md file"
+              >
+                <Paperclip size={16} />
+                <input
+                  type="file"
+                  disabled={savingPhase !== "idle"}
+                  aria-label="Attach text file"
+                  className="sr-only"
+                  accept=".txt,.md,text/plain,text/markdown"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    if (file.size > 16000 || !/\.(txt|md)$/i.test(file.name)) {
+                      setError("Choose a .txt or .md file under 16 KB.");
+                      return;
+                    }
+                    try {
+                      const content = await file.text();
+                      setText((prev) => [prev.trim(), content.trim()].filter(Boolean).join("\n"));
+                      setFocused(true);
+                      requestAnimationFrame(() => resizeTextarea(textareaRef.current));
+                    } catch {
+                      setError("Could not read this file.");
+                    }
+                  }}
+                />
+              </label>
+
+              {!receipt && lastReceipt && (
+                <button
+                  type="button"
+                  onClick={() => setShowLastReceipt((v) => !v)}
+                  className="ml-1 min-h-[40px] rounded-xl px-2.5 text-xs text-muted hover:text-accent transition-colors cursor-pointer"
+                >
+                  {showLastReceipt ? "Hide last saved" : "Last saved"}
+                </button>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingPhase !== "idle" || !text.trim()}
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background transition-opacity disabled:opacity-40 cursor-pointer shrink-0"
+            >
+              {savingPhase === "saving" ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" /> Saving…
+                </>
+              ) : savingPhase === "organizing" ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" /> Organizing…
+                </>
+              ) : (
+                "Save"
+              )}
+            </button>
+          </div>
+        )}
+
+        {/* Quiet Last-saved recall link even while composer is collapsed */}
+        {!expanded && !receipt && lastReceipt && (
+          <div className="flex justify-end pt-1.5">
+            <button
+              type="button"
+              onClick={() => setShowLastReceipt((v) => !v)}
+              className="text-xs text-muted hover:text-accent transition-colors cursor-pointer"
+            >
+              {showLastReceipt ? "Hide last saved" : "Last saved"}
+            </button>
+          </div>
+        )}
 
         {/* Collapsible privacy controls */}
         {privacyOpen && (

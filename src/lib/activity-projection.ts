@@ -210,16 +210,24 @@ function formatPlanBlockShort(block: PlannedTimeBlock, timezone: string): string
   }
 }
 
+const projDtfCache = new Map<string, Intl.DateTimeFormat>();
+
 export function localDateKeyForTz(isoOrDate: string | Date, timezone: string): string {
   const dt = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
   if (!Number.isFinite(dt.getTime())) return String(isoOrDate).slice(0, 10);
   try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: timezone || "UTC",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(dt);
+    const tz = timezone || "UTC";
+    let fmt = projDtfCache.get(`d:${tz}`);
+    if (!fmt) {
+      fmt = new Intl.DateTimeFormat("en-CA", {
+        timeZone: tz,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      });
+      projDtfCache.set(`d:${tz}`, fmt);
+    }
+    return fmt.format(dt);
   } catch {
     return dt.toISOString().slice(0, 10);
   }
@@ -229,11 +237,17 @@ function formatTimeShort(iso: string, timezone: string): string {
   const dt = new Date(iso);
   if (!Number.isFinite(dt.getTime())) return "";
   try {
-    return new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone || "UTC",
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(dt);
+    const tz = timezone || "UTC";
+    let fmt = projDtfCache.get(`t:${tz}`);
+    if (!fmt) {
+      fmt = new Intl.DateTimeFormat("en-US", {
+        timeZone: tz,
+        hour: "numeric",
+        minute: "2-digit",
+      });
+      projDtfCache.set(`t:${tz}`, fmt);
+    }
+    return fmt.format(dt);
   } catch {
     return "";
   }

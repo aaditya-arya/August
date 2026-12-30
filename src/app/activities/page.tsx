@@ -1,56 +1,76 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  Activity,
   Archive,
   ArrowDownCircle,
+  ArrowRight,
   ArrowUpCircle,
+  Bell,
   CheckCircle2,
+  ChevronRight,
+  Clapperboard,
+  LayoutGrid,
+  List,
   Loader2,
+  Moon,
   MoreHorizontal,
   Pause,
+  Pencil,
   Pin,
   Play,
+  Plus,
+  Search,
+  X,
 } from "lucide-react";
 import { useBoard } from "@/components/WorkBoard";
+import { openGlobalCapture } from "@/components/FloatingCapture";
+import { ReminderSheet } from "@/components/ReminderSheet";
 import {
-  WorkspaceIconPicker,
-  type WorkspaceIconSelection,
-} from "@/components/WorkspaceIconPicker";
+  getWorkspaceTintStyle,
+  resolveWorkspaceMotif,
+  WorkspaceArtPicker,
+  WorkspaceArtThumb,
+  WorkspaceMiniature,
+} from "@/components/WorkspaceArt";
 import { runUniverseAction, useActivities } from "@/lib/use-activity-hub";
 import { useTasks } from "@/lib/use-tasks";
 import {
+  extractSetupSteps,
   matchLinkedTasksForActivity,
   resolveWorkspaceCapabilities,
   summarizeWorkspaceProgress,
   type WorkspaceCapabilityInput,
 } from "@/lib/workspace-capabilities";
 import { projectActivityState } from "@/lib/activity-projection";
+import { buildPracticeGardenModel } from "@/lib/practice-workspace";
+import {
+  evaluateDailyReminderState,
+  type DailyReminderSummary,
+  type ReminderHistoryEntryLike,
+  type ReminderOccurrenceOverride,
+  type ReminderSchedule,
+} from "@/lib/reminders";
 import {
   formatWorkspaceDisplayTitle,
-  resolveWorkspaceIdentityMap,
+  type WorkspaceCoverTheme,
 } from "@/lib/workspace-identity";
-import {
-  resolveWorkspaceMotif,
-  WorkspaceArtThumb,
-} from "@/components/WorkspaceArt";
 import type { ActivitySummary } from "@august/shared";
 
-const VIEWS = [
+const FILTERS = [
   ["active", "Active"],
-  ["paused", "Paused & Quiet"],
-  ["concluded", "Concluded & Archived"],
-  ["universe", "Everything in Universe"],
+  ["paused", "Paused"],
+  ["archived", "Archived"],
+  ["everything", "Everything"],
 ] as const;
 
-function formatGap(days: number | null) {
-  if (days === null) return "";
-  if (days === 0) return "Today";
-  if (days === 1) return "Yesterday";
-  return `${days}d ago`;
-}
+type FilterKey = (typeof FILTERS)[number][0];
+type LayoutMode = "gallery" | "list";
+
+const VIEW_STORAGE_KEY = "august-my-world-view";
+const STATE_STORAGE_KEY = "august-my-world-state";
+const PAGE_SIZE = 36;
 
 function toCapabilityInput(a: ActivitySummary): WorkspaceCapabilityInput {
   return {
@@ -76,14 +96,61 @@ function toCapabilityInput(a: ActivitySummary): WorkspaceCapabilityInput {
   };
 }
 
+function cleanHumanSummary(title: string, raw: string | null | undefined): string {
+  const s = (raw || "").replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  if (s.toLowerCase() === title.toLowerCase()) return "";
+  return s.replace(/\bfinite responsibility\b/gi, "to-do");
+}
+
 export default function ActivitiesPage() {
-  const [view, setView] = useState<(typeof VIEWS)[number][0]>("active");
   const { activities, loading, error, refresh } = useActivities(true);
   const { board } = useBoard();
   const { tasks } = useTasks();
+
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => {
+    if (typeof window === "undefined") return "gallery";
+    try {
+      return localStorage.getItem(VIEW_STORAGE_KEY) === "list" ? "list" : "gallery";
+    } catch {
+      return "gallery";
+    }
+  });
+  const [filter, setFilter] = useState<FilterKey>(() => {
+    if (typeof window === "undefined") return "active";
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(STATE_STORAGE_KEY) || "{}");
+      if (["active", "paused", "archived", "everything"].includes(saved.filter)) return saved.filter;
+    } catch {}
+    return "active";
+  });
+  const [searchQuery, setSearchQuery] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(STATE_STORAGE_KEY) || "{}");
+      return typeof saved.search === "string" ? saved.search : "";
+    } catch {
+      return "";
+    }
+  });
+  const [displayLimit, setDisplayLimit] = useState<number>(() => {
+    if (typeof window === "undefined") return PAGE_SIZE;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(STATE_STORAGE_KEY) || "{}");
+      return typeof saved.limit === "number" && saved.limit >= PAGE_SIZE ? saved.limit : PAGE_SIZE;
+    } catch {
+      return PAGE_SIZE;
+    }
+  });
+
   const [busyId, setBusyId] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [reminderActivityId, setReminderActivityId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [today] = useState(() => new Date());
+  const restoredScrollRef = useRef(false);
 
   const timezone = useMemo(() => {
     try {
@@ -93,46 +160,97 @@ export default function ActivitiesPage() {
     }
   }, []);
 
-  const identityMap = useMemo(
-    () => resolveWorkspaceIdentityMap(activities),
-    [activities],
-  );
-
-  const byId = useMemo(
-    () => new Map(activities.map((a) => [a.id, a])),
-    [activities],
-  );
-
-  async function updateWorkspaceIcon(id: string, patch: WorkspaceIconSelection) {
-    setBusyId(id);
+  // Persist gallery/list view choice across sessions
+  function changeLayoutMode(next: LayoutMode) {
+    setLayoutMode(next);
     try {
-      await runUniverseAction("activity_meta", id, JSON.stringify(patch));
-      refresh();
-    } finally {
-      setBusyId(null);
-    }
+      localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {}
   }
 
-  const visible = useMemo(() => {
+  // Persist filter/search/pagination & restore scroll position when returning from detail
+  useEffect(() => {
+    try {
+      const prev = JSON.parse(sessionStorage.getItem(STATE_STORAGE_KEY) || "{}");
+      sessionStorage.setItem(
+        STATE_STORAGE_KEY,
+        JSON.stringify({ ...prev, filter, search: searchQuery, limit: displayLimit }),
+      );
+    } catch {}
+  }, [filter, searchQuery, displayLimit]);
+
+  useEffect(() => {
+    if (loading || restoredScrollRef.current) return;
+    restoredScrollRef.current = true;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(STATE_STORAGE_KEY) || "{}");
+      if (typeof saved.scrollY === "number" && saved.scrollY > 0) {
+        const scroller = document.getElementById("journal-content");
+        if (scroller && scroller.scrollHeight > scroller.clientHeight + 40) {
+          scroller.scrollTop = saved.scrollY;
+        } else {
+          window.scrollTo(0, saved.scrollY);
+        }
+      }
+    } catch {}
+  }, [loading]);
+
+  function rememberScrollBeforeNav() {
+    try {
+      const scroller = document.getElementById("journal-content");
+      const scrollY =
+        scroller && scroller.scrollHeight > scroller.clientHeight + 40
+          ? scroller.scrollTop
+          : window.scrollY;
+      const prev = JSON.parse(sessionStorage.getItem(STATE_STORAGE_KEY) || "{}");
+      sessionStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({ ...prev, scrollY }));
+    } catch {}
+  }
+
+  const byId = useMemo(() => new Map(activities.map((a) => [a.id, a])), [activities]);
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return activities
       .filter((a) => {
-        if (view === "universe") return a.lifecycle !== "archived";
-        if (view === "concluded") return a.lifecycle === "concluded" || a.lifecycle === "archived";
-        if (view === "paused")
-          return a.eligibility.eligible && (a.lifecycle === "paused" || a.lifecycle === "dormant");
-        const capRes = resolveWorkspaceCapabilities(toCapabilityInput(a), {
-          boardItems: board.items,
-          explicitFlow: board.flows[a.id],
-        });
-        if (capRes.primaryLayout === "memory_only") return false;
-        return (
-          ((a.eligibility.eligible && a.eligibility.tier !== "finite_task") ||
-            board.items.some((w) => w.project === a.id)) &&
-          a.lifecycle !== "paused" &&
-          a.lifecycle !== "dormant" &&
-          a.lifecycle !== "concluded" &&
-          a.lifecycle !== "archived"
-        );
+        if (filter === "everything") {
+          if (a.lifecycle === "archived") return false;
+        } else if (filter === "archived") {
+          if (a.lifecycle !== "concluded" && a.lifecycle !== "archived") return false;
+        } else if (filter === "paused") {
+          if (!a.eligibility.eligible || (a.lifecycle !== "paused" && a.lifecycle !== "dormant")) {
+            return false;
+          }
+        } else {
+          // Active
+          const capRes = resolveWorkspaceCapabilities(toCapabilityInput(a), {
+            boardItems: board.items,
+            explicitFlow: board.flows[a.id],
+          });
+          if (capRes.primaryLayout === "memory_only") return false;
+          if (
+            !(
+              (a.eligibility.eligible && a.eligibility.tier !== "finite_task") ||
+              a.priority === "high" ||
+              Boolean(a.dueAt) ||
+              board.items.some((w) => w.project === a.id)
+            )
+          ) {
+            return false;
+          }
+          if (
+            a.lifecycle === "paused" ||
+            a.lifecycle === "dormant" ||
+            a.lifecycle === "concluded" ||
+            a.lifecycle === "archived"
+          ) {
+            return false;
+          }
+        }
+
+        if (!q) return true;
+        const hay = `${a.name} ${a.readableSummary || ""} ${a.currentState || ""} ${(a.paths || []).flat().join(" ")}`.toLowerCase();
+        return hay.includes(q);
       })
       .sort((a, b) => {
         if (Number(b.pinned) !== Number(a.pinned)) return Number(b.pinned) - Number(a.pinned);
@@ -141,16 +259,18 @@ export default function ActivitiesPage() {
         if (ao !== bo) return ao - bo;
         return b.relevanceScore - a.relevanceScore || b.lastInvolvedAt.localeCompare(a.lastInvolvedAt);
       });
-  }, [activities, view, board.items, board.flows]);
+  }, [activities, filter, searchQuery, board.items, board.flows]);
 
   const pinnedList = useMemo(
-    () => (view === "active" ? visible.filter((a) => a.pinned) : []),
-    [visible, view],
+    () => (filter === "active" && !searchQuery.trim() ? filtered.filter((a) => a.pinned) : []),
+    [filtered, filter, searchQuery],
   );
-  const otherList = useMemo(
-    () => (view === "active" ? visible.filter((a) => !a.pinned) : visible),
-    [visible, view],
+  const mainList = useMemo(
+    () => (filter === "active" && !searchQuery.trim() ? filtered.filter((a) => !a.pinned) : filtered),
+    [filtered, filter, searchQuery],
   );
+  const visibleMain = useMemo(() => mainList.slice(0, displayLimit), [mainList, displayLimit]);
+  const remainingCount = Math.max(0, mainList.length - visibleMain.length);
 
   async function act(
     action: "pin" | "unpin" | "pause" | "resume" | "archive" | "conclude" | "promote" | "demote",
@@ -166,7 +286,47 @@ export default function ActivitiesPage() {
     }
   }
 
-  function renderRow(a: ActivitySummary, idx: number, list: ActivitySummary[]) {
+  async function saveRename(id: string) {
+    const clean = renameDraft.trim();
+    setRenamingId(null);
+    if (!clean) return;
+    setBusyId(id);
+    try {
+      await runUniverseAction("rename", id, clean);
+      refresh();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function updateArt(id: string, coverTheme: WorkspaceCoverTheme) {
+    setBusyId(id);
+    try {
+      await runUniverseAction("activity_meta", id, JSON.stringify({ coverTheme }));
+      refresh();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const activeReminderSummary: DailyReminderSummary | null = useMemo(() => {
+    if (!reminderActivityId) return null;
+    const actObj = byId.get(reminderActivityId);
+    if (!actObj) return null;
+    return evaluateDailyReminderState({
+      activityId: actObj.id,
+      activityName: formatWorkspaceDisplayTitle(actObj.name),
+      recurrencePreference: actObj.recurrencePreference,
+      history: (actObj.history || []) as ReminderHistoryEntryLike[],
+      storedSchedule: (actObj.reminderSchedule as ReminderSchedule | null | undefined) || null,
+      occurrenceOverrides: (actObj.reminderOccurrences as ReminderOccurrenceOverride[] | undefined) || [],
+      now: today,
+      timezone,
+    });
+  }, [reminderActivityId, byId, today, timezone]);
+
+  function computeCardModel(a: ActivitySummary) {
+    const title = formatWorkspaceDisplayTitle(a.name);
     const capInput = toCapabilityInput(a);
     const projectWork = board.items.filter((w) => w.project === a.id);
     const linkedTasks = matchLinkedTasksForActivity(capInput, tasks);
@@ -180,180 +340,170 @@ export default function ActivitiesPage() {
       childActivities,
       explicitFlow: board.flows[a.id],
     });
-    const projection = projectActivityState(a, {
-      workItems: board.items,
-      linkedTasks: linkedFullTasks,
-      childActivities,
-      explicitFlow: board.flows[a.id],
-      timezone,
-      now: today,
-    });
-    const snapshot = summarizeWorkspaceProgress(capInput, {
-      resolution,
-      workItems: projectWork,
-      linkedTasks,
-      childActivities,
-      timezone,
-      now: today,
-    });
-    const unifiedStatusLine =
-      resolution.primaryLayout === "responsibility" || resolution.primaryLayout === "memory_only"
-        ? [projection.headline, projection.subline].filter(Boolean).join(" · ") || snapshot.statusLine
-        : snapshot.statusLine;
-
-    const badgeCls =
-      snapshot.tone === "sage"
-        ? "bg-[var(--sage-soft)] text-[var(--sage-ink)]"
-        : snapshot.tone === "amber"
-          ? "bg-amber-500/12 text-amber-700 dark:text-amber-300"
-          : snapshot.tone === "accent"
-            ? "bg-[var(--accent-soft)] text-accent"
-            : "bg-[var(--surface-subtle)] text-muted";
-
     const motif = resolveWorkspaceMotif({
+      id: a.id,
       layout: resolution.primaryLayout,
-      objective: resolution.objective,
-      name: a.name,
+      objectiveHint: a.objectiveHint,
+      nature: a.nature,
+      name: title,
       kind: a.kind,
       coverTheme: a.coverTheme,
     });
-    const emoji = identityMap.get(a.id)?.emoji || null;
+    const projection = projectActivityState(a, {
+      linkedTasks: linkedFullTasks,
+      workItems: projectWork,
+      childActivities,
+      explicitFlow: board.flows[a.id],
+      now: today,
+      timezone,
+    });
 
+    // Derive ONE precise grounded current fact + ONE best action (never repeating title!)
+    let factLine = "";
+    let actionLabel = "Open";
+    let actionKind: "detail" | "reminder" = "detail";
+    let practiceDots: Array<{ key: string; status: string }> | null = null;
+    let linkedChildLabel: string | null = null;
+
+    if (resolution.primaryLayout === "practice") {
+      const rem = evaluateDailyReminderState({
+        activityId: a.id,
+        activityName: title,
+        recurrencePreference: a.recurrencePreference,
+        history: (a.history || []) as ReminderHistoryEntryLike[],
+        storedSchedule: (a.reminderSchedule as ReminderSchedule | null | undefined) || null,
+        occurrenceOverrides: (a.reminderOccurrences as ReminderOccurrenceOverride[] | undefined) || [],
+        now: today,
+        timezone,
+      });
+      const garden = buildPracticeGardenModel(capInput, { now: today, timezone, monthOffset: 0 });
+      practiceDots = garden.weekCells.map((c) => ({ key: c.dateKey, status: c.status }));
+
+      if (garden.restedToday || garden.notDoneToday) {
+        factLine = "Taking today off";
+        actionLabel = "Change";
+      } else if (rem.dueOccurrence) {
+        factLine = rem.statusLine;
+        actionLabel = "Log session";
+      } else if (rem.needsTimeSelection) {
+        factLine =
+          garden.totalSessions > 0
+            ? `${garden.totalSessions} ${garden.totalSessions === 1 ? "session" : "sessions"} recorded`
+            : rem.frequencyLabel || "Ready to start";
+        actionLabel = "Set reminder times";
+        actionKind = "reminder";
+      } else if (rem.schedule?.status === "active" && rem.bellLabel) {
+        factLine = rem.statusLine;
+        actionLabel = rem.bellLabel;
+        actionKind = "reminder";
+      } else if (garden.totalSessions > 0) {
+        factLine = `${garden.totalSessions} ${garden.totalSessions === 1 ? "session" : "sessions"} across ${garden.distinctPracticeDays} ${garden.distinctPracticeDays === 1 ? "day" : "days"}`;
+        actionLabel = garden.practisedToday ? "View log" : "Check in";
+      } else {
+        factLine = cleanHumanSummary(title, garden.intention.frequencyLabel) || "No sessions logged yet";
+        actionLabel = "Set reminder times";
+        actionKind = "reminder";
+      }
+    } else if (resolution.primaryLayout === "setup") {
+      const steps = extractSetupSteps(capInput, linkedFullTasks, childActivities);
+      const nextStep = steps.find((s) => !s.completed);
+      factLine = nextStep
+        ? `Next · ${nextStep.title}`
+        : steps.length > 0
+          ? `${steps.filter((s) => s.completed).length} of ${steps.length} steps complete`
+          : cleanHumanSummary(title, projection.headline) || "Ready to continue";
+      actionLabel = "Continue";
+
+      // Surface linked child idea (e.g. "Showcase video idea") cleanly on its parent project card!
+      const ideaChild = childActivities.find((c) => c.lifecycle !== "archived");
+      if (ideaChild) {
+        linkedChildLabel = formatWorkspaceDisplayTitle(ideaChild.name);
+      }
+    } else if (resolution.primaryLayout === "responsibility") {
+      factLine =
+        cleanHumanSummary(title, projection.headline) ||
+        cleanHumanSummary(title, a.readableSummary) ||
+        "Ready to review";
+      actionLabel = projection.primaryAction.label || "Open";
+    } else {
+      const snap = summarizeWorkspaceProgress(capInput, {
+        resolution,
+        workItems: projectWork,
+        linkedTasks,
+        childActivities,
+        timezone,
+        now: today,
+      });
+      const awaiting = projectWork.find((w) => w.state === "Awaiting verification");
+      if (awaiting) {
+        factLine = `Pending check · ${awaiting.title}`;
+        actionLabel = "Verify";
+      } else {
+        factLine =
+          cleanHumanSummary(title, snap.statusLine) ||
+          cleanHumanSummary(title, a.currentState) ||
+          cleanHumanSummary(title, a.readableSummary) ||
+          "Open workspace";
+        actionLabel = "Continue";
+      }
+    }
+
+    return {
+      title,
+      motif,
+      factLine,
+      actionLabel,
+      actionKind,
+      practiceDots,
+      linkedChildLabel,
+    };
+  }
+
+  function renderOptionsMenu(a: ActivitySummary, title: string) {
     return (
-      <div
-        key={a.id}
-        className="relative py-4 flex items-center justify-between gap-4 group"
-      >
-        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-          <WorkspaceArtThumb motif={motif} emoji={emoji} size={42} />
-          <WorkspaceIconPicker
-            activity={a}
-            resolved={identityMap.get(a.id)}
-            size={18}
-            compact
-            disabled={busyId === a.id}
-            onSelect={(patch) => updateWorkspaceIcon(a.id, patch)}
-          />
-          <Link
-            href={`/activities/${encodeURIComponent(a.id)}`}
-            className="min-w-0 flex-1"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-[16px] font-semibold text-foreground group-hover:text-accent transition-colors truncate">
-                {formatWorkspaceDisplayTitle(a.name)}
-              </span>
-              {a.lifecycle !== "active" && a.lifecycle !== "ongoing" as string && (
-                <span className="rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] capitalize text-muted shrink-0">
-                  {a.lifecycle}
-                </span>
-              )}
-              {snapshot.badgeText && (
-                <span className={`hidden sm:inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium shrink-0 ${badgeCls}`}>
-                  {snapshot.badgeText}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-2.5 mt-0.5 min-w-0">
-              <p className="text-sm text-muted truncate">{unifiedStatusLine}</p>
-              {snapshot.progressFraction && snapshot.progressFraction.total > 0 && (
-                <div
-                  aria-hidden="true"
-                  className="hidden sm:block h-1.5 w-14 rounded-full bg-[var(--surface-subtle)] overflow-hidden shrink-0"
-                >
-                  <div
-                    className="h-full rounded-full bg-accent transition-[width] duration-300"
-                    style={{
-                      width: `${Math.round(
-                        (snapshot.progressFraction.done / snapshot.progressFraction.total) * 100,
-                      )}%`,
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-          </Link>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="hidden sm:inline text-xs text-muted mr-1 tabular-nums">
-            {formatGap(a.gapDays)}
-          </span>
-          <button
-            type="button"
-            disabled={busyId === a.id}
-            onClick={() => void act(a.pinned ? "unpin" : "pin", a.id)}
-            title={a.pinned ? "Unpin from sidebar" : "Pin to sidebar"}
-            aria-label={a.pinned ? `Unpin ${a.name}` : `Pin ${a.name}`}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${
-              a.pinned
-                ? "text-accent bg-[var(--accent-soft)]"
-                : "text-muted/60 hover:text-foreground hover:bg-[var(--surface-subtle)]"
-            }`}
-          >
-            <Pin size={14} />
-          </button>
-          <button
-            type="button"
-            aria-label={`Manage ${a.name}`}
-            disabled={busyId === a.id}
-            onClick={() => setOpenMenuId(openMenuId === a.id ? null : a.id)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
-          >
-            <MoreHorizontal size={16} />
-          </button>
-        </div>
+      <div className="relative shrink-0">
+        <button
+          type="button"
+          aria-label={`More options for ${title}`}
+          aria-expanded={openMenuId === a.id}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpenMenuId(openMenuId === a.id ? null : a.id);
+          }}
+          className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-muted hover:text-foreground hover:bg-surface/80 cursor-pointer"
+        >
+          <MoreHorizontal size={17} />
+        </button>
 
         {openMenuId === a.id && (
-          <div className="august-card absolute right-0 top-14 z-20 w-52 rounded-2xl p-1.5 space-y-0.5 text-sm shadow-lg">
+          <div
+            role="menu"
+            className="august-card absolute right-0 top-11 z-40 w-56 rounded-2xl p-1.5 space-y-0.5 text-sm shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenuId(null);
+                setRenameDraft(title);
+                setRenamingId(a.id);
+              }}
+              className="w-full min-h-[40px] flex items-center gap-2 rounded-xl px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+            >
+              <Pencil size={14} /> Rename
+            </button>
             <button
               type="button"
               onClick={() => void act(a.pinned ? "unpin" : "pin", a.id)}
-              className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+              className="w-full min-h-[40px] flex items-center gap-2 rounded-xl px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
             >
               <Pin size={14} /> {a.pinned ? "Unpin from sidebar" : "Pin to sidebar"}
             </button>
-            {idx > 0 && (
-              <button
-                type="button"
-                onClick={async () => {
-                  setBusyId(a.id);
-                  setOpenMenuId(null);
-                  try {
-                    await runUniverseAction("reorder", a.id, String(Math.max(0, idx - 1)));
-                    await runUniverseAction("reorder", list[idx - 1].id, String(idx));
-                    refresh();
-                  } finally {
-                    setBusyId(null);
-                  }
-                }}
-                className="w-full text-left rounded-lg px-3 py-2 text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
-              >
-                Move up
-              </button>
-            )}
-            {idx < list.length - 1 && (
-              <button
-                type="button"
-                onClick={async () => {
-                  setBusyId(a.id);
-                  setOpenMenuId(null);
-                  try {
-                    await runUniverseAction("reorder", a.id, String(idx + 1));
-                    await runUniverseAction("reorder", list[idx + 1].id, String(idx));
-                    refresh();
-                  } finally {
-                    setBusyId(null);
-                  }
-                }}
-                className="w-full text-left rounded-lg px-3 py-2 text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
-              >
-                Move down
-              </button>
-            )}
             <button
               type="button"
               onClick={() => void act(a.eligibility.eligible ? "demote" : "promote", a.id)}
-              className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+              className="w-full min-h-[40px] flex items-center gap-2 rounded-xl px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
             >
               {a.eligibility.eligible ? (
                 <>
@@ -361,7 +511,7 @@ export default function ActivitiesPage() {
                 </>
               ) : (
                 <>
-                  <ArrowUpCircle size={14} /> Show as active workspace
+                  <ArrowUpCircle size={14} /> Show in Active
                 </>
               )}
             </button>
@@ -369,7 +519,7 @@ export default function ActivitiesPage() {
               <button
                 type="button"
                 onClick={() => void act("resume", a.id)}
-                className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                className="w-full min-h-[40px] flex items-center gap-2 rounded-xl px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
               >
                 <Play size={14} /> Resume
               </button>
@@ -377,7 +527,7 @@ export default function ActivitiesPage() {
               <button
                 type="button"
                 onClick={() => void act("pause", a.id)}
-                className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                className="w-full min-h-[40px] flex items-center gap-2 rounded-xl px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
               >
                 <Pause size={14} /> Pause for now
               </button>
@@ -386,7 +536,7 @@ export default function ActivitiesPage() {
               <button
                 type="button"
                 onClick={() => void act("conclude", a.id)}
-                className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                className="w-full min-h-[40px] flex items-center gap-2 rounded-xl px-3 py-2 text-left text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
               >
                 <CheckCircle2 size={14} /> Mark concluded
               </button>
@@ -395,7 +545,7 @@ export default function ActivitiesPage() {
               <button
                 type="button"
                 onClick={() => void act("archive", a.id)}
-                className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                className="w-full min-h-[40px] flex items-center gap-2 rounded-xl px-3 py-2 text-left text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
               >
                 <Archive size={14} /> Archive
               </button>
@@ -406,28 +556,277 @@ export default function ActivitiesPage() {
     );
   }
 
+  function renderGalleryCard(a: ActivitySummary) {
+    const model = computeCardModel(a);
+    const href = `/activities/${encodeURIComponent(a.id)}`;
+    const isBusy = busyId === a.id;
+
+    return (
+      <article
+        key={a.id}
+        data-testid={`world-card-${a.id}`}
+        style={getWorkspaceTintStyle(model.motif)}
+        className={`relative rounded-[24px] p-5 border border-border/45 shadow-[var(--paper-shadow)] flex flex-col justify-between gap-3 transition-opacity ${
+          isBusy ? "opacity-60" : ""
+        }`}
+      >
+        <div className="flex items-center justify-between gap-3">
+          {/* Left 2/3: Title, grounded fact, optional 7-day dots, clear action */}
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex items-start justify-between gap-1">
+              {renamingId === a.id ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void saveRename(a.id);
+                  }}
+                  className="flex-1"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={renameDraft}
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    onBlur={() => void saveRename(a.id)}
+                    maxLength={80}
+                    className="w-full text-lg font-serif font-semibold text-foreground bg-surface/90 rounded-lg px-2 py-1 border border-accent outline-none"
+                  />
+                </form>
+              ) : (
+                <Link
+                  href={href}
+                  onClick={rememberScrollBeforeNav}
+                  className="text-[20px] sm:text-[22px] font-serif font-semibold text-foreground hover:text-accent transition-colors leading-snug line-clamp-2"
+                >
+                  {model.title}
+                </Link>
+              )}
+              {renderOptionsMenu(a, model.title)}
+            </div>
+
+            <p className="text-[14px] text-foreground/80 leading-snug line-clamp-2">
+              {model.factLine}
+            </p>
+
+            {/* Real 7-day practice dots when applicable (never fabricated!) */}
+            {model.practiceDots && (
+              <div className="flex items-center gap-1.5 pt-0.5" aria-label="Past 7 days">
+                {model.practiceDots.map((d) =>
+                  d.status === "rest" ? (
+                    <Moon key={d.key} size={13} className="text-foreground/75 fill-foreground/75" aria-label="Rest day" />
+                  ) : (
+                    <span
+                      key={d.key}
+                      className={`h-2 w-2 rounded-full ${
+                        d.status === "practised" || d.status === "partial"
+                          ? "bg-accent"
+                          : "bg-foreground/22"
+                      }`}
+                    />
+                  ),
+                )}
+              </div>
+            )}
+
+            {/* Accessible action target distinct from the title link */}
+            <div className="pt-1 flex flex-wrap items-center gap-2">
+              {model.actionKind === "reminder" ? (
+                <button
+                  type="button"
+                  onClick={() => setReminderActivityId(a.id)}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 text-sm font-semibold text-foreground hover:text-accent transition-colors cursor-pointer"
+                >
+                  <Bell size={15} className="text-foreground/80" />
+                  <span>{model.actionLabel}</span>
+                  <ChevronRight size={14} className="opacity-70" />
+                </button>
+              ) : (
+                <Link
+                  href={href}
+                  onClick={rememberScrollBeforeNav}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 text-sm font-semibold text-foreground underline underline-offset-4 decoration-foreground/35 hover:text-accent hover:decoration-accent transition-colors"
+                >
+                  <span>{model.actionLabel}</span>
+                  <ArrowRight size={14} />
+                </Link>
+              )}
+            </div>
+
+            {model.linkedChildLabel && (
+              <Link
+                href={href}
+                onClick={rememberScrollBeforeNav}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground/75 hover:text-accent pt-0.5"
+              >
+                <Clapperboard size={13} className="shrink-0 text-accent/80" />
+                <span className="truncate">{model.linkedChildLabel}</span>
+              </Link>
+            )}
+          </div>
+
+          {/* Right ~1/3: Substantial tactile transparent WebP miniature (click to change/remove/reset!) */}
+          <div className="shrink-0 self-center">
+            <WorkspaceArtPicker
+              activityName={model.title}
+              currentMotif={model.motif}
+              coverTheme={a.coverTheme}
+              align="right"
+              disabled={isBusy}
+              onChangeCoverTheme={(next) => updateArt(a.id, next)}
+              trigger={
+                a.coverTheme === "none" ? (
+                  <span className="min-h-[44px] inline-flex items-center rounded-xl border border-dashed border-border/80 bg-surface/65 px-2.5 text-[11px] font-medium text-muted hover:text-foreground">
+                    + Art
+                  </span>
+                ) : (
+                  <WorkspaceMiniature
+                    motif={model.motif}
+                    size={112}
+                    className="w-[88px] h-[88px] sm:w-[108px] sm:h-[108px]"
+                  />
+                )
+              }
+            />
+          </div>
+        </div>
+      </article>
+    );
+  }
+
+  function renderCompactRow(a: ActivitySummary) {
+    const model = computeCardModel(a);
+    const href = `/activities/${encodeURIComponent(a.id)}`;
+    const isBusy = busyId === a.id;
+
+    return (
+      <div
+        key={a.id}
+        data-testid={`world-row-${a.id}`}
+        className={`py-3.5 flex items-center justify-between gap-3 ${isBusy ? "opacity-60" : ""}`}
+      >
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          {a.coverTheme !== "none" && <WorkspaceArtThumb motif={model.motif} size={46} />}
+          <div className="min-w-0 flex-1">
+            {renamingId === a.id ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveRename(a.id);
+                }}
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  value={renameDraft}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  onBlur={() => void saveRename(a.id)}
+                  maxLength={80}
+                  className="w-full max-w-xs text-base font-serif font-semibold text-foreground bg-surface rounded-lg px-2 py-1 border border-accent outline-none"
+                />
+              </form>
+            ) : (
+              <Link
+                href={href}
+                onClick={rememberScrollBeforeNav}
+                className="text-[16px] font-serif font-semibold text-foreground hover:text-accent transition-colors block truncate"
+              >
+                {model.title}
+              </Link>
+            )}
+            <p className="text-xs sm:text-[13px] text-muted truncate">{model.factLine}</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {model.actionKind === "reminder" ? (
+            <button
+              type="button"
+              onClick={() => setReminderActivityId(a.id)}
+              className="min-h-[40px] inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3.5 py-1.5 text-xs font-semibold text-accent hover:bg-accent hover:text-white dark:hover:text-background transition-colors cursor-pointer"
+            >
+              <Bell size={12} /> {model.actionLabel}
+            </button>
+          ) : (
+            <Link
+              href={href}
+              onClick={rememberScrollBeforeNav}
+              className="min-h-[40px] inline-flex items-center gap-1 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-semibold text-foreground hover:border-accent/50 hover:text-accent transition-colors"
+            >
+              {model.actionLabel}
+            </Link>
+          )}
+          {renderOptionsMenu(a, model.title)}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="mx-auto w-full max-w-[900px] px-6 py-8 md:px-10 md:py-11 space-y-8">
-      <header className="space-y-1">
-        <h1 className="text-3xl md:text-[42px] leading-tight font-serif font-medium text-foreground tracking-tight">
-          My World
-        </h1>
-        <p className="text-sm text-muted">
-          Everything you&apos;re pursuing, established automatically from your writing and updates.
-        </p>
+    <div
+      className="mx-auto w-full max-w-[1200px] px-4 py-5 sm:px-6 sm:py-7 md:px-10 md:py-9 space-y-6"
+      onClick={() => setOpenMenuId(null)}
+    >
+      {/* V2 Header: Editorial serif title + Gallery/List segmented switch */}
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-3xl sm:text-[42px] leading-tight font-serif font-semibold text-foreground tracking-tight">
+            My World
+          </h1>
+          <p className="text-sm text-muted">
+            Everything you’re tending, shaped automatically from your notes.
+          </p>
+        </div>
+
+        <div
+          role="group"
+          aria-label="View layout"
+          className="inline-flex items-center rounded-2xl border border-border bg-[var(--surface-subtle)] p-1"
+        >
+          <button
+            type="button"
+            aria-pressed={layoutMode === "gallery"}
+            aria-label="Gallery view"
+            onClick={() => changeLayoutMode("gallery")}
+            className={`min-h-[40px] min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors cursor-pointer ${
+              layoutMode === "gallery"
+                ? "bg-[var(--accent-soft)] text-accent shadow-xs"
+                : "text-muted hover:text-foreground"
+            }`}
+          >
+            <LayoutGrid size={16} />
+            <span className="hidden sm:inline">Gallery</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={layoutMode === "list"}
+            aria-label="Compact list view"
+            onClick={() => changeLayoutMode("list")}
+            className={`min-h-[40px] min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors cursor-pointer ${
+              layoutMode === "list"
+                ? "bg-[var(--accent-soft)] text-accent shadow-xs"
+                : "text-muted hover:text-foreground"
+            }`}
+          >
+            <List size={16} />
+            <span className="hidden sm:inline">List</span>
+          </button>
+        </div>
       </header>
 
-      {/* Single clean filter strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Workspace filter">
-          {VIEWS.map(([val, label]) => (
+      {/* Single unified filter bar + fast search (no competing tabs, no manual Create workspace) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lifecycle filter">
+          {FILTERS.map(([val, label]) => (
             <button
               key={val}
               type="button"
-              aria-pressed={view === val}
-              onClick={() => setView(val)}
-              className={`rounded-xl px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
-                view === val
+              aria-pressed={filter === val}
+              onClick={() => {
+                setFilter(val);
+                setDisplayLimit(PAGE_SIZE);
+              }}
+              className={`min-h-[42px] rounded-full px-4 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
+                filter === val
                   ? "bg-[var(--accent-soft)] text-accent font-semibold"
                   : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
               }`}
@@ -436,59 +835,172 @@ export default function ActivitiesPage() {
             </button>
           ))}
         </div>
-        <Link
-          href="/universe"
-          className="text-xs font-medium text-muted hover:text-accent transition-colors"
-        >
-          Browse Universe collections →
-        </Link>
+
+        <div className="flex items-center gap-2.5">
+          <div className="relative flex-1 sm:w-64">
+            <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setDisplayLimit(PAGE_SIZE);
+              }}
+              placeholder="Search My World…"
+              aria-label="Search My World"
+              className="w-full min-h-[42px] rounded-full border border-border bg-surface pl-9 pr-8 py-1.5 text-[15px] text-foreground placeholder:text-muted/75 focus:border-accent outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-full text-muted hover:text-foreground cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <Link
+            href="/universe"
+            className="hidden md:inline-flex min-h-[42px] items-center text-xs font-medium text-muted hover:text-accent transition-colors shrink-0"
+          >
+            Collections →
+          </Link>
+        </div>
       </div>
+
+      {notice && (
+        <div
+          role="status"
+          className="rounded-2xl bg-[var(--sage-soft)] text-[var(--sage-ink)] px-4 py-3 text-sm font-medium flex items-center justify-between gap-2"
+        >
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="text-xs underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {error ? (
         <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
           {error}
         </p>
       ) : loading ? (
-        <p className="flex items-center gap-2 text-sm text-muted py-8">
-          <Loader2 size={16} className="animate-spin text-accent" /> Loading workspaces…
+        <p className="flex items-center gap-2 text-sm text-muted py-8" role="status">
+          <Loader2 size={16} className="animate-spin text-accent" /> Loading My World…
         </p>
-      ) : visible.length ? (
-        <div className="space-y-8">
+      ) : pinnedList.length > 0 || visibleMain.length > 0 ? (
+        <div className="space-y-7">
           {pinnedList.length > 0 && (
-            <section className="space-y-2">
+            <section className="space-y-3" aria-label="Pinned workspaces">
               <h2 className="text-xs font-semibold uppercase tracking-[0.1em] text-muted">
-                Pinned in sidebar
+                Pinned
               </h2>
-              <div className="divide-y divide-border/70 border-y border-border/70">
-                {pinnedList.map((a, idx) => renderRow(a, idx, pinnedList))}
-              </div>
+              {layoutMode === "gallery" ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {pinnedList.map((a) => renderGalleryCard(a))}
+                </div>
+              ) : (
+                <div className="divide-y divide-border/65 rounded-[24px] border border-border/70 bg-surface px-4 shadow-[var(--paper-shadow)]">
+                  {pinnedList.map((a) => renderCompactRow(a))}
+                </div>
+              )}
             </section>
           )}
 
-          {otherList.length > 0 && (
-            <section className="space-y-2">
+          {visibleMain.length > 0 && (
+            <section className="space-y-3" aria-label="Workspaces">
               {pinnedList.length > 0 && (
                 <h2 className="text-xs font-semibold uppercase tracking-[0.1em] text-muted">
-                  Active pursuits
+                  Active ({mainList.length})
                 </h2>
               )}
-              <div className="divide-y divide-border/70 border-y border-border/70">
-                {otherList.map((a, idx) => renderRow(a, idx, otherList))}
-              </div>
+              {layoutMode === "gallery" ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {visibleMain.map((a) => renderGalleryCard(a))}
+                </div>
+              ) : (
+                <div className="divide-y divide-border/65 rounded-[24px] border border-border/70 bg-surface px-4 shadow-[var(--paper-shadow)]">
+                  {visibleMain.map((a) => renderCompactRow(a))}
+                </div>
+              )}
+
+              {remainingCount > 0 && (
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setDisplayLimit((n) => n + PAGE_SIZE)}
+                    className="min-h-[44px] rounded-full border border-border bg-surface px-6 py-2 text-sm font-medium text-foreground hover:border-accent/50 hover:text-accent transition-colors cursor-pointer"
+                  >
+                    Show more ({remainingCount} remaining)
+                  </button>
+                </div>
+              )}
             </section>
           )}
         </div>
       ) : (
-        <div className="rounded-2xl border border-dashed border-border p-10 text-center text-sm text-muted flex flex-col items-center gap-3">
-          <Activity size={22} className="text-accent/70" />
-          <p>
-            Workspaces appear automatically as you write in{" "}
-            <Link href="/journal" className="text-accent hover:underline">
-              Journal
-            </Link>{" "}
-            or drop a note in Quick Capture.
-          </p>
+        <div className="rounded-[26px] border border-dashed border-border bg-surface/70 p-10 text-center space-y-4">
+          <div className="flex justify-center">
+            <WorkspaceMiniature motif="photos" size={88} />
+          </div>
+          <div className="space-y-1 max-w-md mx-auto">
+            <p className="text-lg font-serif font-medium text-foreground">
+              {searchQuery
+                ? `Nothing matched “${searchQuery}”`
+                : filter === "active"
+                  ? "Your world fills in as you write"
+                  : `Nothing in ${filter} right now`}
+            </p>
+            <p className="text-sm text-muted">
+              Write one line about a project, routine, form, or interest — August organizes it automatically without manual setup.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="min-h-[44px] rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background cursor-pointer"
+              >
+                Clear search
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={openGlobalCapture}
+                  className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background cursor-pointer"
+                >
+                  <Plus size={16} /> Write a line
+                </button>
+                <Link
+                  href="/journal"
+                  className="min-h-[44px] inline-flex items-center rounded-full border border-border bg-surface px-5 py-2 text-sm font-medium text-foreground hover:border-accent/50"
+                >
+                  Open Journal
+                </Link>
+              </>
+            )}
+          </div>
         </div>
+      )}
+
+      {/* Inline Reminder Sheet directly from My World cards */}
+      {activeReminderSummary && (
+        <ReminderSheet
+          summary={activeReminderSummary}
+          onSaved={(msg) => {
+            setNotice(msg);
+            refresh();
+          }}
+          onClose={() => setReminderActivityId(null)}
+        />
       )}
     </div>
   );

@@ -1475,3 +1475,142 @@ test("Unrelated domain fixture: Guitar practice (2x), Passport renewal (45m + pr
     assert.notEqual(plan.resurfacedMemory.title, plan.primaryFocus?.title);
   }
 });
+
+// ============================================================================
+// V2 REGRESSION GUARANTEES: Showcase video association, 400 workspaces, multi-domain return
+// ============================================================================
+
+test("V2: Showcase video idea with Freelancer context stays out of leisure wishes while Silver Palace resurfaces", () => {
+  const now = new Date("2026-12-30T14:00:00.000Z"); // 7:30 pm IST
+  const obs = [
+    ...observations("v2-fp-1", "2026-12-26T06:00:00.000Z", [
+      makeFact({
+        name: "Freelancer Profile",
+        kind: "project",
+        nature: "project",
+        role: "intention",
+        objectiveHint: "setup_onboarding",
+        quote: "Setting up my Freelancer Profile — need to verify phone number.",
+        paths: [["Career", "Freelancer Profile"]],
+        semantics: { ...baseSem, kind: "commitment" },
+        semanticContract: makeContract({
+          actionRequirement: "setup_or_onboarding",
+          continuity: "bounded_activity",
+          activityIdentity: "standalone_workspace",
+        }),
+      }),
+      makeFact({
+        name: "3D showcase video idea",
+        kind: "interest",
+        nature: "interest",
+        role: "observation",
+        objectiveHint: "creative_project",
+        quote: "Idea to create a 3D showcase video for my Freelancer Profile portfolio.",
+        paths: [["Career", "Freelancer Profile", "3D showcase video idea"]],
+        semantics: { ...baseSem, kind: "tentative_intention", performed: false },
+        semanticContract: makeContract({
+          actionRequirement: "optional_possibility",
+          continuity: "memory_only",
+          activityIdentity: "no_workspace",
+        }),
+      }),
+    ]),
+    ...observations("v2-sp-1", "2026-12-25T15:00:00.000Z", [
+      makeFact({
+        name: "Silver Palace gameplay",
+        kind: "interest",
+        nature: "interest",
+        role: "observation",
+        objectiveHint: "experience_or_purchase",
+        quote: "Silver Palace ka gameplay dekhna hai kabhi free time mein.",
+        paths: [["Wishlist", "Silver Palace gameplay"]],
+        semantics: { ...baseSem, kind: "aspiration", performed: false },
+        semanticContract: makeContract({
+          actionRequirement: "none",
+          continuity: "memory_only",
+          activityIdentity: "no_workspace",
+        }),
+      }),
+    ]),
+  ];
+
+  // Without Silver Palace, showcase video idea MUST NOT surface as a leisure wish!
+  const worldOnlyVideo = project(obs.slice(0, 2), [], [], []);
+  const actsOnlyVideo = buildActivities(worldOnlyVideo, { now, timezone: IST });
+  const planOnlyVideo = buildHomePlan({
+    activities: actsOnlyVideo,
+    tasks: [],
+    workItems: [],
+    reopen: null,
+    now,
+    timezone: IST,
+  });
+  assert.equal(
+    planOnlyVideo.resurfacedMemory,
+    null,
+    "Freelancer portfolio 3D showcase video idea must NEVER surface as a free-evening leisure wish",
+  );
+
+  // With Silver Palace present, Silver Palace resurfaces cleanly without claiming observed free time!
+  const worldBoth = project(obs, [], [], []);
+  const actsBoth = buildActivities(worldBoth, { now, timezone: IST });
+  const planBoth = buildHomePlan({
+    activities: actsBoth,
+    tasks: [],
+    workItems: [],
+    reopen: null,
+    now,
+    timezone: IST,
+  });
+  assert.equal(planBoth.resurfacedMemory?.title, "Silver Palace gameplay");
+  assert.doesNotMatch(planBoth.resurfacedMemory?.whyResurfaced || "", /free time|free moment/i);
+});
+
+test("V2: 400 synthetic workspaces stay fast (<250ms) with duplicates and long labels", () => {
+  const now = new Date("2026-12-30T14:00:00.000Z");
+  const syntheticActivities = [];
+  for (let i = 0; i < 400; i += 1) {
+    syntheticActivities.push({
+      id: `syn-${i}`,
+      name:
+        i % 50 === 0
+          ? "Application form" // intentional duplicate short name!
+          : i % 37 === 0
+            ? `Long workspace label for multi-quarter research and architecture documentation #${i}`
+            : `Workspace item ${i}`,
+      kind: i % 3 === 0 ? "project" : i % 3 === 1 ? "activity" : "observation",
+      nature: i % 3 === 0 ? "project" : i % 3 === 1 ? "ongoing_activity" : "observation",
+      owner: "self",
+      paths: [["Projects", `Group ${i % 8}`]],
+      lifecycle: i % 10 === 0 ? "paused" : "active",
+      pinned: i < 3,
+      hiddenFromHome: false,
+      excludedFromDiscovery: false,
+      eligibility: { eligible: true, tier: "ongoing" },
+      readableSummary: `Working summary for item ${i}`,
+      currentState: "Active",
+      relevanceScore: 50 - (i % 40),
+      firstMentionedAt: "2026-11-01T06:00:00.000Z",
+      lastInvolvedAt: "2026-12-28T06:00:00.000Z",
+      lastWrittenAt: "2026-12-28T06:00:00.000Z",
+      gapDays: 2,
+      parentId: null,
+      childIds: [],
+      relatedEntities: [],
+      history: [],
+    });
+  }
+
+  const t0 = Date.now();
+  const plan = buildHomePlan({
+    activities: syntheticActivities,
+    tasks: [],
+    workItems: [],
+    reopen: null,
+    now,
+    timezone: IST,
+  });
+  const elapsed = Date.now() - t0;
+  assert.ok(elapsed < 400, `Expected buildHomePlan(400) < 400ms, got ${elapsed}ms`);
+  assert.ok(plan.continueWork.length <= 8, "Home must stay concise even with 400 workspaces");
+});

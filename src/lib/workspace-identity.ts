@@ -2,7 +2,22 @@ import type { ActivityNature } from "./universe";
 
 export type WorkspaceIconMode = "auto" | "custom" | "none";
 
-export type WorkspaceCoverTheme = "sunrise" | "forest" | "dusk" | "linen" | "none";
+export type WorkspaceCoverTheme =
+  | "sunrise"
+  | "forest"
+  | "dusk"
+  | "linen"
+  | "none"
+  | "auto"
+  | "art:lake"
+  | "art:yoga"
+  | "art:film"
+  | "art:notebook"
+  | "art:build"
+  | "art:briefcase"
+  | "art:game"
+  | "art:telescope"
+  | "art:photos";
 
 export type OutlineIconId =
   | "lotus"
@@ -83,6 +98,16 @@ export const WORKSPACE_COVER_THEMES: readonly WorkspaceCoverTheme[] = [
   "dusk",
   "linen",
   "none",
+  "auto",
+  "art:lake",
+  "art:yoga",
+  "art:film",
+  "art:notebook",
+  "art:build",
+  "art:briefcase",
+  "art:game",
+  "art:telescope",
+  "art:photos",
 ] as const;
 
 const COVER_THEME_SET = new Set<string>(WORKSPACE_COVER_THEMES);

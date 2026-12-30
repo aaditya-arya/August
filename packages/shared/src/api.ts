@@ -341,7 +341,22 @@ export type WorkspaceSection = {
 
 export type WorkspaceIconMode = "auto" | "custom" | "none";
 
-export type WorkspaceCoverTheme = "sunrise" | "forest" | "dusk" | "linen" | "none";
+export type WorkspaceCoverTheme =
+  | "sunrise"
+  | "forest"
+  | "dusk"
+  | "linen"
+  | "none"
+  | "auto"
+  | "art:lake"
+  | "art:yoga"
+  | "art:film"
+  | "art:notebook"
+  | "art:build"
+  | "art:briefcase"
+  | "art:game"
+  | "art:telescope"
+  | "art:photos";
 
 export type WorkspaceVisualIdentity = {
   recommendedEmoji: string | null;
@@ -699,6 +714,9 @@ export type ReopenOverviewResponse = {
     state: "empty" | "processing" | "organized" | "failed";
     pendingCount: number;
     failedCount: number;
+    staleCount?: number;
+    pendingNoteIds?: string[];
+    failedNoteIds?: string[];
     hasContext: boolean;
   };
   preferredName?: string;

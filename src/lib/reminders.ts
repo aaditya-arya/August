@@ -176,12 +176,27 @@ export function formatSlotTime(hhmm: string): string {
   return m === 0 ? `${h12} ${suffix}` : `${h12}:${String(m).padStart(2, "0")} ${suffix}`;
 }
 
+const dtfCache = new Map<string, Intl.DateTimeFormat>();
+function getCachedDtf(
+  key: string,
+  locale: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  let fmt = dtfCache.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, options);
+    dtfCache.set(key, fmt);
+  }
+  return fmt;
+}
+
 export function formatTimeInTimezone(iso: string, timezone: string): string {
   const dt = new Date(iso);
   if (!Number.isFinite(dt.getTime())) return "";
   try {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone || "UTC",
+    const tz = timezone || "UTC";
+    const parts = getCachedDtf(`t:${tz}`, "en-US", {
+      timeZone: tz,
       hour: "numeric",
       minute: "2-digit",
       hour12: true,
@@ -199,8 +214,9 @@ export function localDateKeyInTz(isoOrDate: string | Date, timezone: string): st
   const dt = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
   if (!Number.isFinite(dt.getTime())) return String(isoOrDate).slice(0, 10);
   try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: timezone || "UTC",
+    const tz = timezone || "UTC";
+    return getCachedDtf(`d:${tz}`, "en-CA", {
+      timeZone: tz,
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -214,8 +230,9 @@ export function localClockInTz(isoOrDate: string | Date, timezone: string): stri
   const dt = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
   if (!Number.isFinite(dt.getTime())) return "00:00";
   try {
-    const parts = new Intl.DateTimeFormat("en-GB", {
-      timeZone: timezone || "UTC",
+    const tz = timezone || "UTC";
+    const parts = getCachedDtf(`c:${tz}`, "en-GB", {
+      timeZone: tz,
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,

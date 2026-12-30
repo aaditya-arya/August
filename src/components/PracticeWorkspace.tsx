@@ -13,7 +13,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Image as ImageIcon,
   MessageSquare,
   MoreHorizontal,
   Pause,
@@ -31,6 +30,7 @@ import { ReminderSheet } from "@/components/ReminderSheet";
 import {
   resolveWorkspaceMotif,
   WorkspaceArtCover,
+  WorkspaceArtPicker,
 } from "@/components/WorkspaceArt";
 import {
   evaluateDailyReminderState,
@@ -60,14 +60,6 @@ import {
 import type { ActivityRecord } from "@august/shared";
 
 const DURATION_CHIPS = [5, 10, 15, 20, 30] as const;
-
-const COVER_OPTIONS: Array<{ key: WorkspaceCoverTheme; label: string }> = [
-  { key: "sunrise", label: "Sunrise hills" },
-  { key: "forest", label: "Quiet forest" },
-  { key: "dusk", label: "Botanical dusk" },
-  { key: "linen", label: "Warm linen" },
-  { key: "none", label: "No cover" },
-];
 
 type JustLoggedSession = {
   observationId: string;
@@ -115,7 +107,6 @@ export function PracticeWorkspace({
 
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [coverPickerOpen, setCoverPickerOpen] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [editingIntention, setEditingIntention] = useState(false);
@@ -446,16 +437,6 @@ export function PracticeWorkspace({
               type="button"
               onClick={() => {
                 setMenuOpen(false);
-                setCoverPickerOpen((v) => !v);
-              }}
-              className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-[var(--surface-subtle)] cursor-pointer"
-            >
-              <ImageIcon size={14} /> {coverTheme === "none" ? "Add cover" : "Change cover"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
                 setTitleDraft(displayTitle);
                 setEditingTitle(true);
               }}
@@ -528,51 +509,24 @@ export function PracticeWorkspace({
         )}
       </div>
 
-      {/* Consistent Local Art Cover (lake motif for exercise/practice, removable/changeable) */}
-      {coverTheme !== "none" && (
-        <div className="group relative">
-          <WorkspaceArtCover motif={motif} />
-          <button
-            type="button"
-            onClick={() => setCoverPickerOpen((v) => !v)}
-            className="absolute right-3 bottom-2.5 rounded-xl bg-surface/85 backdrop-blur-sm border border-border/70 px-2.5 py-1 text-[11px] font-medium text-foreground/85 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
-          >
-            Change cover
-          </button>
+      {/* Consistent V2 Local Art Cover + Clickable Artwork Picker */}
+      <div className="relative">
+        <WorkspaceArtCover motif={motif} hidden={coverTheme === "none"} />
+        <div className={coverTheme === "none" ? "" : "absolute left-4 bottom-3 z-20"}>
+          <WorkspaceArtPicker
+            activityName={displayTitle}
+            currentMotif={motif}
+            coverTheme={activity.coverTheme}
+            disabled={busy}
+            onChangeCoverTheme={(next) => saveMeta({ coverTheme: next })}
+            trigger={
+              <span className="min-h-[36px] inline-flex items-center gap-1.5 rounded-full bg-surface/90 backdrop-blur-sm border border-border/75 px-3 py-1 text-xs font-medium text-foreground hover:border-accent/50 shadow-xs">
+                {coverTheme === "none" ? "+ Add artwork" : "Change artwork"}
+              </span>
+            }
+          />
         </div>
-      )}
-
-      {coverPickerOpen && (
-        <div className="rounded-2xl border border-border bg-surface p-3.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {COVER_OPTIONS.map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  void saveMeta({ coverTheme: opt.key });
-                  setCoverPickerOpen(false);
-                }}
-                className={`rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
-                  coverTheme === opt.key
-                    ? "bg-[var(--accent-soft)] text-accent font-semibold"
-                    : "bg-[var(--surface-subtle)] text-muted hover:text-foreground"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() => setCoverPickerOpen(false)}
-            className="text-xs text-muted hover:text-foreground cursor-pointer"
-          >
-            Done
-          </button>
-        </div>
-      )}
+      </div>
 
       {/* HEADER — Why this activity exists (single activity-specific line) */}
       <header className="space-y-2.5">

@@ -55,6 +55,7 @@ import {
 import {
   resolveWorkspaceMotif,
   WorkspaceArtCover,
+  WorkspaceArtPicker,
 } from "@/components/WorkspaceArt";
 import { blank, inferActivityWorkflow, workflows, type Flow } from "@/lib/work";
 import { updateTask, useTasks } from "@/lib/use-tasks";
@@ -597,17 +598,46 @@ export default function ActivityDetailPage({
         )}
       </div>
 
-      {/* Consistent Local Art Cover for projects/builds (workbench / horizon / garden) */}
-      <WorkspaceArtCover
-        motif={resolveWorkspaceMotif({
+      {/* Consistent V2 Local Art Cover + Clickable Artwork Picker */}
+      {(() => {
+        const projectMotif = resolveWorkspaceMotif({
+          id: activity.id,
           layout: resolution.primaryLayout,
-          objective: resolution.objective,
+          objectiveHint: activity.objectiveHint,
+          nature: activity.nature,
           name: activity.name,
           kind: activity.kind,
           coverTheme: activity.coverTheme,
-        })}
-        hidden={activity.coverTheme === "none"}
-      />
+        });
+        return (
+          <div className="relative">
+            <WorkspaceArtCover motif={projectMotif} hidden={activity.coverTheme === "none"} />
+            <div className={activity.coverTheme === "none" ? "" : "absolute left-4 bottom-3 z-20"}>
+              <WorkspaceArtPicker
+                activityName={formatWorkspaceDisplayTitle(activity.name)}
+                currentMotif={projectMotif}
+                coverTheme={activity.coverTheme}
+                disabled={busy}
+                onChangeCoverTheme={async (next) => {
+                  setBusy(true);
+                  try {
+                    await runUniverseAction("activity_meta", activity.id, JSON.stringify({ coverTheme: next }));
+                    notifyUniverseUpdated();
+                    refresh();
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                trigger={
+                  <span className="min-h-[36px] inline-flex items-center gap-1.5 rounded-full bg-surface/90 backdrop-blur-sm border border-border/75 px-3 py-1 text-xs font-medium text-foreground hover:border-accent/50 shadow-xs">
+                    {activity.coverTheme === "none" ? "+ Add artwork" : "Change artwork"}
+                  </span>
+                }
+              />
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Inline Editable Workspace Header (Screenshot 6 calm editorial typography) */}
       <header className="space-y-2.5">

@@ -30,7 +30,11 @@ import type { ResolvedWorkspaceIdentity } from "@/lib/workspace-identity";
 import { projectActivityState } from "@/lib/activity-projection";
 import { sanitizeHttpUrl } from "@/lib/semantic-contract";
 import { WorkspaceIcon } from "./WorkspaceIcon";
-import { WorkspaceArtCover } from "./WorkspaceArt";
+import {
+  resolveWorkspaceMotif,
+  WorkspaceArtCover,
+  WorkspaceArtPicker,
+} from "./WorkspaceArt";
 
 function formatDueDetails(dueAt: string | null | undefined): {
   label: string;
@@ -370,7 +374,42 @@ export function ResponsibilityWorkspace({
         </Link>
       </div>
 
-      <WorkspaceArtCover motif="notebook" hidden={activity.coverTheme === "none"} />
+      <div className="relative">
+        <WorkspaceArtCover
+          motif={resolveWorkspaceMotif({
+            id: activity.id,
+            layout: "responsibility",
+            objectiveHint: activity.objectiveHint,
+            name: activity.name,
+            kind: activity.kind,
+            coverTheme: activity.coverTheme,
+          })}
+          hidden={activity.coverTheme === "none"}
+        />
+        <div className={activity.coverTheme === "none" ? "" : "absolute left-4 bottom-3 z-20"}>
+          <WorkspaceArtPicker
+            activityName={projection.title}
+            currentMotif={resolveWorkspaceMotif({
+              id: activity.id,
+              layout: "responsibility",
+              objectiveHint: activity.objectiveHint,
+              name: activity.name,
+              kind: activity.kind,
+              coverTheme: activity.coverTheme,
+            })}
+            coverTheme={activity.coverTheme}
+            onChangeCoverTheme={async (next) => {
+              await runUniverseAction("activity_meta", activity.id, JSON.stringify({ coverTheme: next }));
+              onRefresh();
+            }}
+            trigger={
+              <span className="min-h-[36px] inline-flex items-center gap-1.5 rounded-full bg-surface/90 backdrop-blur-sm border border-border/75 px-3 py-1 text-xs font-medium text-foreground hover:border-accent/50 shadow-xs">
+                {activity.coverTheme === "none" ? "+ Add artwork" : "Change artwork"}
+              </span>
+            }
+          />
+        </div>
+      </div>
 
       {/* Header */}
       <header className="space-y-3">

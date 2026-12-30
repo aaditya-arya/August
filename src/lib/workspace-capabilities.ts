@@ -792,16 +792,24 @@ function shortenStatus(text: string, max: number): string {
   return (idx > max * 0.55 ? cut.slice(0, idx) : cut).trim() + "…";
 }
 
+const capDtfCache = new Map<string, Intl.DateTimeFormat>();
+
 function formatLocalDate(isoOrDate: string | Date, timezone: string): string {
   const dt = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
   if (!Number.isFinite(dt.getTime())) return String(isoOrDate).slice(0, 10);
   try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: timezone || "UTC",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(dt);
+    const tz = timezone || "UTC";
+    let fmt = capDtfCache.get(tz);
+    if (!fmt) {
+      fmt = new Intl.DateTimeFormat("en-CA", {
+        timeZone: tz,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      });
+      capDtfCache.set(tz, fmt);
+    }
+    return fmt.format(dt);
   } catch {
     return dt.toISOString().slice(0, 10);
   }

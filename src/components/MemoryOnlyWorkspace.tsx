@@ -7,7 +7,11 @@ import { ArrowLeft, BookOpen, Check, EyeOff, Pin, PinOff, Quote, Sparkles } from
 import type { ActivityRecord } from "@august/shared";
 import { notifyUniverseUpdated, runUniverseAction } from "@/lib/use-activity-hub";
 import { formatWorkspaceDisplayTitle } from "@/lib/workspace-identity";
-import { WorkspaceArtCover } from "@/components/WorkspaceArt";
+import {
+  resolveWorkspaceMotif,
+  WorkspaceArtCover,
+  WorkspaceArtPicker,
+} from "@/components/WorkspaceArt";
 
 /**
  * Calm reading view for memory-only records (illness, temporary circumstances,
@@ -80,7 +84,42 @@ export function MemoryOnlyWorkspace({
         </Link>
       </div>
 
-      <WorkspaceArtCover motif="postcard" hidden={activity.coverTheme === "none"} />
+      <div className="relative">
+        <WorkspaceArtCover
+          motif={resolveWorkspaceMotif({
+            id: activity.id,
+            layout: "memory_only",
+            nature: activity.nature,
+            name: activity.name,
+            kind: activity.kind,
+            coverTheme: activity.coverTheme,
+          })}
+          hidden={activity.coverTheme === "none"}
+        />
+        <div className={activity.coverTheme === "none" ? "" : "absolute left-4 bottom-3 z-20"}>
+          <WorkspaceArtPicker
+            activityName={displayTitle}
+            currentMotif={resolveWorkspaceMotif({
+              id: activity.id,
+              layout: "memory_only",
+              nature: activity.nature,
+              name: activity.name,
+              kind: activity.kind,
+              coverTheme: activity.coverTheme,
+            })}
+            coverTheme={activity.coverTheme}
+            onChangeCoverTheme={async (next) => {
+              await runUniverseAction("activity_meta", activity.id, JSON.stringify({ coverTheme: next }));
+              onRefresh?.();
+            }}
+            trigger={
+              <span className="min-h-[36px] inline-flex items-center gap-1.5 rounded-full bg-surface/90 backdrop-blur-sm border border-border/75 px-3 py-1 text-xs font-medium text-foreground hover:border-accent/50 shadow-xs">
+                {activity.coverTheme === "none" ? "+ Add artwork" : "Change artwork"}
+              </span>
+            }
+          />
+        </div>
+      </div>
 
       <header className="space-y-2">
         <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">

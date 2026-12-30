@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -109,16 +110,31 @@ function ProgressMilestonesTab() {
   const loading = loadingOverview && loadingMilestones;
 
   return (
-    <div className="mx-auto w-full max-w-[1320px] px-6 py-7 md:px-10 md:py-9 space-y-8">
+    <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 md:px-10 md:py-9 space-y-8">
       <header className="space-y-3">
-        <div className="space-y-1">
-          <h1 className="text-3xl md:text-4xl font-serif font-medium text-foreground tracking-tight">
-            Progress &amp; Milestones
-          </h1>
-          <p className="text-sm md:text-base text-muted">
-            Confirmed accomplishments, projects that moved forward, and intentions you may want to revisit.
-          </p>
+        <div className="relative h-28 sm:h-36 w-full overflow-hidden rounded-[24px] shadow-[var(--paper-shadow)]">
+          <img
+            src={isSelectedToday ? "/art/evening.webp" : "/art/day.webp"}
+            alt={`Valley panorama for ${selectedDayKey}`}
+            width={1536}
+            height={338}
+            loading="eager"
+            decoding="async"
+            className="absolute inset-0 h-full w-full object-cover object-[72%_52%]"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#1c1127]/72 via-[#1c1127]/35 to-transparent" />
+          <div className="relative z-10 h-full flex flex-col justify-end p-5 sm:p-6">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/85">
+              {isSelectedToday ? `Today · ${selectedDayKey}` : selectedDayKey}
+            </p>
+            <h1 className="text-2xl sm:text-3xl font-serif font-semibold text-white tracking-tight">
+              Progress &amp; Milestones
+            </h1>
+          </div>
         </div>
+        <p className="text-sm md:text-base text-muted">
+          Confirmed decisions, verified outcomes, and memories across your days.
+        </p>
 
         <div className="flex flex-wrap gap-2" role="group" aria-label="Progress time range">
           {JOURNEY_RANGES.map((r) => (

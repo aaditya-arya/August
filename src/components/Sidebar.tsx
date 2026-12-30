@@ -66,17 +66,16 @@ const coreNavItems = [
 const mobileNavItems = [
   { name: "Home", href: "/", icon: Home, matches: (p: string) => p === "/" },
   {
+    name: "Journal",
+    href: "/journal",
+    icon: BookOpen,
+    matches: (p: string) => p === "/journal" || p.startsWith("/memories"),
+  },
+  {
     name: "My World",
     href: "/world",
     icon: Globe2,
     matches: (p: string) => p === "/world" || p.startsWith("/activities") || p.startsWith("/universe"),
-  },
-  {
-    name: "Memories",
-    href: "/memories",
-    icon: Sparkles,
-    matches: (p: string) =>
-      p === "/memories" || p.startsWith("/journal") || p.startsWith("/discover") || p.startsWith("/clusters"),
   },
   {
     name: "Journey",
@@ -343,49 +342,41 @@ export function Sidebar() {
 
   return (
     <>
-      {/* MOBILE TOP BAR (< md) */}
-      <div className="z-20 w-full shrink-0 bg-sidebar border-b border-border px-4 py-3 text-foreground md:hidden flex items-center justify-between gap-3">
-        <Link href="/" className="inline-flex items-baseline gap-2 group">
-          <span className="text-2xl font-serif font-medium italic text-foreground tracking-tight group-hover:text-accent transition-colors">
-            August
-          </span>
-        </Link>
-        <div className="flex items-center gap-1.5">
-          <Link
-            href="/tasks"
-            aria-label="Tasks and reminders"
-            className={cn(
-              "rounded-xl p-2 transition-colors",
-              pathname.startsWith("/tasks") ? "bg-[var(--accent-soft)] text-accent" : "text-muted hover:text-foreground",
-            )}
-          >
-            <CheckCircle2 size={18} />
+      {/* MOBILE TOP BAR (< md) — hidden on Home where the August wordmark & bell live directly on the valley panorama */}
+      {pathname !== "/" && (
+        <div className="z-20 w-full shrink-0 bg-background/95 backdrop-blur-md border-b border-border/70 px-4 py-2.5 text-foreground md:hidden flex items-center justify-between gap-3">
+          <Link href="/" className="min-h-[44px] inline-flex items-center gap-2 group">
+            <span className="text-2xl font-serif font-medium italic text-foreground tracking-tight group-hover:text-accent transition-colors">
+              August
+            </span>
           </Link>
-          <Link
-            href="/search"
-            aria-label="Search"
-            className={cn(
-              "rounded-xl p-2 transition-colors",
-              pathname.startsWith("/search") ? "bg-[var(--accent-soft)] text-accent" : "text-muted hover:text-foreground",
-            )}
-          >
-            <Search size={18} />
-          </Link>
-          <Link
-            href="/settings"
-            aria-label="Settings"
-            className={cn(
-              "rounded-xl p-2 transition-colors",
-              pathname.startsWith("/settings") ? "bg-[var(--accent-soft)] text-accent" : "text-muted hover:text-foreground",
-            )}
-          >
-            <Settings size={18} />
-          </Link>
-          <ThemeToggle compact />
+          <div className="flex items-center gap-1">
+            <Link
+              href="/search"
+              aria-label="Search"
+              className={cn(
+                "min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl transition-colors",
+                pathname.startsWith("/search") ? "bg-[var(--accent-soft)] text-accent" : "text-muted hover:text-foreground",
+              )}
+            >
+              <Search size={19} />
+            </Link>
+            <Link
+              href="/settings"
+              aria-label="Settings"
+              className={cn(
+                "min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl transition-colors",
+                pathname.startsWith("/settings") ? "bg-[var(--accent-soft)] text-accent" : "text-muted hover:text-foreground",
+              )}
+            >
+              <Settings size={19} />
+            </Link>
+            <ThemeToggle compact />
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* MOBILE BOTTOM NAVIGATION: Home | My World | + | Memories | Journey */}
+      {/* MOBILE BOTTOM NAVIGATION: Home | Journal | + | My World | Journey */}
       <nav
         aria-label="Mobile navigation"
         className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-sidebar/95 backdrop-blur-md border-t border-border px-2 pt-1.5 pb-[calc(0.4rem+env(safe-area-inset-bottom))] flex items-center justify-around"

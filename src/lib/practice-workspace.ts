@@ -273,18 +273,26 @@ const MONTH_NAMES = [
   "December",
 ];
 
+const practiceDtfCache = new Map<string, Intl.DateTimeFormat>();
+
 function formatLocalDateKey(isoOrDate: string | Date, timezone: string): string {
   const date = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
   if (!Number.isFinite(date.getTime())) {
     return typeof isoOrDate === "string" ? isoOrDate.slice(0, 10) : "1970-01-01";
   }
   try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: timezone || "UTC",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(date);
+    const tz = timezone || "UTC";
+    let fmt = practiceDtfCache.get(tz);
+    if (!fmt) {
+      fmt = new Intl.DateTimeFormat("en-CA", {
+        timeZone: tz,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      });
+      practiceDtfCache.set(tz, fmt);
+    }
+    return fmt.format(date);
   } catch {
     return date.toISOString().slice(0, 10);
   }
