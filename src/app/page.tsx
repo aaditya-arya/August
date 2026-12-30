@@ -5,28 +5,35 @@ import Link from "next/link";
 import { format } from "date-fns";
 import {
   ArrowRight,
+  Bell,
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Copy,
   ExternalLink,
+  EyeOff,
   Flag,
   Link2,
   Loader2,
   MoreHorizontal,
   Pause,
   Play,
-  Plus,
+  SkipForward,
   Sparkles,
   Trash2,
   Undo2,
   X,
 } from "lucide-react";
-import { QuickCapture } from "@/components/QuickCapture";
-import { ZeroPressureOnboarding } from "@/components/ZeroPressureOnboarding";
-import { DayConstellation } from "@/components/DayConstellation";
-import { shouldShowHomeOnboarding } from "@/lib/onboarding";
-import { WorkspaceIcon } from "@/components/WorkspaceIcon";
+import { IllustratedDayScene } from "@/components/IllustratedDayScene";
+import { WritingSurface } from "@/components/WritingSurface";
+import { ReminderSheet } from "@/components/ReminderSheet";
+import {
+  resolveWorkspaceMotif,
+  WorkspaceArtThumb,
+} from "@/components/WorkspaceArt";
 import { useAccount } from "@/components/AuthBoundary";
 import { useBoard } from "@/components/WorkBoard";
 import {
@@ -40,14 +47,20 @@ import {
   buildHomePlan,
   type HomeAttentionItem,
   type HomeContinueItem,
+  type HomeRoutineItem,
 } from "@/lib/home-ranking";
 import { sanitizeHttpUrl } from "@/lib/semantic-contract";
-import { SKIP_REASON_OPTIONS } from "@/lib/practice-workspace";
+import {
+  formatSlotTime,
+  formatTimeInTimezone,
+  localClockInTz,
+  type DailyReminderSummary,
+} from "@/lib/reminders";
 import {
   formatWorkspaceDisplayTitle,
   resolveWorkspaceIdentityMap,
 } from "@/lib/workspace-identity";
-import type { ActivitySummary } from "@august/shared";
+import { getPushClientStatus } from "@/lib/push-client";
 
 function shortenLine(text: string, max = 120): string {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -64,7 +77,6 @@ function defaultPlanDateTimeLocal(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
 }
 
-const ONBOARDING_SKIP_KEY = "august-onboarding-skipped";
 const DISMISSED_HOME_KEY = "august-dismissed-continuity";
 const PREFERRED_NAME_KEY = "august-preferred-name";
 
@@ -89,17 +101,11 @@ function loadCachedPreferredName(): string {
   }
 }
 
-type InlineReasonPrompt = {
-  activityId: string;
-  observationId: string;
-  noteId?: string;
-};
-
 type HomeNotice = {
   text: string;
   noteId?: string;
   undoChangeId?: string;
-  undoCompletion?: { taskId?: string; activityId?: string };
+  undoCompletion?: { taskIds?: string[]; activityId?: string };
 };
 
 export default function HomePage() {
@@ -109,7 +115,6 @@ export default function HomePage() {
     activities,
     loading: activitiesLoading,
     error: activitiesError,
-    sample: activitiesSample,
     refresh: refreshActivities,
   } = useActivities(true);
   const { board, error: boardError, ready: boardReady, load: reloadBoard } = useBoard();
@@ -118,11 +123,15 @@ export default function HomePage() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<HomeNotice | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [inlineReason, setInlineReason] = useState<InlineReasonPrompt | null>(null);
-  const [changingRoutineId, setChangingRoutineId] = useState<string | null>(null);
   const [openSourceId, setOpenSourceId] = useState<string | null>(null);
+  const [moreExpanded, setMoreExpanded] = useState(false);
+  const [copiedTitle, setCopiedTitle] = useState(false);
+  const [hasPushChannel, setHasPushChannel] = useState(false);
 
-  // Interactive Primary Focus card inline panels
+  // Reminder sheet modal state
+  const [reminderSheetActivityId, setReminderSheetActivityId] = useState<string | null>(null);
+
+  // Interactive Primary Obligation inline panels
   const [heroPanel, setHeroPanel] = useState<"none" | "prereq" | "plan" | "focus" | "link" | "more">("none");
   const [choiceDraft, setChoiceDraft] = useState("");
   const [compareHelpOpen, setCompareHelpOpen] = useState(false);
@@ -138,18 +147,10 @@ export default function HomePage() {
   });
   const [timerNowTick, setTimerNowTick] = useState(() => Date.now());
 
-  const [captureDraft, setCaptureDraft] = useState("");
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => loadDismissedIds());
   const [cachedPreferredName] = useState<string>(() => loadCachedPreferredName());
-  const [onboardingSkipped, setOnboardingSkipped] = useState(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      return localStorage.getItem(ONBOARDING_SKIP_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
   const [today] = useState(() => new Date());
+  const [visitSeed] = useState(() => Math.floor(Date.now() / 60_000));
 
   const timezone = useMemo(() => {
     try {
@@ -158,6 +159,54 @@ export default function HomePage() {
       return "UTC";
     }
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    getPushClientStatus()
+      .then((st) => {
+        if (active) setHasPushChannel(Boolean(st.subscribed && st.serverConfigured));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Listen to Service Worker push display/open messages (never auto-completes work!)
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      const msg = event.data;
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "AUGUST_REMINDER_DISPLAYED" && msg.activityId) {
+        fetch("/api/reminders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "ack_displayed",
+            activityId: msg.activityId,
+            occurrenceKey: msg.occurrenceKey || "",
+            timezone,
+          }),
+        }).catch(() => {});
+        refresh();
+        refreshActivities();
+      } else if (msg.type === "AUGUST_REMINDER_OPENED" && msg.activityId) {
+        fetch("/api/reminders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "ack_opened",
+            activityId: msg.activityId,
+            occurrenceKey: msg.occurrenceKey || "",
+            timezone,
+          }),
+        }).catch(() => {});
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [timezone, refresh, refreshActivities]);
 
   // Optional live focus timer tick (never auto-completes!)
   useEffect(() => {
@@ -186,8 +235,12 @@ export default function HomePage() {
 
   const snap = data?.snapshot;
   const organization = data?.organization;
-
   const identityMap = useMemo(() => resolveWorkspaceIdentityMap(activities), [activities]);
+
+  const dismissedPrompts = useMemo(
+    () => new Set<string>(data?.dismissedPrompts || []),
+    [data?.dismissedPrompts],
+  );
 
   const homePlan = useMemo(
     () =>
@@ -203,6 +256,10 @@ export default function HomePage() {
         now: today,
         timezone,
         dismissedIds,
+        dismissedPrompts,
+        quietMode: Boolean(data?.quietMode),
+        hasPushChannel,
+        visitSeed,
       }),
     [
       tasks,
@@ -210,36 +267,71 @@ export default function HomePage() {
       board.items,
       board.flows,
       data?.developments?.items,
+      data?.quietMode,
       snap?.attentionItems,
       effectivePreferredName,
       user,
       today,
       timezone,
       dismissedIds,
+      dismissedPrompts,
+      hasPushChannel,
+      visitSeed,
     ],
   );
 
   const primaryFocus = homePlan.primaryFocus;
+  const primaryDueReminder = homePlan.dueReminders[0] || null;
   const secondaryAttention = homePlan.needsAttention.slice(1);
+  const nonDueRoutines = homePlan.todaysRoutines.filter(
+    (r) => !primaryDueReminder || r.activity.id !== primaryDueReminder.activity.id,
+  );
+  const extraDueReminders = homePlan.dueReminders.slice(1);
 
-  const totalVisibleItems =
-    homePlan.needsAttention.length +
-    homePlan.continueWork.length +
-    homePlan.todaysRoutines.length +
-    homePlan.dayOutcomes.length;
+  // Reusable reminder windows from user's other active schedules
+  const reusableReminderWindows = useMemo(() => {
+    const out: Array<{ label: string; slots: string[] }> = [];
+    const seen = new Set<string>();
+    for (const r of homePlan.todaysRoutines) {
+      const s = r.reminder.schedule?.slots || [];
+      if (!s.length) continue;
+      const key = s.join(",");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ label: `${r.title} times`, slots: s });
+    }
+    return out;
+  }, [homePlan.todaysRoutines]);
 
-  const isBrandNew =
-    Boolean(snap) &&
-    shouldShowHomeOnboarding({
-      loading: loading || activitiesLoading || !boardReady,
-      requestFailed: Boolean(error || activitiesError || boardError),
-      sample: Boolean(data?.sample || activitiesSample),
-      activeActivities: totalVisibleItems,
-      waitingWork: homePlan.needsAttention.filter((i) => i.kind === "work_verification").length,
-      attentionItems: homePlan.needsAttention.length,
-      progressHighlights: snap?.progressHighlights?.length ?? 0,
-      organization,
-    });
+  // Active reminder summary for the open ReminderSheet
+  const activeReminderSheetSummary: DailyReminderSummary | null = useMemo(() => {
+    if (!reminderSheetActivityId) return null;
+    const routineMatch = homePlan.todaysRoutines.find((r) => r.activity.id === reminderSheetActivityId);
+    if (routineMatch) return routineMatch.reminder;
+    const act = activities.find((a) => a.id === reminderSheetActivityId);
+    if (!act) return null;
+    return {
+      activityId: act.id,
+      activityName: formatWorkspaceDisplayTitle(act.name),
+      dateKey: homePlan.todayKey,
+      timezone,
+      schedule: (act.reminderSchedule as DailyReminderSummary["schedule"]) || null,
+      timesPerDay: act.recurrencePreference?.timesPerDay ?? null,
+      frequencyLabel: act.recurrencePreference?.frequency || null,
+      loggedCount: 0,
+      targetCount: act.recurrencePreference?.timesPerDay ?? null,
+      skippedCount: 0,
+      allResolvedToday: false,
+      dueOccurrence: null,
+      nextOccurrence: null,
+      nextTomorrowLabel: null,
+      occurrences: [],
+      statusLine: "",
+      bellLabel: null,
+      needsTimeSelection: true,
+      needsReminderOffer: false,
+    };
+  }, [reminderSheetActivityId, homePlan.todaysRoutines, homePlan.todayKey, activities, timezone]);
 
   function dismissLocalItem(id: string) {
     const next = new Set(dismissedIds);
@@ -255,6 +347,160 @@ export default function HomePage() {
     refresh();
     refreshActivities();
     await reloadBoard();
+  }
+
+  async function handleDismissPrompt(promptId: string) {
+    dismissLocalItem(`prompt:${promptId}`);
+    try {
+      await runUniverseAction("dismiss_prompt", promptId, "dismiss");
+    } catch {}
+  }
+
+  async function handleQuickLaterReminder(activityId: string, laterIso: string) {
+    const act = activities.find((a) => a.id === activityId);
+    const slotHHmm = localClockInTz(laterIso, timezone);
+    const res = await fetch("/api/reminders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "upsert_schedule",
+        activityId,
+        status: "active",
+        timesPerDay: 1,
+        frequencyLabel: "Daily",
+        slots: [slotHHmm],
+        timezone,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) {
+      setNotice({
+        text: `Reminder set for ${formatSlotTime(slotHHmm)} (${formatWorkspaceDisplayTitle(act?.name || "reminder")}).`,
+        undoChangeId: typeof json.changeId === "string" ? json.changeId : undefined,
+      });
+      await refreshAll();
+    }
+  }
+
+  async function handleLogRoutineSession(routine: HomeRoutineItem) {
+    if (busyAction) return;
+    const activity = routine.activity;
+    const occKey = routine.reminder.dueOccurrence?.occurrenceKey;
+    setBusyAction(`log:${activity.id}`);
+    setActionError(null);
+    try {
+      const occurredAt = new Date().toISOString();
+      const res = await runUniverseAction(
+        "quick_action_log",
+        activity.id,
+        JSON.stringify({
+          actionId: "practice_session",
+          label: routine.isHealth ? "Session recorded" : "Practised",
+          behavior: "interaction",
+          incrementCounter: true,
+          checkInState: "completed",
+          count: 1,
+          note: occKey ? `occ:${occKey}` : undefined,
+          eventId: `home:${activity.id}:${occKey || "session"}:${occurredAt}`,
+          occurredAt,
+        }),
+      );
+      if (occKey) {
+        await fetch("/api/reminders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "ack_opened",
+            activityId: activity.id,
+            occurrenceKey: occKey,
+            timezone,
+          }),
+        }).catch(() => {});
+      }
+      const nextCount = routine.reminder.loggedCount + 1;
+      const target = routine.reminder.targetCount;
+      setNotice({
+        text:
+          target && nextCount >= target
+            ? `${nextCount} of ${target} logged today for ${routine.title}. Today's reminders complete.`
+            : target
+              ? `Logged (${nextCount} of ${target}) for ${routine.title}.`
+              : `Logged session for ${routine.title}.`,
+        noteId: typeof res?.noteId === "string" ? res.noteId : undefined,
+      });
+      await refreshAll();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Could not log session.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleSnoozeDueOccurrence(routine: HomeRoutineItem, minutes = 30) {
+    const due = routine.reminder.dueOccurrence;
+    if (!due || busyAction) return;
+    setBusyAction(`snooze:${due.occurrenceKey}`);
+    setActionError(null);
+    try {
+      const snoozeUntilIso = new Date(Date.now() + minutes * 60_000).toISOString();
+      const snoozeLabel = formatTimeInTimezone(snoozeUntilIso, timezone);
+      const res = await fetch("/api/reminders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "snooze",
+          activityId: routine.activity.id,
+          occurrenceKey: due.occurrenceKey,
+          dateKey: due.dateKey,
+          slot: due.slot,
+          snoozeUntilIso,
+          timezone,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Could not snooze reminder.");
+      setNotice({
+        text: `${routine.title} snoozed until ${snoozeLabel}.`,
+        undoChangeId: typeof json.changeId === "string" ? json.changeId : undefined,
+      });
+      await refreshAll();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Could not snooze reminder.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleSkipDueOccurrence(routine: HomeRoutineItem) {
+    const due = routine.reminder.dueOccurrence;
+    if (!due || busyAction) return;
+    setBusyAction(`skip:${due.occurrenceKey}`);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/reminders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "skip",
+          activityId: routine.activity.id,
+          occurrenceKey: due.occurrenceKey,
+          dateKey: due.dateKey,
+          slot: due.slot,
+          timezone,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Could not skip this occurrence.");
+      setNotice({
+        text: `Skipped ${due.slotLabel} occurrence for ${routine.title} (not counted as a session).`,
+        undoChangeId: typeof json.changeId === "string" ? json.changeId : undefined,
+      });
+      await refreshAll();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Could not skip occurrence.");
+    } finally {
+      setBusyAction(null);
+    }
   }
 
   async function handleSavePrereqFromHero(
@@ -351,7 +597,7 @@ export default function HomePage() {
       setPartialDraft("");
       setHeroPanel("none");
       setNotice({
-        text: "Partial work recorded.",
+        text: "Partial work recorded (not marked complete).",
         undoChangeId: typeof res?.changeId === "string" ? res.changeId : undefined,
       });
       await refreshAll();
@@ -377,7 +623,7 @@ export default function HomePage() {
     try {
       const next = [
         ...existingLinks,
-        { id: `lnk-${new Date().getTime()}`, label: linkLabelDraft.trim() || "Form link", url: safe },
+        { id: `lnk-${Date.now()}`, label: linkLabelDraft.trim() || "Form link", url: safe },
       ];
       const res = await runUniverseAction("activity_links", activityId, JSON.stringify(next));
       if (res?.error) throw new Error(res.error);
@@ -391,90 +637,6 @@ export default function HomePage() {
       await refreshAll();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : "Could not save link.");
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
-  async function handlePracticeCheckIn(
-    activity: ActivitySummary,
-    mode: "completed" | "not_done" | "intentional_rest" | "later",
-    isHealth: boolean,
-  ) {
-    if (busyAction) return;
-    setBusyAction(`${activity.id}:${mode}`);
-    setChangingRoutineId(null);
-    setActionError(null);
-    try {
-      const label =
-        mode === "completed"
-          ? isHealth
-            ? "Session recorded"
-            : "Practised"
-          : mode === "intentional_rest"
-            ? "Rest day"
-            : mode === "later"
-              ? "Later"
-              : "Not today";
-      const res = await runUniverseAction(
-        "quick_action_log",
-        activity.id,
-        JSON.stringify({
-          actionId: mode === "completed" ? "practice_session" : mode,
-          label,
-          behavior: mode === "completed" ? "interaction" : "observation",
-          incrementCounter: mode === "completed",
-          checkInState: mode,
-          count: 1,
-          eventId: `home:${activity.id}:${mode}:${new Date().getTime()}`,
-          occurredAt: new Date().toISOString(),
-        }),
-      );
-
-      if (mode === "not_done" && typeof res?.observationId === "string") {
-        setNotice(null);
-        setInlineReason({
-          activityId: activity.id,
-          observationId: res.observationId,
-          noteId: typeof res?.noteId === "string" ? res.noteId : undefined,
-        });
-      } else {
-        if (inlineReason?.activityId === activity.id) setInlineReason(null);
-        setNotice({
-          text:
-            mode === "completed"
-              ? `Recorded session for ${formatWorkspaceDisplayTitle(activity.name)}.`
-              : mode === "intentional_rest"
-                ? `Marked rest day for ${formatWorkspaceDisplayTitle(activity.name)}.`
-                : `Left ${formatWorkspaceDisplayTitle(activity.name)} for later today.`,
-          noteId: typeof res?.noteId === "string" ? res.noteId : undefined,
-        });
-      }
-      await refreshAll();
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : "Could not record check-in.");
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
-  async function handleInlineSkipReason(prompt: InlineReasonPrompt, reason: string) {
-    if (busyAction) return;
-    setBusyAction(`reason:${prompt.activityId}:${reason}`);
-    setActionError(null);
-    try {
-      await runUniverseAction(
-        "update_quick_action",
-        prompt.observationId,
-        JSON.stringify({
-          checkInState: reason === "Rest day" ? "intentional_rest" : "not_done",
-          skipReason: reason === "Rest day" ? "" : reason,
-        }),
-      );
-      setInlineReason(null);
-      await refreshAll();
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : "Could not save reason.");
     } finally {
       setBusyAction(null);
     }
@@ -494,15 +656,14 @@ export default function HomePage() {
         const res = await runUniverseAction("undo_change", notice.undoChangeId, "undo");
         if (res?.error) throw new Error(res.error);
       } else if (notice.undoCompletion) {
-        if (notice.undoCompletion.taskId) {
-          await updateTask(notice.undoCompletion.taskId, { completed: false });
+        for (const tid of notice.undoCompletion.taskIds || []) {
+          await updateTask(tid, { completed: false });
         }
         if (notice.undoCompletion.activityId) {
           await runUniverseAction("resume", notice.undoCompletion.activityId, "resume");
         }
       }
       setNotice(null);
-      setChangingRoutineId(null);
       await refreshAll();
     } catch (e) {
       setActionError(
@@ -516,33 +677,18 @@ export default function HomePage() {
     }
   }
 
-  async function undoNoteById(noteId: string, clearInline = false) {
-    if (busyAction) return;
-    setBusyAction(`undo:${noteId}`);
-    setActionError(null);
-    try {
-      const res = await fetch(`/api/notes?id=${encodeURIComponent(noteId)}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) throw new Error("Undo failed — keeping the saved entry.");
-      if (clearInline) setInlineReason(null);
-      setChangingRoutineId(null);
-      setNotice(null);
-      await refreshAll();
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : "Could not undo.");
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
   async function handleCompleteAttentionTask(item: HomeAttentionItem) {
     if (busyAction) return;
     setBusyAction(`complete:${item.id}`);
     setActionError(null);
     try {
-      if (item.taskId) {
-        await updateTask(item.taskId, { completed: true });
+      const taskIds = item.mergedTaskIds?.length
+        ? item.mergedTaskIds
+        : item.taskId
+          ? [item.taskId]
+          : [];
+      for (const tid of taskIds) {
+        await updateTask(tid, { completed: true });
       }
       if (item.activityId && (item.kind === "task_deadline" || item.kind === "responsibility")) {
         await runUniverseAction("conclude", item.activityId, "conclude");
@@ -550,7 +696,7 @@ export default function HomePage() {
       setHeroPanel("none");
       setNotice({
         text: `Completed “${item.title}”.`,
-        undoCompletion: { taskId: item.taskId, activityId: item.activityId },
+        undoCompletion: { taskIds, activityId: item.activityId },
       });
       await refreshAll();
     } catch (e) {
@@ -627,20 +773,50 @@ export default function HomePage() {
     }
   }
 
+  async function copyChosenTitle(val: string) {
+    try {
+      await navigator.clipboard.writeText(val);
+      setCopiedTitle(true);
+      setTimeout(() => setCopiedTitle(false), 1800);
+    } catch {}
+  }
+
   const mm = String(Math.floor(timerDisplaySec / 60)).padStart(2, "0");
   const ss = String(timerDisplaySec % 60).padStart(2, "0");
 
+  const hasNowItems = Boolean(primaryDueReminder || primaryFocus);
+  const moreCount =
+    extraDueReminders.length +
+    nonDueRoutines.length +
+    secondaryAttention.length +
+    homePlan.continueWork.length;
+
+  const formattedToday = format(today, "EEE, d MMM");
+
   return (
-    <div className="mx-auto w-full max-w-[960px] px-5 py-7 md:px-10 md:py-10 space-y-8">
-      {/* Personal Greeting */}
-      <header className="space-y-1">
-        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">
-          {format(today, "EEEE, d MMMM")}
-        </p>
-        <h1 className="text-3xl md:text-[42px] leading-[1.15] font-serif font-medium text-foreground tracking-tight">
+    <div className="mx-auto w-full max-w-[1040px] px-4 py-4 sm:px-6 sm:py-6 md:px-10 md:py-8 space-y-5 sm:space-y-6">
+      {/* Compact Editorial Greeting */}
+      <header className="flex items-baseline justify-between gap-3">
+        <h1 className="text-2xl sm:text-3xl md:text-[36px] leading-[1.15] font-serif font-medium text-foreground tracking-tight">
           {homePlan.greetingText}
         </h1>
       </header>
+
+      {/* 01A. THE ILLUSTRATED DAY LANDSCAPE (dawn/daylight/evening, lit stars, cabin windows/postcards) */}
+      <IllustratedDayScene
+        period={homePlan.scenePeriod}
+        dateLabel={formattedToday}
+        outcomes={homePlan.dayOutcomes}
+        memories={homePlan.dayMemories}
+        onUnpinMemory={async (actId) => {
+          await runUniverseAction("day_pin", actId, "unpin");
+          await refreshAll();
+        }}
+        onHideMemory={async (actId) => {
+          await runUniverseAction("day_pin", actId, "hide");
+          await refreshAll();
+        }}
+      />
 
       {/* Recoverable Error Banner */}
       {actionError && (
@@ -652,21 +828,21 @@ export default function HomePage() {
           <button
             type="button"
             onClick={() => setActionError(null)}
-            className="text-xs underline cursor-pointer shrink-0"
+            className="text-xs underline cursor-pointer shrink-0 min-h-[36px] px-2"
           >
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Quiet status toast with Undo */}
+      {/* Quiet Status Toast with Undo */}
       {notice && (
         <div
           role="status"
           className="rounded-2xl bg-[var(--sage-soft)] text-[var(--sage-ink)] px-4 py-3 text-sm font-medium flex flex-wrap items-center justify-between gap-2"
         >
           <span className="inline-flex items-center gap-2">
-            <Check size={15} /> {notice.text}
+            <Check size={15} className="shrink-0" /> {notice.text}
           </span>
           <div className="flex items-center gap-3 text-xs">
             {(notice.noteId || notice.undoChangeId || notice.undoCompletion) && (
@@ -674,7 +850,7 @@ export default function HomePage() {
                 type="button"
                 disabled={Boolean(busyAction)}
                 onClick={() => void handleUndoNotice()}
-                className="inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer"
+                className="min-h-[34px] inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer"
               >
                 <Undo2 size={12} /> Undo
               </button>
@@ -682,7 +858,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={() => setNotice(null)}
-              className="opacity-75 hover:opacity-100 cursor-pointer"
+              className="min-h-[34px] opacity-75 hover:opacity-100 cursor-pointer"
             >
               Dismiss
             </button>
@@ -690,22 +866,26 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Natural Quick Capture — reflects organized updates in place without reload */}
-      <section aria-label="Quick capture">
-        <QuickCapture
-          value={captureDraft}
-          onValueChange={setCaptureDraft}
-          onSaved={() => void refreshAll()}
-        />
-      </section>
+      {/* 01B. THE INVITATION TO WRITE (generous, immediately editable surface) */}
+      <WritingSurface
+        prompt={homePlan.writingPrompt}
+        onDismissPrompt={(id) => void handleDismissPrompt(id)}
+        onSaved={() => {
+          setNotice(null);
+          void refreshAll();
+        }}
+        onOpenReminderPicker={(actId) => setReminderSheetActivityId(actId)}
+        onQuickLaterReminder={handleQuickLaterReminder}
+        timezone={timezone}
+      />
 
       {organization?.state === "processing" && (
-        <p className="august-card rounded-2xl p-4 text-sm text-muted" role="status">
+        <p className="august-card rounded-2xl px-4 py-3 text-sm text-muted" role="status">
           Your writing is saved. August is still organizing some of it.
         </p>
       )}
       {organization?.state === "failed" && (
-        <p className="august-card rounded-2xl p-4 text-sm text-muted" role="status">
+        <p className="august-card rounded-2xl px-4 py-3 text-sm text-muted" role="status">
           Some saved writing could not be organized yet. Your original entries are safe.
         </p>
       )}
@@ -713,140 +893,176 @@ export default function HomePage() {
       {error || activitiesError || boardError ? (
         <div
           role="alert"
-          className="august-card rounded-2xl p-6 text-base text-foreground flex items-center justify-between gap-4"
+          className="august-card rounded-2xl p-5 text-sm text-foreground flex items-center justify-between gap-4"
         >
           <span>{error || activitiesError || boardError}</span>
           <button
             type="button"
             onClick={() => void refreshAll()}
-            className="august-pill rounded-xl px-4 py-2 text-sm font-medium cursor-pointer"
+            className="min-h-[42px] august-pill rounded-xl px-4 py-2 text-sm font-medium cursor-pointer"
           >
             Try again
           </button>
         </div>
       ) : loading || activitiesLoading || !boardReady ? (
-        <p className="flex items-center gap-2.5 text-sm text-muted py-8" role="status">
-          <Loader2 size={16} className="animate-spin text-accent" /> Opening your desk…
+        <p className="flex items-center gap-2.5 text-sm text-muted py-4" role="status">
+          <Loader2 size={15} className="animate-spin text-accent" /> Opening your day…
         </p>
-      ) : data && snap ? (
-        isBrandNew && !onboardingSkipped ? (
-          <ZeroPressureOnboarding
-            onCreated={() => void refreshAll()}
-            onSkip={() => {
-              setOnboardingSkipped(true);
-              try {
-                localStorage.setItem(ONBOARDING_SKIP_KEY, "1");
-              } catch {}
-            }}
-            onStartQuickCapture={() => {
-              setCaptureDraft("Today I ");
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            }}
-          />
-        ) : isBrandNew ? (
-          <section className="august-card rounded-3xl p-7 space-y-2.5">
-            <p className="text-base text-foreground font-medium">Ready whenever you are.</p>
-            <p className="text-sm text-muted">
-              Write a sentence in Quick Capture above or in{" "}
-              <Link href="/journal" className="text-accent hover:underline">
-                Journal
-              </Link>{" "}
-              — August remembers naturally and only surfaces actions when useful.
-            </p>
-          </section>
-        ) : (
-          <>
-            {/* ABOVE THE FOLD: Primary Action paired with compact interactive Day Constellation */}
-            {(primaryFocus || homePlan.dayOutcomes.length > 0) && (
+      ) : (
+        <>
+          {/* 01C. WHAT MATTERS RIGHT NOW — Due reminder + Genuinely urgent obligation together */}
+          {hasNowItems && (
+            <section
+              aria-labelledby="now-heading"
+              data-testid="what-matters-now"
+              className="space-y-3"
+            >
+              <div className="flex items-baseline justify-between gap-3">
+                <h2
+                  id="now-heading"
+                  className="text-lg sm:text-xl font-serif font-medium text-foreground tracking-tight"
+                >
+                  What matters right now
+                </h2>
+                <Link
+                  href="/tasks"
+                  className="text-xs text-muted hover:text-accent transition-colors inline-flex items-center gap-1"
+                >
+                  All tasks <ArrowRight size={12} />
+                </Link>
+              </div>
+
               <div
                 className={
-                  primaryFocus
-                    ? "grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-5 items-start"
-                    : "grid grid-cols-1"
+                  primaryDueReminder && primaryFocus
+                    ? "grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start"
+                    : "grid grid-cols-1 gap-3.5"
                 }
               >
-                {/* PRIMARY FOCUS CARD (First on narrow screens!) */}
-                {primaryFocus && (
-                  <section
-                    aria-labelledby="attention-heading"
-                    data-testid="primary-focus-card"
-                    className="space-y-3"
-                  >
-                    <div className="flex items-baseline justify-between gap-3">
-                      <h2
-                        id="attention-heading"
-                        className="text-xl font-serif font-medium text-foreground tracking-tight"
-                      >
-                        Needs your attention
-                      </h2>
-                      <Link
-                        href="/tasks"
-                        className="text-xs text-muted hover:text-accent transition-colors inline-flex items-center gap-1"
-                      >
-                        Tasks <ArrowRight size={13} />
-                      </Link>
-                    </div>
+                {/* DUE REMINDER ROW (surfaces alongside urgent obligation when due!) */}
+                {primaryDueReminder && (() => {
+                  const r = primaryDueReminder;
+                  const due = r.reminder.dueOccurrence!;
+                  const motif = resolveWorkspaceMotif({
+                    layout: "practice",
+                    name: r.title,
+                    kind: r.activity.kind,
+                    coverTheme: r.activity.coverTheme,
+                  });
+                  const emoji = identityMap.get(r.activity.id)?.emoji || null;
+                  const isBusy = busyAction?.includes(r.activity.id) || busyAction?.includes(due.occurrenceKey);
 
-                    {(() => {
-                      const item = primaryFocus;
-                      const proj = item.projection;
-                      const activePrereq = proj?.openPrerequisite || proj?.confirmedPrerequisite || null;
-                      const isCompleting = busyAction === `complete:${item.id}`;
-                      const showProjectedFlow = Boolean(
-                        proj &&
-                          (proj.openPrerequisite ||
-                            proj.confirmedPrerequisite ||
-                            proj.effortEstimateMinutes ||
-                            proj.latestPartialWork ||
-                            proj.plannedBlock),
-                      );
+                  return (
+                    <article
+                      data-testid="due-reminder-card"
+                      className="rounded-3xl border border-accent/35 bg-[var(--accent-soft)]/45 dark:bg-surface p-4 sm:p-5 space-y-3 shadow-[var(--paper-shadow)]"
+                    >
+                      <div className="flex items-start gap-3">
+                        <WorkspaceArtThumb motif={motif} emoji={emoji} size={46} />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <Link
+                              href={`/activities/${encodeURIComponent(r.activity.id)}`}
+                              className="text-[17px] font-serif font-medium text-foreground hover:text-accent transition-colors truncate"
+                            >
+                              {r.title}
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => setReminderSheetActivityId(r.activity.id)}
+                              aria-label={`Edit reminder times for ${r.title}`}
+                              className="min-h-[34px] inline-flex items-center gap-1 rounded-full bg-surface/90 border border-border/80 px-2.5 py-1 text-[11px] font-semibold text-accent hover:border-accent cursor-pointer shrink-0"
+                            >
+                              <Bell size={11} />
+                              <span>{due.slotLabel}</span>
+                            </button>
+                          </div>
+                          <p className="text-xs sm:text-sm text-foreground/85 font-medium">
+                            {r.reminder.statusLine}
+                          </p>
+                          <p className="text-[11.5px] text-muted">
+                            {r.reminder.schedule?.channel === "web_push"
+                              ? "Phone & browser push active"
+                              : "In August only · No phone alert"}
+                          </p>
+                        </div>
+                      </div>
 
-                      return (
-                        <div
-                          data-testid={`attention-item-${item.id}`}
-                          className={`rounded-3xl border p-5 md:p-6 space-y-4 shadow-[var(--paper-shadow)] ${
-                            item.isHighPriority || item.isPastDeadline
-                              ? "bg-[var(--accent-soft)]/55 dark:bg-[var(--surface-subtle)] border-accent/25"
-                              : "bg-surface border-border/80"
-                          }`}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={Boolean(isBusy)}
+                          onClick={() => void handleLogRoutineSession(r)}
+                          className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 disabled:opacity-45 cursor-pointer"
                         >
-                          {/* Top metadata row: Title + Priority · Due date */}
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                                <Link
-                                  href={
-                                    item.activityId
-                                      ? `/activities/${encodeURIComponent(item.activityId)}`
-                                      : "/tasks"
-                                  }
-                                  className="text-xl font-serif font-medium text-foreground hover:text-accent transition-colors"
-                                >
-                                  {item.title}
-                                </Link>
-                              </div>
+                          <Check size={14} /> Log session
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(isBusy)}
+                          onClick={() => void handleSnoozeDueOccurrence(r, 30)}
+                          className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
+                        >
+                          <Clock size={13} /> Later
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(isBusy)}
+                          onClick={() => void handleSkipDueOccurrence(r)}
+                          className="min-h-[42px] inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+                        >
+                          <SkipForward size={12} /> Skip this one
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })()}
 
-                              {/* Concise metadata badges */}
-                              <div className="flex flex-wrap items-center gap-2 text-xs">
-                                {item.isHighPriority && (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2.5 py-0.5 text-[11px] font-semibold text-accent">
-                                    <Flag size={10} /> Priority
-                                  </span>
-                                )}
-                                {item.dueDateLabel && (
-                                  <span
-                                    className={`inline-flex items-center gap-1 ${
-                                      item.isPastDeadline
-                                        ? "text-amber-700 dark:text-amber-400 font-medium"
-                                        : "text-muted"
-                                    }`}
-                                  >
-                                    <Calendar size={11} /> {item.dueDateLabel}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
+                {/* GENUINELY URGENT OBLIGATION ROW (deduplicated, estimate + prerequisite upfront!) */}
+                {primaryFocus && (() => {
+                  const item = primaryFocus;
+                  const proj = item.projection;
+                  const activePrereq = proj?.openPrerequisite || proj?.confirmedPrerequisite || null;
+                  const isCompleting = busyAction === `complete:${item.id}`;
+                  const showProjectedFlow = Boolean(
+                    proj &&
+                      (proj.openPrerequisite ||
+                        proj.confirmedPrerequisite ||
+                        proj.effortEstimateMinutes ||
+                        proj.latestPartialWork ||
+                        proj.plannedBlock),
+                  );
+                  const motif = resolveWorkspaceMotif({
+                    layout: proj?.resolution.primaryLayout || "responsibility",
+                    name: item.title,
+                    kind: item.activity?.kind,
+                    coverTheme: item.activity?.coverTheme,
+                  });
+                  const emoji = item.activityId ? identityMap.get(item.activityId)?.emoji || null : null;
 
+                  return (
+                    <article
+                      data-testid="primary-focus-card"
+                      className={`rounded-3xl border p-4 sm:p-5 space-y-3 shadow-[var(--paper-shadow)] ${
+                        item.isHighPriority || item.isPastDeadline
+                          ? "bg-surface border-accent/30"
+                          : "bg-surface border-border/80"
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <WorkspaceArtThumb motif={motif} emoji={emoji} size={46} />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <Link
+                              href={
+                                item.activityId
+                                  ? `/activities/${encodeURIComponent(item.activityId)}`
+                                  : "/tasks"
+                              }
+                              className="text-[17px] font-serif font-medium text-foreground hover:text-accent transition-colors leading-snug"
+                            >
+                              {item.title}
+                            </Link>
                             <button
                               type="button"
                               aria-label={`Dismiss ${item.title}`}
@@ -858,771 +1074,797 @@ export default function HomePage() {
                                   dismissLocalItem(item.id);
                                 }
                               }}
-                              className="text-muted hover:text-foreground cursor-pointer p-1 shrink-0"
+                              className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-muted hover:text-foreground cursor-pointer shrink-0 -mr-1 -mt-1"
                             >
                               <X size={14} />
                             </button>
                           </div>
 
-                          {/* Evidence-driven next decision/action copy */}
-                          <div className="space-y-1">
-                            {showProjectedFlow && proj ? (
-                              <>
-                                <p
-                                  data-testid="primary-focus-headline"
-                                  className="text-[16px] font-semibold text-foreground leading-snug"
-                                >
-                                  {proj.headline}
-                                </p>
-                                {proj.subline && (
-                                  <p
-                                    data-testid="primary-focus-subline"
-                                    className="text-sm text-muted leading-relaxed"
-                                  >
-                                    {proj.subline}
-                                  </p>
-                                )}
-                              </>
-                            ) : (
-                              <>
-                                {item.kind === "work_verification" && (
-                                  <p className="text-xs font-semibold uppercase tracking-[0.11em] text-accent">
-                                    {item.subtitle}
-                                  </p>
-                                )}
-                                {item.secondaryLine && (
-                                  <p className="text-sm text-muted">{shortenLine(item.secondaryLine, 140)}</p>
-                                )}
-                              </>
+                          {/* Prominent compact metadata: e.g. "Due tomorrow · Allow 1 hour" */}
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            {item.isHighPriority && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-accent/14 px-2 py-0.5 text-[11px] font-semibold text-accent">
+                                <Flag size={9} /> Priority
+                              </span>
                             )}
+                            {item.compactMetaLine ? (
+                              <span
+                                data-testid="primary-compact-meta"
+                                className={`inline-flex items-center gap-1 font-medium ${
+                                  item.isPastDeadline
+                                    ? "text-amber-700 dark:text-amber-400"
+                                    : "text-foreground/80"
+                                }`}
+                              >
+                                <Calendar size={11} className="text-muted" /> {item.compactMetaLine}
+                              </span>
+                            ) : item.dueDateLabel ? (
+                              <span className="inline-flex items-center gap-1 text-muted">
+                                <Calendar size={11} /> {item.dueDateLabel}
+                              </span>
+                            ) : null}
                           </div>
 
-                          {/* Primary & Secondary Action Buttons */}
-                          {showProjectedFlow && proj && item.activityId ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              {proj.primaryAction.id === "resolve_prerequisite" && activePrereq && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setHeroPanel(heroPanel === "prereq" ? "none" : "prereq")
-                                  }
-                                  className="rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
-                                >
-                                  {proj.primaryAction.label}
-                                </button>
-                              )}
+                          {/* Grounded 1-sentence status */}
+                          {showProjectedFlow && proj ? (
+                            <p
+                              data-testid="primary-focus-headline"
+                              className="text-sm text-muted leading-snug pt-0.5"
+                            >
+                              <span className="font-medium text-foreground">{proj.headline}</span>
+                              {proj.subline ? ` · ${proj.subline}` : ""}
+                            </p>
+                          ) : item.secondaryLine ? (
+                            <p className="text-sm text-muted">{shortenLine(item.secondaryLine, 120)}</p>
+                          ) : null}
+                        </div>
+                      </div>
 
-                              {proj.primaryAction.id === "open_resource" && proj.primaryAction.url && (
-                                <a
-                                  href={proj.primaryAction.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95"
-                                >
-                                  {proj.primaryAction.label} <ExternalLink size={12} />
-                                </a>
-                              )}
+                      {/* Best available action row */}
+                      {showProjectedFlow && proj && item.activityId ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {proj.primaryAction.id === "resolve_prerequisite" && activePrereq && (
+                            <button
+                              type="button"
+                              onClick={() => setHeroPanel(heroPanel === "prereq" ? "none" : "prereq")}
+                              className="min-h-[42px] rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
+                            >
+                              {proj.primaryAction.label}
+                            </button>
+                          )}
 
-                              {(proj.primaryAction.id === "start_focus" ||
-                                proj.primaryAction.id === "resume_partial") && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setHeroPanel(heroPanel === "focus" ? "none" : "focus")
-                                  }
-                                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
-                                >
-                                  <Play size={12} /> {proj.primaryAction.label}
-                                </button>
-                              )}
+                          {proj.primaryAction.id === "open_resource" && proj.primaryAction.url && (
+                            <a
+                              href={proj.primaryAction.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95"
+                            >
+                              {proj.primaryAction.label} <ExternalLink size={12} />
+                            </a>
+                          )}
 
-                              {(proj.primaryAction.id === "mark_complete" ||
-                                proj.primaryAction.id === "submit_goal") && (
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction)}
-                                  onClick={() => void handleCompleteAttentionTask(item)}
-                                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
-                                >
-                                  <CheckCircle2 size={13} /> {proj.primaryAction.label}
-                                </button>
-                              )}
+                          {(proj.primaryAction.id === "start_focus" ||
+                            proj.primaryAction.id === "resume_partial") && (
+                            <button
+                              type="button"
+                              onClick={() => setHeroPanel(heroPanel === "focus" ? "none" : "focus")}
+                              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
+                            >
+                              <Play size={12} /> {proj.primaryAction.label}
+                            </button>
+                          )}
 
-                              {/* Secondary action */}
-                              {proj.secondaryAction?.id === "plan_time" && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setPlanDurationDraft(String(proj.secondaryAction?.durationMinutes || 60));
-                                    setHeroPanel(heroPanel === "plan" ? "none" : "plan");
-                                  }}
-                                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                                >
-                                  <Clock size={12} /> {proj.secondaryAction.label}
-                                </button>
-                              )}
+                          {(proj.primaryAction.id === "mark_complete" ||
+                            proj.primaryAction.id === "submit_goal") && (
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAction)}
+                              onClick={() => void handleCompleteAttentionTask(item)}
+                              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
+                            >
+                              <CheckCircle2 size={13} /> {proj.primaryAction.label}
+                            </button>
+                          )}
 
-                              {proj.secondaryAction?.id === "start_focus" && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setHeroPanel(heroPanel === "focus" ? "none" : "focus")
-                                  }
-                                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                                >
-                                  <Play size={12} /> Start focus
-                                </button>
-                              )}
+                          {/* Easy Copy Title right on Home once title is confirmed */}
+                          {proj.confirmedPrerequisite?.value && (
+                            <button
+                              type="button"
+                              onClick={() => void copyChosenTitle(proj.confirmedPrerequisite!.value!)}
+                              className="min-h-[42px] inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
+                            >
+                              {copiedTitle ? <Check size={12} className="text-accent" /> : <Copy size={12} />}
+                              {copiedTitle ? "Copied" : "Copy title"}
+                            </button>
+                          )}
 
-                              {proj.secondaryAction?.id === "add_link" && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setHeroPanel(heroPanel === "link" ? "none" : "link")
-                                  }
-                                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                                >
-                                  <Link2 size={12} /> Add link
-                                </button>
-                              )}
+                          {proj.secondaryAction?.id === "start_focus" && (
+                            <button
+                              type="button"
+                              onClick={() => setHeroPanel(heroPanel === "focus" ? "none" : "focus")}
+                              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
+                            >
+                              <Play size={12} /> Start focus
+                            </button>
+                          )}
 
-                              <button
-                                type="button"
-                                aria-expanded={heroPanel === "more"}
-                                onClick={() => setHeroPanel(heroPanel === "more" ? "none" : "more")}
-                                className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-muted hover:text-foreground hover:border-accent/45 cursor-pointer"
-                              >
-                                <MoreHorizontal size={13} /> More
-                              </button>
-                            </div>
-                          ) : item.kind === "work_verification" && item.workItem ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              {item.workItem.state === "Awaiting verification" ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(busyAction)}
-                                    onClick={() =>
-                                      void updateWorkItem(
-                                        item.workItem!,
-                                        {
-                                          state: "Completed",
-                                          operation: "Verified",
-                                          comment: "Verified working from Home.",
-                                        },
-                                        `Verified “${item.workItem!.title}”.`,
-                                      )
-                                    }
-                                    className="rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
-                                  >
-                                    Works now
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(busyAction)}
-                                    onClick={() =>
-                                      void updateWorkItem(
-                                        item.workItem!,
-                                        {
-                                          state: "Failed verification",
-                                          operation: "Failed",
-                                          comment: "Still broken on test.",
-                                        },
-                                        `Marked “${item.workItem!.title}” as still broken.`,
-                                      )
-                                    }
-                                    className="rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                                  >
-                                    Still broken
-                                  </button>
-                                </>
-                              ) : (
-                                <Link
-                                  href={`/activities/${encodeURIComponent(item.workItem.project)}`}
-                                  className="rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95"
-                                >
-                                  Continue
-                                </Link>
-                              )}
-                            </div>
-                          ) : (
-                            <div className="flex flex-wrap items-center gap-2.5">
+                          {proj.secondaryAction?.id === "add_link" && (
+                            <button
+                              type="button"
+                              onClick={() => setHeroPanel(heroPanel === "link" ? "none" : "link")}
+                              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
+                            >
+                              <Link2 size={12} /> Add link
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            aria-expanded={heroPanel === "more"}
+                            onClick={() => setHeroPanel(heroPanel === "more" ? "none" : "more")}
+                            className="min-h-[42px] inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-muted hover:text-foreground hover:border-accent/45 cursor-pointer"
+                          >
+                            <MoreHorizontal size={13} /> More
+                          </button>
+                        </div>
+                      ) : item.kind === "work_verification" && item.workItem ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {item.workItem.state === "Awaiting verification" ? (
+                            <>
                               <button
                                 type="button"
                                 disabled={Boolean(busyAction)}
-                                aria-busy={isCompleting}
-                                onClick={() => void handleCompleteAttentionTask(item)}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
-                              >
-                                {isCompleting ? (
-                                  <Loader2 size={13} className="animate-spin" />
-                                ) : (
-                                  <CheckCircle2 size={13} />
-                                )}
-                                Mark complete
-                              </button>
-                              <Link
-                                href={
-                                  item.activityId
-                                    ? `/activities/${encodeURIComponent(item.activityId)}`
-                                    : "/tasks"
+                                onClick={() =>
+                                  void updateWorkItem(
+                                    item.workItem!,
+                                    {
+                                      state: "Completed",
+                                      operation: "Verified",
+                                      comment: "Verified working from Home.",
+                                    },
+                                    `Verified “${item.workItem!.title}”.`,
+                                  )
                                 }
-                                className="rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50"
+                                className="min-h-[42px] rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
                               >
-                                Details
-                              </Link>
-                              {item.sourceQuote && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setOpenSourceId(openSourceId === item.id ? null : item.id)
-                                  }
-                                  className="text-xs text-muted hover:text-accent cursor-pointer ml-auto"
-                                >
-                                  {openSourceId === item.id ? "Hide note" : "Original note"}
-                                </button>
-                              )}
-                            </div>
-                          )}
-
-                          {openSourceId === item.id && item.sourceQuote && (
-                            <blockquote className="text-xs text-muted border-l-2 border-accent/60 pl-3 italic">
-                              “{item.sourceQuote}”
-                            </blockquote>
-                          )}
-
-                          {/* INLINE PANEL: Choose Prerequisite (e.g. Choose title) */}
-                          {heroPanel === "prereq" && activePrereq && item.activityId && (
-                            <div
-                              data-testid="home-prereq-panel"
-                              className="rounded-2xl border border-border bg-surface p-4 space-y-3"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <p className="text-xs font-semibold text-foreground">
-                                  {activePrereq.label}
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() => setCompareHelpOpen((v) => !v)}
-                                  className="inline-flex items-center gap-1 text-[11px] text-muted hover:text-accent cursor-pointer"
-                                >
-                                  <Sparkles size={11} />
-                                  {compareHelpOpen ? "Hide help" : "Help compare ideas"}
-                                </button>
-                              </div>
-
-                              {compareHelpOpen && (
-                                <p className="rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs text-muted">
-                                  Save candidates below to compare — nothing is marked chosen until you confirm.
-                                </p>
-                              )}
-
-                              {activePrereq.candidates && activePrereq.candidates.length > 0 && (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {activePrereq.candidates.map((cand) => (
-                                    <button
-                                      key={cand}
-                                      type="button"
-                                      disabled={Boolean(busyAction)}
-                                      onClick={() =>
-                                        void handleSavePrereqFromHero(
-                                          item.activityId!,
-                                          {
-                                            prereqId: activePrereq.id,
-                                            label: activePrereq.label,
-                                            kind: activePrereq.kind,
-                                            status: "confirmed",
-                                            value: cand,
-                                            candidates: activePrereq.candidates,
-                                          },
-                                          `Confirmed “${cand}”.`,
-                                        )
-                                      }
-                                      className="rounded-xl border border-border bg-[var(--surface-subtle)]/70 px-2.5 py-1 text-xs font-medium text-foreground hover:border-accent cursor-pointer"
-                                    >
-                                      {cand}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-
-                              <div className="flex flex-wrap items-center gap-2">
-                                <input
-                                  type="text"
-                                  value={choiceDraft}
-                                  onChange={(e) => setChoiceDraft(e.target.value)}
-                                  placeholder="Type title or candidate…"
-                                  className="flex-1 min-w-[170px] rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:border-accent"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction) || !choiceDraft.trim()}
-                                  onClick={() =>
-                                    void handleSavePrereqFromHero(
-                                      item.activityId!,
-                                      {
-                                        prereqId: activePrereq.id,
-                                        label: activePrereq.label,
-                                        kind: activePrereq.kind,
-                                        status: "confirmed",
-                                        value: choiceDraft.trim(),
-                                        candidates: activePrereq.candidates,
-                                      },
-                                      `Title confirmed — ${choiceDraft.trim()}.`,
-                                    )
-                                  }
-                                  className="rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-white dark:text-background disabled:opacity-45 cursor-pointer"
-                                >
-                                  Confirm
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction) || !choiceDraft.trim()}
-                                  onClick={() => {
-                                    const next = [
-                                      ...new Set([...(activePrereq.candidates || []), choiceDraft.trim()]),
-                                    ];
-                                    setChoiceDraft("");
-                                    void handleSavePrereqFromHero(
-                                      item.activityId!,
-                                      {
-                                        prereqId: activePrereq.id,
-                                        label: activePrereq.label,
-                                        kind: activePrereq.kind,
-                                        status: "open",
-                                        candidates: next,
-                                      },
-                                      "Saved candidate — decision still open.",
-                                    );
-                                  }}
-                                  className="rounded-xl border border-border bg-surface px-2.5 py-2 text-xs font-medium text-foreground hover:border-accent/45 disabled:opacity-45 cursor-pointer"
-                                >
-                                  Save candidate
-                                </button>
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/60 text-xs">
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction)}
-                                  onClick={() =>
-                                    void handleSavePrereqFromHero(
-                                      item.activityId!,
-                                      {
-                                        prereqId: activePrereq.id,
-                                        label: activePrereq.label,
-                                        kind: activePrereq.kind,
-                                        status: "confirmed",
-                                        value: "",
-                                        candidates: activePrereq.candidates,
-                                      },
-                                      "Marked as already decided.",
-                                    )
-                                  }
-                                  className="rounded-lg border border-border bg-[var(--surface-subtle)]/70 px-2.5 py-1 font-medium text-foreground hover:border-accent/45 cursor-pointer"
-                                >
-                                  Already decided
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction)}
-                                  onClick={() =>
-                                    void handleSavePrereqFromHero(
-                                      item.activityId!,
-                                      {
-                                        prereqId: activePrereq.id,
-                                        label: activePrereq.label,
-                                        kind: activePrereq.kind,
-                                        status: "removed",
-                                      },
-                                      "Removed prerequisite.",
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 text-muted hover:text-rose-600 cursor-pointer px-1.5 py-1"
-                                >
-                                  <Trash2 size={11} /> Remove
-                                </button>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* INLINE PANEL: Plan Time */}
-                          {heroPanel === "plan" && item.activityId && (
-                            <div
-                              data-testid="home-plan-panel"
-                              className="rounded-2xl border border-border bg-surface p-4 space-y-3"
-                            >
-                              <p className="text-xs font-semibold text-foreground">
-                                Plan an in-app block (no external calendar write without confirmation)
-                              </p>
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                <input
-                                  type="datetime-local"
-                                  aria-label="Planned start time"
-                                  value={planStartDraft}
-                                  onChange={(e) => setPlanStartDraft(e.target.value)}
-                                  className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
-                                />
-                                <input
-                                  type="number"
-                                  aria-label="Planned duration minutes"
-                                  min={5}
-                                  max={720}
-                                  value={planDurationDraft}
-                                  onChange={(e) => setPlanDurationDraft(e.target.value)}
-                                  className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
-                                />
-                              </div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction)}
-                                  onClick={() => void handleSavePlanFromHero(item.activityId!, false)}
-                                  className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
-                                >
-                                  Confirm plan
-                                </button>
-                                {proj?.plannedBlock && (
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(busyAction)}
-                                    onClick={() => void handleSavePlanFromHero(item.activityId!, true)}
-                                    className="rounded-xl border border-border px-3 py-1.5 text-xs text-rose-600 cursor-pointer"
-                                  >
-                                    Cancel plan
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => setHeroPanel("none")}
-                                  className="text-xs text-muted hover:text-foreground px-2 py-1.5 cursor-pointer"
-                                >
-                                  Close
-                                </button>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* INLINE PANEL: Focus & Partial Work */}
-                          {heroPanel === "focus" && item.activityId && (
-                            <div
-                              data-testid="home-focus-panel"
-                              className="rounded-2xl border border-border bg-surface p-4 space-y-3"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <p className="text-xs font-semibold text-foreground">Focus session</p>
-                                <span className="font-mono text-base font-semibold tabular-nums text-foreground">
-                                  {mm}:{ss}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                {!timerState.running ? (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setTimerState((t) => ({ ...t, startedAt: Date.now(), running: true }))
-                                    }
-                                    className="inline-flex items-center gap-1 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
-                                  >
-                                    <Play size={11} /> {timerDisplaySec > 0 ? "Resume" : "Start timer"}
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setTimerState((t) => ({
-                                        startedAt: null,
-                                        elapsedSec: t.startedAt
-                                          ? t.elapsedSec + Math.floor((Date.now() - t.startedAt) / 1000)
-                                          : t.elapsedSec,
-                                        running: false,
-                                      }))
-                                    }
-                                    className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-foreground cursor-pointer"
-                                  >
-                                    <Pause size={11} /> Pause
-                                  </button>
-                                )}
-                                {timerDisplaySec > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setTimerState({ startedAt: null, elapsedSec: 0, running: false })
-                                    }
-                                    className="text-xs text-muted hover:text-foreground px-2 py-1 cursor-pointer"
-                                  >
-                                    Discard
-                                  </button>
-                                )}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
-                                <input
-                                  type="text"
-                                  value={partialDraft}
-                                  onChange={(e) => setPartialDraft(e.target.value)}
-                                  placeholder="Optional note (e.g. half done)…"
-                                  className="flex-1 min-w-[160px] rounded-xl border border-border bg-background px-3 py-1.5 text-xs text-foreground"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction)}
-                                  onClick={() => void handleSavePartialFromHero(item.activityId!)}
-                                  className="rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-foreground cursor-pointer"
-                                >
-                                  Save partial
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction)}
-                                  onClick={() => void handleCompleteAttentionTask(item)}
-                                  className="rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
-                                >
-                                  Mark complete
-                                </button>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* INLINE PANEL: Add HTTP(S) Link */}
-                          {heroPanel === "link" && item.activityId && proj && (
-                            <div
-                              data-testid="home-link-panel"
-                              className="rounded-2xl border border-border bg-surface p-4 space-y-2.5"
-                            >
-                              <div className="flex flex-wrap items-center gap-2">
-                                <input
-                                  type="url"
-                                  value={linkUrlDraft}
-                                  onChange={(e) => setLinkUrlDraft(e.target.value)}
-                                  placeholder="https://…"
-                                  className="flex-1 min-w-[180px] rounded-xl border border-border bg-background px-3 py-1.5 text-xs text-foreground"
-                                />
-                                <input
-                                  type="text"
-                                  value={linkLabelDraft}
-                                  onChange={(e) => setLinkLabelDraft(e.target.value)}
-                                  placeholder="Label (optional)"
-                                  className="w-32 rounded-xl border border-border bg-background px-3 py-1.5 text-xs text-foreground"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction)}
-                                  onClick={() =>
-                                    void handleSaveLinkFromHero(item.activityId!, proj.savedLinks)
-                                  }
-                                  className="rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
-                                >
-                                  Save
-                                </button>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* INLINE PANEL: More Menu */}
-                          {heroPanel === "more" && item.activityId && (
-                            <div
-                              data-testid="home-more-panel"
-                              className="rounded-2xl border border-border bg-surface p-3 flex flex-wrap items-center gap-2 text-xs"
-                            >
+                                Works now
+                              </button>
                               <button
                                 type="button"
                                 disabled={Boolean(busyAction)}
-                                onClick={() => void handleCompleteAttentionTask(item)}
-                                className="inline-flex items-center gap-1 rounded-xl bg-[var(--surface-subtle)] px-3 py-1.5 font-medium text-foreground hover:text-accent cursor-pointer"
+                                onClick={() =>
+                                  void updateWorkItem(
+                                    item.workItem!,
+                                    {
+                                      state: "Failed verification",
+                                      operation: "Failed",
+                                      comment: "Still broken on test.",
+                                    },
+                                    `Marked “${item.workItem!.title}” as still broken.`,
+                                  )
+                                }
+                                className="min-h-[42px] rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
                               >
-                                <CheckCircle2 size={12} /> Already completed
+                                Still broken
                               </button>
-                              {activePrereq?.status === "confirmed" && (
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction)}
-                                  onClick={() =>
-                                    void handleSavePrereqFromHero(
-                                      item.activityId!,
-                                      {
-                                        prereqId: activePrereq.id,
-                                        label: activePrereq.label,
-                                        kind: activePrereq.kind,
-                                        status: "reopened",
-                                        value: "",
-                                        candidates: activePrereq.candidates,
-                                      },
-                                      "Reopened decision.",
-                                    )
-                                  }
-                                  className="rounded-xl border border-border px-3 py-1.5 text-foreground hover:border-accent/45 cursor-pointer"
-                                >
-                                  Change title
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setHeroPanel("link")}
-                                className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-foreground hover:border-accent/45 cursor-pointer"
-                              >
-                                <Link2 size={12} /> Add link
-                              </button>
-                              <Link
-                                href={`/activities/${encodeURIComponent(item.activityId)}`}
-                                className="rounded-xl border border-border px-3 py-1.5 text-foreground hover:border-accent/45"
-                              >
-                                Open details →
-                              </Link>
-                            </div>
+                            </>
+                          ) : (
+                            <Link
+                              href={`/activities/${encodeURIComponent(item.workItem.project)}`}
+                              className="min-h-[42px] inline-flex items-center rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95"
+                            >
+                              Open test notes
+                            </Link>
                           )}
                         </div>
-                      );
-                    })()}
-                  </section>
-                )}
-
-                {/* COMPACT INTERACTIVE DAY CONSTELLATION (Section 10B) */}
-                <DayConstellation
-                  outcomes={homePlan.dayOutcomes}
-                  suggestionLabel={primaryFocus?.title || homePlan.continueWork[0]?.title || null}
-                  onSuggestionClick={
-                    primaryFocus
-                      ? () =>
-                          setHeroPanel(
-                            primaryFocus.projection?.openPrerequisite ? "prereq" : "focus",
-                          )
-                      : undefined
-                  }
-                />
-              </div>
-            )}
-
-            {/* ADDITIONAL URGENT ITEMS (never bury a second urgent deadline!) */}
-            {secondaryAttention.length > 0 && (
-              <section aria-label="Also needing attention" className="space-y-2.5">
-                <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">
-                  Also urgent
-                </h2>
-                <div className="divide-y divide-border/70 border-y border-border/70">
-                  {secondaryAttention.map((item) => (
-                    <div
-                      key={item.id}
-                      data-testid={`attention-item-${item.id}`}
-                      className="py-3.5 flex flex-wrap items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0 space-y-0.5">
+                      ) : (
                         <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={Boolean(busyAction)}
+                            aria-busy={isCompleting}
+                            onClick={() => void handleCompleteAttentionTask(item)}
+                            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
+                          >
+                            {isCompleting ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <CheckCircle2 size={13} />
+                            )}
+                            Mark complete
+                          </button>
                           <Link
                             href={
                               item.activityId
                                 ? `/activities/${encodeURIComponent(item.activityId)}`
                                 : "/tasks"
                             }
-                            className="text-[15px] font-semibold text-foreground hover:text-accent"
+                            className="min-h-[42px] inline-flex items-center rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50"
                           >
-                            {item.title}
+                            Details
                           </Link>
-                          {item.isHighPriority && (
-                            <span className="rounded-full bg-accent/12 px-2 py-0.5 text-[10px] font-semibold text-accent">
-                              Priority
-                            </span>
+                          {item.sourceQuote && (
+                            <button
+                              type="button"
+                              onClick={() => setOpenSourceId(openSourceId === item.id ? null : item.id)}
+                              className="text-xs text-muted hover:text-accent cursor-pointer ml-auto"
+                            >
+                              {openSourceId === item.id ? "Hide note" : "Original note"}
+                            </button>
                           )}
                         </div>
-                        <p className="text-xs text-muted">{item.subtitle}</p>
-                      </div>
+                      )}
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        {(item.kind === "task_deadline" || item.kind === "responsibility") && (
+                      {openSourceId === item.id && item.sourceQuote && (
+                        <blockquote className="text-xs text-muted border-l-2 border-accent/60 pl-3 italic">
+                          “{item.sourceQuote}”
+                        </blockquote>
+                      )}
+
+                      {/* INLINE PANEL: Choose Prerequisite (Accept title, candidate, or Already decided) */}
+                      {heroPanel === "prereq" && activePrereq && item.activityId && (
+                        <div
+                          data-testid="home-prereq-panel"
+                          className="rounded-2xl border border-border bg-background/80 p-3.5 space-y-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-semibold text-foreground">{activePrereq.label}</p>
+                            <button
+                              type="button"
+                              onClick={() => setCompareHelpOpen((v) => !v)}
+                              className="inline-flex items-center gap-1 text-[11px] text-muted hover:text-accent cursor-pointer"
+                            >
+                              <Sparkles size={11} />
+                              {compareHelpOpen ? "Hide help" : "Compare ideas"}
+                            </button>
+                          </div>
+
+                          {compareHelpOpen && (
+                            <p className="rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs text-muted">
+                              Save candidates below while deciding — nothing is marked chosen until you confirm.
+                            </p>
+                          )}
+
+                          {activePrereq.candidates && activePrereq.candidates.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {activePrereq.candidates.map((cand) => (
+                                <button
+                                  key={cand}
+                                  type="button"
+                                  disabled={Boolean(busyAction)}
+                                  onClick={() =>
+                                    void handleSavePrereqFromHero(
+                                      item.activityId!,
+                                      {
+                                        prereqId: activePrereq.id,
+                                        label: activePrereq.label,
+                                        kind: activePrereq.kind,
+                                        status: "confirmed",
+                                        value: cand,
+                                        candidates: activePrereq.candidates,
+                                      },
+                                      `Project title chosen — ${cand}.`,
+                                    )
+                                  }
+                                  className="min-h-[36px] rounded-xl border border-border bg-surface px-3 py-1 text-xs font-medium text-foreground hover:border-accent cursor-pointer"
+                                >
+                                  {cand}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="text"
+                              value={choiceDraft}
+                              onChange={(e) => setChoiceDraft(e.target.value)}
+                              placeholder="Type title or candidate…"
+                              className="flex-1 min-w-[160px] min-h-[40px] rounded-xl border border-border bg-surface px-3 py-2 text-xs text-foreground focus:outline-none focus:border-accent"
+                            />
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAction) || !choiceDraft.trim()}
+                              onClick={() =>
+                                void handleSavePrereqFromHero(
+                                  item.activityId!,
+                                  {
+                                    prereqId: activePrereq.id,
+                                    label: activePrereq.label,
+                                    kind: activePrereq.kind,
+                                    status: "confirmed",
+                                    value: choiceDraft.trim(),
+                                    candidates: activePrereq.candidates,
+                                  },
+                                  `Project title chosen — ${choiceDraft.trim()}.`,
+                                )
+                              }
+                              className="min-h-[40px] rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-white dark:text-background disabled:opacity-45 cursor-pointer"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAction) || !choiceDraft.trim()}
+                              onClick={() => {
+                                const next = [
+                                  ...new Set([...(activePrereq.candidates || []), choiceDraft.trim()]),
+                                ];
+                                setChoiceDraft("");
+                                void handleSavePrereqFromHero(
+                                  item.activityId!,
+                                  {
+                                    prereqId: activePrereq.id,
+                                    label: activePrereq.label,
+                                    kind: activePrereq.kind,
+                                    status: "open",
+                                    candidates: next,
+                                  },
+                                  "Saved candidate — decision still open.",
+                                );
+                              }}
+                              className="min-h-[40px] rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-foreground hover:border-accent/45 disabled:opacity-45 cursor-pointer"
+                            >
+                              Save candidate
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-border/60 text-xs">
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAction)}
+                              onClick={() =>
+                                void handleSavePrereqFromHero(
+                                  item.activityId!,
+                                  {
+                                    prereqId: activePrereq.id,
+                                    label: activePrereq.label,
+                                    kind: activePrereq.kind,
+                                    status: "confirmed",
+                                    value: "",
+                                    candidates: activePrereq.candidates,
+                                  },
+                                  "Marked as already decided.",
+                                )
+                              }
+                              className="min-h-[36px] rounded-lg border border-border bg-surface px-2.5 py-1 font-medium text-foreground hover:border-accent/45 cursor-pointer"
+                            >
+                              Already decided
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAction)}
+                              onClick={() =>
+                                void handleSavePrereqFromHero(
+                                  item.activityId!,
+                                  {
+                                    prereqId: activePrereq.id,
+                                    label: activePrereq.label,
+                                    kind: activePrereq.kind,
+                                    status: "removed",
+                                  },
+                                  "Removed prerequisite.",
+                                )
+                              }
+                              className="min-h-[36px] inline-flex items-center gap-1 text-muted hover:text-rose-600 cursor-pointer px-1.5 py-1"
+                            >
+                              <Trash2 size={11} /> Remove
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* INLINE PANEL: Plan Time */}
+                      {heroPanel === "plan" && item.activityId && (
+                        <div
+                          data-testid="home-plan-panel"
+                          className="rounded-2xl border border-border bg-background/80 p-3.5 space-y-3"
+                        >
+                          <p className="text-xs font-semibold text-foreground">
+                            Plan an in-app block (never books external calendars automatically)
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              type="datetime-local"
+                              aria-label="Planned start time"
+                              value={planStartDraft}
+                              onChange={(e) => setPlanStartDraft(e.target.value)}
+                              className="min-h-[40px] rounded-xl border border-border bg-surface px-3 py-2 text-xs text-foreground"
+                            />
+                            <input
+                              type="number"
+                              aria-label="Planned duration minutes"
+                              min={5}
+                              max={720}
+                              value={planDurationDraft}
+                              onChange={(e) => setPlanDurationDraft(e.target.value)}
+                              className="min-h-[40px] rounded-xl border border-border bg-surface px-3 py-2 text-xs text-foreground"
+                            />
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAction)}
+                              onClick={() => void handleSavePlanFromHero(item.activityId!, false)}
+                              className="min-h-[38px] rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
+                            >
+                              Confirm plan
+                            </button>
+                            {proj?.plannedBlock && (
+                              <button
+                                type="button"
+                                disabled={Boolean(busyAction)}
+                                onClick={() => void handleSavePlanFromHero(item.activityId!, true)}
+                                className="min-h-[38px] rounded-xl border border-border px-3 py-1.5 text-xs text-rose-600 cursor-pointer"
+                              >
+                                Cancel plan
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setHeroPanel("none")}
+                              className="min-h-[38px] text-xs text-muted hover:text-foreground px-2 py-1.5 cursor-pointer"
+                            >
+                              Close
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* INLINE PANEL: Focus & Partial Work (Time spent NEVER proves completion!) */}
+                      {heroPanel === "focus" && item.activityId && (
+                        <div
+                          data-testid="home-focus-panel"
+                          className="rounded-2xl border border-border bg-background/80 p-3.5 space-y-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-semibold text-foreground">Focus session</p>
+                            <span className="font-mono text-base font-semibold tabular-nums text-foreground">
+                              {mm}:{ss}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {!timerState.running ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setTimerState((t) => ({ ...t, startedAt: Date.now(), running: true }))
+                                }
+                                className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
+                              >
+                                <Play size={11} /> {timerDisplaySec > 0 ? "Resume" : "Start timer"}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setTimerState((t) => ({
+                                    startedAt: null,
+                                    elapsedSec: t.startedAt
+                                      ? t.elapsedSec + Math.floor((Date.now() - t.startedAt) / 1000)
+                                      : t.elapsedSec,
+                                    running: false,
+                                  }))
+                                }
+                                className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-foreground cursor-pointer"
+                              >
+                                <Pause size={11} /> Pause
+                              </button>
+                            )}
+                            {timerDisplaySec > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setTimerState({ startedAt: null, elapsedSec: 0, running: false })}
+                                className="min-h-[38px] text-xs text-muted hover:text-foreground px-2 py-1 cursor-pointer"
+                              >
+                                Discard
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
+                            <input
+                              type="text"
+                              value={partialDraft}
+                              onChange={(e) => setPartialDraft(e.target.value)}
+                              placeholder="Optional note (e.g. half done)…"
+                              className="flex-1 min-w-[150px] min-h-[38px] rounded-xl border border-border bg-surface px-3 py-1.5 text-xs text-foreground"
+                            />
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAction)}
+                              onClick={() => void handleSavePartialFromHero(item.activityId!)}
+                              className="min-h-[38px] rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground cursor-pointer"
+                            >
+                              Save partial
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAction)}
+                              onClick={() => void handleCompleteAttentionTask(item)}
+                              className="min-h-[38px] rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
+                            >
+                              Mark complete
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* INLINE PANEL: Add validated HTTP(S) Link */}
+                      {heroPanel === "link" && item.activityId && proj && (
+                        <div
+                          data-testid="home-link-panel"
+                          className="rounded-2xl border border-border bg-background/80 p-3.5 space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="url"
+                              value={linkUrlDraft}
+                              onChange={(e) => setLinkUrlDraft(e.target.value)}
+                              placeholder="https://…"
+                              className="flex-1 min-w-[170px] min-h-[40px] rounded-xl border border-border bg-surface px-3 py-1.5 text-xs text-foreground"
+                            />
+                            <input
+                              type="text"
+                              value={linkLabelDraft}
+                              onChange={(e) => setLinkLabelDraft(e.target.value)}
+                              placeholder="Label (optional)"
+                              className="w-32 min-h-[40px] rounded-xl border border-border bg-surface px-3 py-1.5 text-xs text-foreground"
+                            />
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAction)}
+                              onClick={() => void handleSaveLinkFromHero(item.activityId!, proj.savedLinks)}
+                              className="min-h-[40px] rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* INLINE PANEL: More Menu (separate route to mark whole goal complete, plan, change title, add link) */}
+                      {heroPanel === "more" && item.activityId && (
+                        <div
+                          data-testid="home-more-panel"
+                          className="rounded-2xl border border-border bg-background/80 p-3 flex flex-wrap items-center gap-2 text-xs"
+                        >
                           <button
                             type="button"
                             disabled={Boolean(busyAction)}
                             onClick={() => void handleCompleteAttentionTask(item)}
-                            className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
+                            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-[var(--surface-subtle)] px-3 py-1.5 font-medium text-foreground hover:text-accent cursor-pointer"
                           >
-                            Mark complete
+                            <CheckCircle2 size={12} /> Mark form complete
                           </button>
-                        )}
-                        <Link
-                          href={
-                            item.activityId
-                              ? `/activities/${encodeURIComponent(item.activityId)}`
-                              : "/tasks"
-                          }
-                          className="rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground hover:border-accent/45"
-                        >
-                          Details
-                        </Link>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* CONTINUE — Setup projects & active resumable work */}
-            {homePlan.continueWork.length > 0 && (
-              <section aria-labelledby="continue-heading" className="space-y-3">
-                <div className="flex items-baseline justify-between gap-3">
-                  <h2
-                    id="continue-heading"
-                    className="text-2xl font-serif font-medium text-foreground tracking-tight"
-                  >
-                    Continue
-                  </h2>
-                  <Link
-                    href="/world"
-                    className="text-sm text-muted hover:text-accent transition-colors inline-flex items-center gap-1"
-                  >
-                    My World <ArrowRight size={14} />
-                  </Link>
-                </div>
-
-                <div className="divide-y divide-border/70 border-y border-border/70">
-                  {homePlan.continueWork.map((item) => {
-                    const stepBusy = busyAction === `step:${item.id}`;
-                    return (
-                      <div
-                        key={item.id}
-                        data-testid={`continue-item-${item.activity.id}`}
-                        className="py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-                      >
-                        <Link
-                          href={`/activities/${encodeURIComponent(item.activity.id)}`}
-                          className="flex items-center gap-3.5 min-w-0 flex-1 group"
-                        >
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-subtle)] border border-border/60 text-foreground">
-                            <WorkspaceIcon
-                              activity={item.activity}
-                              resolved={identityMap.get(item.activity.id)}
-                              size={18}
-                            />
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[16px] font-semibold text-foreground group-hover:text-accent transition-colors truncate">
-                              {item.title}
-                            </p>
-                            <p className="text-sm text-muted truncate mt-0.5">
-                              {item.subtitle}
-                              {item.nextStep ? ` · Next: ${item.nextStep.title}` : ""}
-                            </p>
-                          </div>
-                        </Link>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          {item.nextStep && item.nextStep.taskId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPlanDurationDraft(String(proj?.effortEstimateMinutes || 60));
+                              setHeroPanel("plan");
+                            }}
+                            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-3 py-1.5 text-foreground hover:border-accent/45 cursor-pointer"
+                          >
+                            <Clock size={12} /> Plan time
+                          </button>
+                          {activePrereq?.status === "confirmed" && (
                             <button
                               type="button"
                               disabled={Boolean(busyAction)}
-                              aria-busy={stepBusy}
-                              onClick={() => void handleCompleteNextSetupStep(item)}
-                              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
+                              onClick={() =>
+                                void handleSavePrereqFromHero(
+                                  item.activityId!,
+                                  {
+                                    prereqId: activePrereq.id,
+                                    label: activePrereq.label,
+                                    kind: activePrereq.kind,
+                                    status: "reopened",
+                                    value: "",
+                                    candidates: activePrereq.candidates,
+                                  },
+                                  "Reopened title decision.",
+                                )
+                              }
+                              className="min-h-[38px] rounded-xl border border-border bg-surface px-3 py-1.5 text-foreground hover:border-accent/45 cursor-pointer"
                             >
-                              {stepBusy ? (
-                                <Loader2 size={12} className="animate-spin" />
-                              ) : (
-                                <Check size={12} />
+                              Change title
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setHeroPanel("link")}
+                            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-3 py-1.5 text-foreground hover:border-accent/45 cursor-pointer"
+                          >
+                            <Link2 size={12} /> Add link
+                          </button>
+                          <Link
+                            href={`/activities/${encodeURIComponent(item.activityId)}`}
+                            className="min-h-[38px] inline-flex items-center rounded-xl border border-border bg-surface px-3 py-1.5 text-foreground hover:border-accent/45"
+                          >
+                            Open details →
+                          </Link>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })()}
+              </div>
+            </section>
+          )}
+
+          {/* COMPACT EXPANDABLE LIST: Other reminders, routines, urgent items & active work */}
+          {moreCount > 0 && (
+            <section aria-label="More for today" className="space-y-2.5">
+              <button
+                type="button"
+                aria-expanded={moreExpanded}
+                onClick={() => setMoreExpanded((v) => !v)}
+                className="min-h-[40px] w-full flex items-center justify-between gap-2 rounded-2xl border border-border/70 bg-surface/80 px-4 py-2 text-xs font-semibold uppercase tracking-[0.1em] text-muted hover:text-foreground hover:border-accent/40 transition-colors cursor-pointer"
+              >
+                <span>
+                  {hasNowItems ? `More for today (${moreCount})` : `Your routines & active threads (${moreCount})`}
+                </span>
+                {moreExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              </button>
+
+              {(moreExpanded || !hasNowItems) && (
+                <div className="divide-y divide-border/65 rounded-3xl border border-border/75 bg-surface shadow-[var(--paper-shadow)] px-4">
+                  {/* Additional routines & scheduled reminders (e.g. "2 of 3 logged · Next reminder at 7 pm") */}
+                  {[...extraDueReminders, ...nonDueRoutines].map((r) => {
+                    const motif = resolveWorkspaceMotif({
+                      layout: "practice",
+                      name: r.title,
+                      kind: r.activity.kind,
+                      coverTheme: r.activity.coverTheme,
+                    });
+                    const emoji = identityMap.get(r.activity.id)?.emoji || null;
+                    return (
+                      <div
+                        key={r.id}
+                        data-testid={`routine-row-${r.activity.id}`}
+                        className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <WorkspaceArtThumb motif={motif} emoji={emoji} size={40} />
+                          <div className="min-w-0">
+                            <Link
+                              href={`/activities/${encodeURIComponent(r.activity.id)}`}
+                              className="text-[15px] font-semibold text-foreground hover:text-accent truncate block"
+                            >
+                              {r.title}
+                            </Link>
+                            <p className="text-xs text-muted truncate">{r.reminder.statusLine}</p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {r.reminder.needsTimeSelection ? (
+                            <button
+                              type="button"
+                              onClick={() => setReminderSheetActivityId(r.activity.id)}
+                              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
+                            >
+                              <Bell size={12} /> Choose times
+                            </button>
+                          ) : (
+                            <>
+                              {!r.reminder.allResolvedToday && (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(busyAction)}
+                                  onClick={() => void handleLogRoutineSession(r)}
+                                  className="min-h-[38px] rounded-xl bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent hover:text-white dark:hover:text-background transition-colors cursor-pointer"
+                                >
+                                  Log session
+                                </button>
                               )}
-                              Done: {shortenLine(item.nextStep.title, 26)}
+                              <button
+                                type="button"
+                                aria-label={`Reminders for ${r.title}`}
+                                onClick={() => setReminderSheetActivityId(r.activity.id)}
+                                className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
+                              >
+                                <Bell size={12} />
+                                {r.reminder.bellLabel && <span>{r.reminder.bellLabel}</span>}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Secondary urgent obligations (distinct responsibilities only — never duplicates!) */}
+                  {secondaryAttention.map((item) => {
+                    const motif = resolveWorkspaceMotif({
+                      layout: item.projection?.resolution.primaryLayout || "responsibility",
+                      name: item.title,
+                      kind: item.activity?.kind,
+                    });
+                    const emoji = item.activityId ? identityMap.get(item.activityId)?.emoji || null : null;
+                    return (
+                      <div
+                        key={item.id}
+                        data-testid={`attention-item-${item.id}`}
+                        className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <WorkspaceArtThumb motif={motif} emoji={emoji} size={40} />
+                          <div className="min-w-0">
+                            <Link
+                              href={
+                                item.activityId
+                                  ? `/activities/${encodeURIComponent(item.activityId)}`
+                                  : "/tasks"
+                              }
+                              className="text-[15px] font-semibold text-foreground hover:text-accent truncate block"
+                            >
+                              {item.title}
+                            </Link>
+                            <p className="text-xs text-muted truncate">
+                              {item.compactMetaLine || item.dueDateLabel || item.subtitle}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Link
+                            href={
+                              item.activityId
+                                ? `/activities/${encodeURIComponent(item.activityId)}`
+                                : "/tasks"
+                            }
+                            className="min-h-[38px] inline-flex items-center rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:border-accent/50"
+                          >
+                            Open
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Active setup & project continuations */}
+                  {homePlan.continueWork.map((item) => {
+                    const motif = resolveWorkspaceMotif({
+                      layout: item.resolution.primaryLayout,
+                      objective: item.resolution.objective,
+                      name: item.title,
+                      kind: item.activity.kind,
+                      coverTheme: item.activity.coverTheme,
+                    });
+                    const emoji = identityMap.get(item.activity.id)?.emoji || null;
+                    return (
+                      <div
+                        key={item.id}
+                        className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <WorkspaceArtThumb motif={motif} emoji={emoji} size={40} />
+                          <div className="min-w-0">
+                            <Link
+                              href={`/activities/${encodeURIComponent(item.activity.id)}`}
+                              className="text-[15px] font-semibold text-foreground hover:text-accent truncate block"
+                            >
+                              {item.title}
+                            </Link>
+                            <p className="text-xs text-muted truncate">
+                              {item.nextStep ? `Next · ${item.nextStep.title}` : item.subtitle}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {item.nextStep?.taskId && (
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAction)}
+                              onClick={() => void handleCompleteNextSetupStep(item)}
+                              className="min-h-[38px] rounded-xl bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-accent cursor-pointer"
+                            >
+                              Mark done
                             </button>
                           )}
                           <Link
                             href={`/activities/${encodeURIComponent(item.activity.id)}`}
-                            className="rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95"
+                            className="min-h-[38px] inline-flex items-center rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:border-accent/50"
                           >
                             Continue
                           </Link>
@@ -1631,336 +1873,102 @@ export default function HomePage() {
                     );
                   })}
                 </div>
-              </section>
-            )}
+              )}
+            </section>
+          )}
 
-            {/* TODAY'S ROUTINES — EXCLUSIVELY authorized practices */}
-            {homePlan.todaysRoutines.length > 0 && (
-              <section aria-labelledby="routines-heading" className="space-y-3">
-                <div className="flex items-baseline justify-between gap-3">
-                  <h2
-                    id="routines-heading"
-                    className="text-2xl font-serif font-medium text-foreground tracking-tight"
-                  >
-                    Today&apos;s routines
-                  </h2>
-                  <Link
-                    href="/world"
-                    className="text-sm text-muted hover:text-accent transition-colors inline-flex items-center gap-1"
-                  >
-                    My World <ArrowRight size={14} />
-                  </Link>
-                </div>
-
-                <div className="divide-y divide-border/70 border-y border-border/70">
-                  {homePlan.todaysRoutines.map(({ activity, dailyState, snapshot, isHealth }) => {
-                    const isAwaitingReason = inlineReason?.activityId === activity.id;
-                    const isChanging = changingRoutineId === activity.id;
-                    const doneToday =
-                      dailyState.status === "practised" || dailyState.status === "partial";
-                    const recordedNonCompletion =
-                      dailyState.status === "not_done" || dailyState.status === "rest";
-                    const isLater = dailyState.status === "later";
-                    const isYesBusy = busyAction === `${activity.id}:completed`;
-                    const isNotTodayBusy = busyAction === `${activity.id}:not_done`;
-
-                    let statusText = isHealth
-                      ? "Did you do a session today?"
-                      : "Did you practise today?";
-                    if (doneToday) statusText = snapshot.statusLine;
-                    else if (isAwaitingReason) statusText = "No practice today.";
-                    else if (dailyState.status === "not_done") {
-                      statusText = dailyState.reason
-                        ? `Not practised today · ${dailyState.reason}`
-                        : "Not practised today";
-                    } else if (dailyState.status === "rest") {
-                      statusText = "Rest day recorded today";
-                    } else if (isLater) {
-                      statusText = "Checking in later today";
-                    }
-
-                    return (
-                      <div
-                        key={activity.id}
-                        data-testid={`routine-row-${activity.id}`}
-                        className="py-4 space-y-3"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-4">
-                          <Link
-                            href={`/activities/${encodeURIComponent(activity.id)}`}
-                            className="flex items-center gap-3.5 min-w-0 flex-1 group"
-                          >
-                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-subtle)] border border-border/60 text-foreground">
-                              <WorkspaceIcon
-                                activity={activity}
-                                resolved={identityMap.get(activity.id)}
-                                size={18}
-                              />
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <p className="text-[16px] font-semibold text-foreground group-hover:text-accent transition-colors truncate">
-                                {formatWorkspaceDisplayTitle(activity.name)}
-                              </p>
-                              <p
-                                data-testid={`routine-status-${activity.id}`}
-                                className="text-sm text-muted truncate mt-0.5"
-                              >
-                                {statusText}
-                              </p>
-                            </div>
-                          </Link>
-
-                          <div className="flex items-center gap-2 shrink-0">
-                            {doneToday ? (
-                              <>
-                                <Link
-                                  href={`/activities/${encodeURIComponent(activity.id)}`}
-                                  className="rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50"
-                                >
-                                  View
-                                </Link>
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction)}
-                                  aria-busy={isYesBusy}
-                                  onClick={() =>
-                                    void handlePracticeCheckIn(activity, "completed", isHealth)
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs font-medium text-foreground hover:bg-[var(--accent-soft)] hover:text-accent cursor-pointer"
-                                >
-                                  {isYesBusy ? (
-                                    <Loader2 size={12} className="animate-spin" />
-                                  ) : (
-                                    <Plus size={12} />
-                                  )}
-                                  Log another
-                                </button>
-                              </>
-                            ) : isAwaitingReason ? (
-                              <div className="flex items-center gap-2">
-                                {inlineReason.noteId && (
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(busyAction)}
-                                    onClick={() => void undoNoteById(inlineReason.noteId!, true)}
-                                    className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                                  >
-                                    <Undo2 size={12} /> Undo
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => setInlineReason(null)}
-                                  className="rounded-xl px-2.5 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
-                                >
-                                  Done
-                                </button>
-                              </div>
-                            ) : recordedNonCompletion ? (
-                              <button
-                                type="button"
-                                disabled={Boolean(busyAction)}
-                                onClick={() =>
-                                  setChangingRoutineId(isChanging ? null : activity.id)
-                                }
-                                className="rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                              >
-                                {isChanging ? "Close" : "Change"}
-                              </button>
-                            ) : isHealth ? (
-                              <button
-                                type="button"
-                                disabled={Boolean(busyAction)}
-                                aria-busy={isYesBusy}
-                                onClick={() =>
-                                  void handlePracticeCheckIn(activity, "completed", true)
-                                }
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
-                              >
-                                {isYesBusy && <Loader2 size={12} className="animate-spin" />}
-                                Log session
-                              </button>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction)}
-                                  aria-busy={isYesBusy}
-                                  onClick={() =>
-                                    void handlePracticeCheckIn(activity, "completed", false)
-                                  }
-                                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
-                                >
-                                  {isYesBusy && <Loader2 size={12} className="animate-spin" />}
-                                  Yes
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyAction)}
-                                  aria-busy={isNotTodayBusy}
-                                  onClick={() =>
-                                    void handlePracticeCheckIn(activity, "not_done", false)
-                                  }
-                                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                                >
-                                  {isNotTodayBusy && <Loader2 size={12} className="animate-spin" />}
-                                  Not today
-                                </button>
-                                {!isLater && (
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(busyAction)}
-                                    onClick={() =>
-                                      void handlePracticeCheckIn(activity, "later", false)
-                                    }
-                                    className="rounded-xl px-2.5 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
-                                  >
-                                    Later
-                                  </button>
-                                )}
-                              </>
-                            )}
-                          </div>
-                        </div>
-
-                        {isAwaitingReason && inlineReason && (
-                          <div
-                            data-testid={`inline-reason-picker-${activity.id}`}
-                            className="pl-[54px] flex flex-wrap items-center gap-1.5"
-                          >
-                            <span className="text-xs text-muted mr-1">Optional reason:</span>
-                            {SKIP_REASON_OPTIONS.map((reason) => (
-                              <button
-                                key={reason}
-                                type="button"
-                                disabled={Boolean(busyAction)}
-                                onClick={() => void handleInlineSkipReason(inlineReason, reason)}
-                                className="rounded-xl border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                              >
-                                {reason}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                        {isChanging && recordedNonCompletion && (
-                          <div
-                            data-testid={`change-panel-${activity.id}`}
-                            className="pl-[54px] flex flex-wrap items-center gap-2"
-                          >
-                            <button
-                              type="button"
-                              disabled={Boolean(busyAction)}
-                              onClick={() =>
-                                void handlePracticeCheckIn(activity, "completed", isHealth)
-                              }
-                              className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
-                            >
-                              Log a session
-                            </button>
-                            {dailyState.status !== "rest" && (
-                              <button
-                                type="button"
-                                disabled={Boolean(busyAction)}
-                                onClick={() =>
-                                  void handlePracticeCheckIn(
-                                    activity,
-                                    "intentional_rest",
-                                    isHealth,
-                                  )
-                                }
-                                className="rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground hover:border-accent/50 cursor-pointer"
-                              >
-                                Mark as rest day
-                              </button>
-                            )}
-                            {dailyState.noteId && (
-                              <button
-                                type="button"
-                                disabled={Boolean(busyAction)}
-                                onClick={() => void undoNoteById(dailyState.noteId!)}
-                                className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
-                              >
-                                <Undo2 size={12} /> Clear today&apos;s entry
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
-            {/* RECENT PROGRESS SUMMARY (Multi-day only) */}
-            {homePlan.recentProgress && (
+          {/* 01C / 04. AT MOST ONE ROTATED EARLIER MEMORY OR UNFINISHED THREAD PER VISIT */}
+          {homePlan.resurfacedMemory && (() => {
+            const mem = homePlan.resurfacedMemory;
+            const motif = mem.kind === "unfinished_thread" ? "workbench" : "postcard";
+            return (
               <section
-                aria-label="Recent progress"
-                className="rounded-2xl border border-border/70 bg-[var(--surface-subtle)]/50 px-5 py-4 flex flex-wrap items-center justify-between gap-3"
+                aria-label="From your earlier notes"
+                data-testid="resurfaced-memory-card"
+                className="rounded-3xl border border-border/75 bg-surface p-4 sm:p-5 shadow-[var(--paper-shadow)] space-y-3"
               >
-                <div className="space-y-0.5">
-                  <p className="text-sm font-medium text-foreground">
-                    {homePlan.recentProgress.headline}
-                  </p>
-                  {homePlan.recentProgress.detail && (
-                    <p className="text-xs text-muted">{homePlan.recentProgress.detail}</p>
-                  )}
-                </div>
-                <Link href="/journey" className="text-xs font-medium text-accent hover:underline">
-                  Open Journey →
-                </Link>
-              </section>
-            )}
-
-            {/* Quiet clear-desk state */}
-            {totalVisibleItems === 0 && (
-              <section className="rounded-3xl border border-border/70 bg-surface/80 p-6 flex flex-wrap items-center justify-between gap-4">
-                <div className="space-y-0.5">
-                  <p className="text-base font-medium text-foreground">Your desk is clear today.</p>
-                  <p className="text-sm text-muted">
-                    Open My World to check progress across your active pursuits.
-                  </p>
-                </div>
-                <Link
-                  href="/world"
-                  className="rounded-xl border border-border bg-[var(--surface-subtle)] px-4 py-2 text-sm font-medium text-foreground hover:border-accent/50"
-                >
-                  Open My World →
-                </Link>
-              </section>
-            )}
-
-            {/* Optional quiet Personal Discovery */}
-            {snap.discoveries.length > 0 && (
-              <section aria-label="From your memories" className="pt-3 border-t border-border/60">
-                <div className="flex items-start justify-between gap-4 py-2">
-                  <div className="space-y-1 min-w-0">
-                    <p className="text-xs font-medium text-muted inline-flex items-center gap-1.5">
-                      <Sparkles size={13} className="text-accent" /> From your memories
+                <div className="flex items-start gap-3">
+                  <WorkspaceArtThumb motif={motif} size={46} />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+                      <span className="font-semibold uppercase tracking-[0.09em] text-accent">
+                        {mem.kind === "unfinished_thread"
+                          ? "Pick back up"
+                          : mem.kind === "wish"
+                            ? "Saved for a free evening"
+                            : "From your journal"}
+                      </span>
+                      <span>{mem.dateLabel}</span>
+                    </div>
+                    <p className="text-[15px] font-serif font-medium text-foreground leading-snug">
+                      {mem.headline}
                     </p>
-                    <Link
-                      href={`/activities/${encodeURIComponent(snap.discoveries[0].activityId)}`}
-                      className="block text-[15px] font-medium text-foreground hover:text-accent transition-colors"
-                    >
-                      {snap.discoveries[0].title}
-                    </Link>
-                    <p className="text-sm text-muted leading-relaxed">
-                      {snap.discoveries[0].summary}
-                    </p>
+                    <p className="text-xs text-muted">{mem.whyResurfaced}</p>
                   </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
                   <Link
-                    href="/discover"
-                    className="text-xs text-muted hover:text-accent shrink-0 pt-1"
+                    href={mem.primaryActionHref}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[var(--surface-subtle)] px-3.5 py-1.5 font-semibold text-foreground hover:text-accent transition-colors"
                   >
-                    More →
+                    {mem.primaryActionLabel} <ArrowRight size={12} />
                   </Link>
+                  {mem.externalUrl && (
+                    <a
+                      href={mem.externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 font-medium text-foreground hover:border-accent/50"
+                    >
+                      {mem.externalLabel || "Open link"} <ExternalLink size={11} />
+                    </a>
+                  )}
+                  {mem.canMarkConsumed && (
+                    <button
+                      type="button"
+                      disabled={Boolean(busyAction)}
+                      onClick={async () => {
+                        setBusyAction(`wish:${mem.activityId}`);
+                        try {
+                          await runUniverseAction("wish_fulfilled", mem.activityId, "on");
+                          setNotice({ text: `Marked “${mem.title}” done — won't resurface again.` });
+                          await refreshAll();
+                        } finally {
+                          setBusyAction(null);
+                        }
+                      }}
+                      className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 font-medium text-foreground hover:border-accent/50 cursor-pointer"
+                    >
+                      <Check size={12} /> Done
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => dismissLocalItem(mem.id)}
+                    className="ml-auto min-h-[38px] inline-flex items-center gap-1 px-2 py-1 text-muted hover:text-foreground cursor-pointer"
+                  >
+                    <EyeOff size={12} /> Hide
+                  </button>
                 </div>
               </section>
-            )}
-          </>
-        )
-      ) : null}
+            );
+          })()}
+        </>
+      )}
+
+      {/* Compact Reminder Time & Delivery Sheet */}
+      {activeReminderSheetSummary && (
+        <ReminderSheet
+          summary={activeReminderSheetSummary}
+          existingReusableWindows={reusableReminderWindows}
+          onSaved={(text, undoChangeId) => {
+            setNotice({ text, undoChangeId });
+            void refreshAll();
+          }}
+          onClose={() => setReminderSheetActivityId(null)}
+        />
+      )}
     </div>
   );
 }

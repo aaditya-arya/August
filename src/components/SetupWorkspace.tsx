@@ -25,6 +25,10 @@ import {
 } from "lucide-react";
 import { QuickCapture } from "@/components/QuickCapture";
 import {
+  resolveWorkspaceMotif,
+  WorkspaceArtCover,
+} from "@/components/WorkspaceArt";
+import {
   WorkspaceIconPicker,
   type WorkspaceIconSelection,
 } from "@/components/WorkspaceIconPicker";
@@ -443,6 +447,36 @@ export function SetupWorkspace({
       </div>
 
       {/* HEADER — Clear Objective */}
+      {activity.coverTheme !== "none" && (
+        <div className="relative h-24 md:h-28 w-full rounded-2xl overflow-hidden border border-border/60 shadow-sm">
+          <WorkspaceArtCover
+            motif={resolveWorkspaceMotif({
+              layout: "setup",
+              name: activity.name,
+              kind: activity.kind,
+              coverTheme: activity.coverTheme,
+            })}
+            className="w-full h-full"
+          />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await runUniverseAction("activity_meta", activity.id, JSON.stringify({ coverTheme: "none" }));
+                notifyUniverseUpdated();
+                onRefresh();
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="absolute right-2.5 bottom-2 rounded-lg bg-surface/85 backdrop-blur-sm border border-border/70 px-2 py-1 text-[11px] font-medium text-muted hover:text-foreground cursor-pointer"
+          >
+            Hide cover
+          </button>
+        </div>
+      )}
       <header className="space-y-2.5">
         <div className="flex items-start gap-3.5">
           <WorkspaceIconPicker

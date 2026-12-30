@@ -134,22 +134,22 @@ function shortPrereqActionLabel(prereq: SemanticPrerequisite): string {
   if (prereq.kind === "decision" || /\b(decide|choose|pick|select|finali[sz]e)\b/.test(lower)) {
     const noun = raw
       .replace(/^(decide|choose|pick|select|finali[sz]e)\s+(?:on\s+)?(?:a\s+|an\s+|the\s+|my\s+)?/i, "")
-      .replace(/\s+first$/i, "")
+      .replace(/\s+first\.?$/i, "")
       .trim();
-    const shortNoun = noun.split(/\s+/).slice(-1)[0] || "option";
-    if (noun.length <= 16 && noun.length > 0) {
-      return `Choose ${shortNoun.toLowerCase()}`;
+    if (noun.length > 0 && noun.length <= 22) {
+      return `Choose ${noun.toLowerCase()}`;
     }
+    const shortNoun = noun.split(/\s+/).slice(-2).join(" ") || "option";
     return `Choose ${shortNoun.toLowerCase()}`;
   }
   if (prereq.kind === "artifact" || /\b(obtain|get|upload|prepare|gather|collect)\b/.test(lower)) {
     const noun = raw
       .replace(/^(obtain|get|upload|prepare|gather|collect)\s+(?:a\s+|an\s+|the\s+|my\s+)?/i, "")
       .trim();
-    const shortNoun = noun.split(/\s+/).slice(-1)[0] || "item";
+    const shortNoun = noun.split(/\s+/).slice(-2).join(" ") || "item";
     return `Add ${shortNoun.toLowerCase()}`;
   }
-  return raw.length <= 22 ? raw : `${raw.slice(0, 20).trim()}…`;
+  return raw.length <= 24 ? raw : `${raw.slice(0, 22).trim()}…`;
 }
 
 function formatPrereqHeadline(prereq: SemanticPrerequisite): string {
@@ -342,42 +342,101 @@ export function projectActivityState(
     const c = (h.semanticContract || null) as
       | import("./semantic-contract").ObservationSemanticContract
       | null;
-    if (!c || c.version !== 3) continue;
+    if (c && c.version === 3) {
+      if (c.effortEstimateMinutes && c.effortEstimateMinutes > 0) {
+        effortEstimateMinutes = c.effortEstimateMinutes;
+      }
+      if (c.requiresSubmissionSeparately) requiresSubmissionSeparately = true;
+      if (c.filledOnly) filledOnly = true;
+      if (c.submitted) submitted = true;
+      if (c.waitingOn) waitingOn = c.waitingOn;
 
-    if (c.effortEstimateMinutes && c.effortEstimateMinutes > 0) {
-      effortEstimateMinutes = c.effortEstimateMinutes;
-    }
-    if (c.requiresSubmissionSeparately) requiresSubmissionSeparately = true;
-    if (c.filledOnly) filledOnly = true;
-    if (c.submitted) submitted = true;
-    if (c.waitingOn) waitingOn = c.waitingOn;
+      if (c.partialWorkDetail) {
+        const pwId = `obs-pw:${h.observationId}`;
+        if (!seenPartialIds.has(pwId)) {
+          seenPartialIds.add(pwId);
+          partialWorkList.push({
+            id: pwId,
+            occurredAt: h.occurredAt,
+            durationMinutes: h.semantics?.durationMinutes ?? null,
+            detail: c.partialWorkDetail,
+            sourceNoteId: h.noteId,
+            sourceQuote: h.source.quote,
+          });
+        }
+      }
 
-    if (c.partialWorkDetail) {
-      const pwId = `obs-pw:${h.observationId}`;
-      if (!seenPartialIds.has(pwId)) {
-        seenPartialIds.add(pwId);
-        partialWorkList.push({
-          id: pwId,
-          occurredAt: h.occurredAt,
-          durationMinutes: h.semantics?.durationMinutes ?? null,
-          detail: c.partialWorkDetail,
-          sourceNoteId: h.noteId,
-          sourceQuote: h.source.quote,
+      if (c.prerequisiteLabel || c.prerequisiteStatus) {
+        ops.push({
+          at: h.occurredAt,
+          source: "observation",
+          label: c.prerequisiteLabel || "",
+          kind: c.prerequisiteKind || "decision",
+          status: c.prerequisiteStatus || (c.prerequisiteChoice ? "confirmed" : "open"),
+          choice: c.prerequisiteChoice || "",
+          noteId: h.noteId,
+          quote: h.source.quote,
         });
       }
+      continue;
     }
 
-    if (c.prerequisiteLabel || c.prerequisiteStatus) {
-      ops.push({
-        at: h.occurredAt,
-        source: "observation",
-        label: c.prerequisiteLabel || "",
-        kind: c.prerequisiteKind || "decision",
-        status: c.prerequisiteStatus || (c.prerequisiteChoice ? "confirmed" : "open"),
-        choice: c.prerequisiteChoice || "",
-        noteId: h.noteId,
-        quote: h.source.quote,
-      });
+    // Safe single-record legacy reconciliation for already-saved pre-v3 notes
+    // (preserves existing two-note records without forcing users to re-enter old notes).
+    if (!h.quickActionId && !h.quickActionLabel && resolution.primaryLayout === "responsibility") {
+      const q = (h.source.quote || "").trim();
+      if (!q) continue;
+      if (!effortEstimateMinutes) {
+        const hrMatch =
+          /\b(\d+|an?|one|full|whole)\s+(?:full\s+|proper\s+|solid\s+)?(?:hours?|hrs?)\b/i.exec(q) ||
+          /\b(?:full|whole)\s+(?:hours?|hrs?)\b/i.exec(q);
+        const minMatch = /\b(\d{1,3})\s*(?:minutes?|mins?)\b/i.exec(q);
+        if (hrMatch) {
+          const token = (hrMatch[1] || "1").toLowerCase();
+          const hrs =
+            token === "a" || token === "an" || token === "one" || token === "full" || token === "whole"
+              ? 1
+              : Number(token);
+          if (hrs >= 1 && hrs <= 12) effortEstimateMinutes = hrs * 60;
+        } else if (minMatch) {
+          const mins = Number(minMatch[1]);
+          if (mins >= 5 && mins <= 720) effortEstimateMinutes = mins;
+        }
+      }
+      const openPrereqMatch =
+        /\b(?:need\s+to|have\s+to|must)\s+(decide|choose|pick|select|finalize|finalise)\s+(?:on\s+)?(?:the\s+|a\s+|my\s+)?([a-z0-9\s]{3,42}?)\s+(?:first|before\s+(?:it|filling|starting|submitting))\b/i.exec(
+          q,
+        );
+      if (openPrereqMatch) {
+        const verb = openPrereqMatch[1];
+        const target = openPrereqMatch[2].trim();
+        ops.push({
+          at: h.occurredAt,
+          source: "observation",
+          label: `${verb.charAt(0).toUpperCase() + verb.slice(1)} ${target}`,
+          kind: "decision",
+          status: "open",
+          choice: "",
+          noteId: h.noteId,
+          quote: q,
+        });
+      }
+      const confirmedMatch =
+        /\b(?:title|topic|name)\s+(?:final\s+kar\s+diya|finalized|finalised|chosen|decided)\s*(?:[-—:,]|is|as)?\s*([^.,;\n]{2,80})/i.exec(
+          q,
+        );
+      if (confirmedMatch) {
+        ops.push({
+          at: h.occurredAt,
+          source: "observation",
+          label: "Choose project title",
+          kind: "decision",
+          status: "confirmed",
+          choice: confirmedMatch[1].trim(),
+          noteId: h.noteId,
+          quote: q,
+        });
+      }
     }
   }
 

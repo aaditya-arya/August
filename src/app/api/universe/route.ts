@@ -123,6 +123,11 @@ function respondForView(
           suggestedQuickActionDefs,
           todayActionSummary,
           recurrencePreference,
+          reminderSchedule,
+          reminderOccurrences,
+          pinnedToDay,
+          hiddenFromDay,
+          wishFulfilled,
           priority,
           dueAt,
           objectiveHint,
@@ -176,6 +181,11 @@ function respondForView(
           suggestedQuickActionDefs,
           todayActionSummary,
           recurrencePreference,
+          reminderSchedule,
+          reminderOccurrences,
+          pinnedToDay,
+          hiddenFromDay,
+          wishFulfilled,
           priority,
           dueAt,
           objectiveHint,
@@ -250,6 +260,8 @@ function respondForView(
       changes: validSince ? getChangesSince(world, validSince) : null,
       organization: homeOrganizationState(world),
       preferredName: world.preferredName || "",
+      quietMode: Boolean(world.quietMode),
+      dismissedPrompts: world.dismissedPrompts || [],
       ...sampleFlag,
     });
   }
@@ -349,6 +361,8 @@ async function handle(request: Request) {
                 "plan_block",
                 "partial_work",
                 "activity_links",
+                "reminder_schedule",
+                "reminder_occurrence",
               ].includes(action)
             ? 4000
             : 300;
@@ -929,11 +943,44 @@ async function handle(request: Request) {
           })
           .throwOnError();
       }
+      else if (action === "quiet_mode") {
+        const v = value.trim().toLowerCase();
+        if (!["on", "off"].includes(v)) return invalid();
+        await db
+          .from("universe_changes")
+          .insert({ target: "quiet_mode", value: v, action, note: null })
+          .throwOnError();
+      }
+      else if (action === "dismiss_prompt") {
+        if (!target.trim()) return invalid();
+        await db
+          .from("universe_changes")
+          .insert({ target: target.trim().slice(0, 120), value: value.trim() || "dismiss", action, note: null })
+          .throwOnError();
+      }
+      else if (action === "day_pin") {
+        const v = value.trim().toLowerCase();
+        if (!target.trim() || !["pin", "unpin", "hide"].includes(v)) return invalid();
+        await db
+          .from("universe_changes")
+          .insert({ target: target.trim(), value: v, action, note: null })
+          .throwOnError();
+      }
+      else if (action === "wish_fulfilled") {
+        const v = value.trim().toLowerCase();
+        if (!target.trim() || !["on", "off"].includes(v)) return invalid();
+        await db
+          .from("universe_changes")
+          .insert({ target: target.trim(), value: v, action, note: null })
+          .throwOnError();
+      }
       else if (
         action === "prereq_decision" ||
         action === "plan_block" ||
         action === "partial_work" ||
-        action === "activity_links"
+        action === "activity_links" ||
+        action === "reminder_schedule" ||
+        action === "reminder_occurrence"
       ) {
         const item = world.items.find((i) => i.id === target);
         if (!item) return invalid();

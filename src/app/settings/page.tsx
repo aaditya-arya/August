@@ -3,12 +3,18 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  Bell,
+  BellOff,
   Download,
   Eye,
   Loader2,
   Lock,
+  LogOut,
+  Moon,
   RefreshCw,
+  Send,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Trash2,
   User,
@@ -17,7 +23,15 @@ import type { ActivitySummary } from "@august/shared";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { CalendarControl } from "@/components/CalendarConnection";
 import { AndroidDownload } from "@/components/AndroidDownload";
+import { useSignOut } from "@/components/AuthBoundary";
 import { runUniverseAction } from "@/lib/use-activity-hub";
+import {
+  disableWebPushAlerts,
+  enableWebPushAlerts,
+  getPushClientStatus,
+  sendTestPushNotification,
+  type PushClientStatus,
+} from "@/lib/push-client";
 
 type Preview = {
   totalActivities: number;
@@ -28,12 +42,17 @@ type Preview = {
 };
 
 export default function SettingsPage() {
+  const { signOut, busy: signingOut } = useSignOut();
   const [email, setEmail] = useState<string | null>(null);
   const [preferredName, setPreferredName] = useState("");
   const [savedPreferredName, setSavedPreferredName] = useState("");
   const [savingName, setSavingName] = useState(false);
   const [nameFeedback, setNameFeedback] = useState<string | null>(null);
   const [lookup, setLookup] = useState(false);
+  const [quietMode, setQuietMode] = useState(false);
+  const [pushStatus, setPushStatus] = useState<PushClientStatus | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<string | null>(null);
   const [undoId, setUndoId] = useState<string | undefined>(undefined);
   const [pendingJobs, setPendingJobs] = useState(0);
   const [hiddenActivities, setHiddenActivities] = useState<ActivitySummary[]>([]);
@@ -88,12 +107,16 @@ export default function SettingsPage() {
         if (uRes.ok && active) {
           const u = await uRes.json();
           setLookup(Boolean(u.lookup));
+          setQuietMode(Boolean(u.quietMode));
           setUndoId(u.undo);
           setPendingJobs(Array.isArray(u.jobs) ? u.jobs.length : 0);
           const pref = typeof u.preferredName === "string" ? u.preferredName : "";
           setPreferredName(pref);
           setSavedPreferredName(pref);
         }
+        getPushClientStatus().then((st) => {
+          if (active) setPushStatus(st);
+        }).catch(() => {});
         if (actRes.ok && active) {
           const a = await actRes.json();
           const list: ActivitySummary[] = Array.isArray(a.activities) ? a.activities : [];
@@ -283,6 +306,150 @@ export default function SettingsPage() {
           <p className="text-sm text-muted">
             Your data is stored in your authenticated Supabase account with per-user PostgreSQL Row Level Security.
           </p>
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={() => void signOut()}
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium text-foreground hover:border-accent/50 cursor-pointer"
+          >
+            <LogOut size={14} /> {signingOut ? "Signing out…" : "Sign out"}
+          </button>
+        </section>
+
+        {/* Reminders & Web Push Notifications */}
+        <section id="reminders" className="august-card rounded-2xl p-6 space-y-4">
+          <h2 className="text-lg font-serif font-medium text-foreground flex items-center gap-2">
+            <Bell size={18} className="text-accent" /> Reminders &amp; Phone Alerts
+          </h2>
+          <p className="text-sm text-muted">
+            Status:{" "}
+            <strong className="text-foreground">
+              {pushStatus?.channelLabel || "Checking browser support…"}
+            </strong>
+          </p>
+          {pushStatus?.state === "ios_install_required" && (
+            <p className="rounded-xl bg-[var(--surface-subtle)] p-3 text-xs text-muted leading-relaxed">
+              On iPhone or iPad, tap Safari&apos;s Share icon → <strong>Add to Home Screen</strong>, then open August from your Home Screen to receive push alerts.
+            </p>
+          )}
+          {pushStatus?.state === "denied" && (
+            <p className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+              Browser notifications are blocked for this site. Re-enable notifications in site settings to get alerts when August is closed. In-app reminders remain active.
+            </p>
+          )}
+          {pushStatus?.state === "unconfigured" && (
+            <p className="text-xs text-muted leading-relaxed">
+              Server VAPID push keys are not configured in this environment. Schedules remain active inside August.
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {pushStatus?.subscribed ? (
+              <>
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={async () => {
+                    setPushBusy(true);
+                    setPushFeedback(null);
+                    try {
+                      const res = await sendTestPushNotification();
+                      setPushFeedback(res.message);
+                    } finally {
+                      setPushBusy(false);
+                    }
+                  }}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background cursor-pointer"
+                >
+                  {pushBusy ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+                  Send test notification
+                </button>
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={async () => {
+                    setPushBusy(true);
+                    setPushFeedback(null);
+                    try {
+                      await disableWebPushAlerts();
+                      setPushStatus(await getPushClientStatus());
+                      setPushFeedback("Push alerts disabled on this device.");
+                    } finally {
+                      setPushBusy(false);
+                    }
+                  }}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-border px-3.5 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+                >
+                  <BellOff size={13} /> Turn off on this device
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={pushBusy || pushStatus?.state !== "supported"}
+                onClick={async () => {
+                  setPushBusy(true);
+                  setPushFeedback(null);
+                  try {
+                    const res = await enableWebPushAlerts();
+                    setPushStatus(res.status);
+                    setPushFeedback(
+                      res.ok
+                        ? "Push alerts enabled for this device."
+                        : res.error || "Could not enable push alerts.",
+                    );
+                  } finally {
+                    setPushBusy(false);
+                  }
+                }}
+                className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background disabled:opacity-45 cursor-pointer"
+              >
+                {pushBusy ? <Loader2 size={13} className="animate-spin" /> : <Bell size={13} />}
+                Enable push notifications
+              </button>
+            )}
+          </div>
+          {pushFeedback && <p role="status" className="text-xs font-medium text-accent">{pushFeedback}</p>}
+
+          {pushStatus && pushStatus.devices.length > 0 && (
+            <div className="pt-2 border-t border-border/60 space-y-1.5 text-xs">
+              <p className="font-medium text-muted">Registered devices ({pushStatus.devices.length})</p>
+              <ul className="space-y-1">
+                {pushStatus.devices.map((d) => (
+                  <li key={d.id} className="flex items-center justify-between gap-2 text-foreground/90">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Smartphone size={12} className="text-muted" /> {d.deviceLabel}
+                    </span>
+                    <span className="text-muted">{d.platform}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <label className="flex items-start gap-2.5 pt-2 border-t border-border/60 text-xs cursor-pointer">
+            <input
+              type="checkbox"
+              checked={quietMode}
+              disabled={busy}
+              onChange={async (e) => {
+                const next = e.target.checked;
+                setBusy(true);
+                try {
+                  await runUniverseAction("quiet_mode", "quiet_mode", next ? "on" : "off");
+                  setQuietMode(next);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="mt-0.5"
+            />
+            <span className="text-muted leading-relaxed">
+              <strong className="text-foreground inline-flex items-center gap-1">
+                <Moon size={11} /> Quiet mode
+              </strong>{" "}
+              — pause memory &amp; wish resurfacing on Home while keeping due reminders active.
+            </span>
+          </label>
         </section>
 
         <section className="lg:col-span-2 rounded-2xl border border-rose-500/40 bg-rose-500/[0.03] p-6 space-y-4">

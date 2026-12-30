@@ -15,7 +15,19 @@ import {
   sanitizeVisualIdentity,
   type WorkspaceVisualIdentity,
 } from "./workspace-identity";
-import { isValidRecurringFrequency } from "./recurrence";
+import {
+  detectDailyCountUpdate,
+  isExplicitReminderCancellation,
+  isValidRecurringFrequency,
+  parseExplicitClockTimes,
+  parseTimesPerDay,
+} from "./recurrence";
+import {
+  sanitizeClockSlots,
+  sanitizeQuietHours,
+  type ReminderOccurrenceOverride,
+  type ReminderSchedule,
+} from "./reminders";
 import {
   ACTION_REQUIREMENTS,
   ACTIVITY_IDENTITY_MODES,
@@ -115,9 +127,13 @@ export type SemanticDetails = {
     interval: number | null;
     flexible: boolean;
     flexibilityNote: string;
+    timesPerDay?: number | null;
   } | null;
   schedulingRequested: boolean;
   reminderRequested: boolean;
+  requestedTimes?: string[];
+  reminderAction?: "request" | "cancel" | "pause" | "resume" | null;
+  countMode?: "incremental" | "daily_total" | null;
   scheduledFor: string;
   historical: boolean | null;
   certainty: "explicit" | "inferred" | "uncertain";
@@ -662,6 +678,38 @@ function sanitizeOptionalFactFields(fact: Fact) {
       : null;
   fact.semantics = normalizeSemanticDetails(fact.semantics);
   fact.semanticContract = sanitizeObservationContract(fact.semanticContract);
+  // Preserve explicit user-stated reminder clock times, cancellation, and daily-total vs incremental count mode
+  // strictly when grounded in the verbatim quote (NEVER infer frequency or times from an activity name!).
+  if (fact.semantics && fact.quote) {
+    if (fact.semantics.reminderRequested && (!fact.semantics.requestedTimes || fact.semantics.requestedTimes.length === 0)) {
+      const parsedTimes = parseExplicitClockTimes(fact.quote);
+      if (parsedTimes.length > 0) {
+        fact.semantics = { ...fact.semantics, requestedTimes: parsedTimes };
+      }
+    }
+    if (!fact.semantics.reminderAction && isExplicitReminderCancellation(fact.quote)) {
+      fact.semantics = { ...fact.semantics, reminderAction: "cancel", reminderRequested: false };
+    }
+    if (!fact.semantics.countMode && fact.semantics.performed) {
+      const countUpdate = detectDailyCountUpdate(fact.quote);
+      if (countUpdate) {
+        fact.semantics = {
+          ...fact.semantics,
+          countMode: countUpdate.mode,
+          quantity: fact.semantics.quantity ?? countUpdate.count,
+        };
+      }
+    }
+    if (fact.semantics.recurrence && fact.semantics.recurrence.timesPerDay == null) {
+      const tpd = parseTimesPerDay(fact.semantics.recurrence.frequency, fact.quote);
+      if (tpd !== null) {
+        fact.semantics = {
+          ...fact.semantics,
+          recurrence: { ...fact.semantics.recurrence, timesPerDay: tpd },
+        };
+      }
+    }
+  }
   if (
     fact.semantics?.recurrence &&
     (fact.nature === "finite_task" ||
@@ -671,7 +719,7 @@ function sanitizeOptionalFactFields(fact: Fact) {
       fact.objectiveHint === "experience_or_purchase" ||
       fact.semanticContract?.continuity === "memory_only" ||
       fact.semanticContract?.continuity === "temporary_circumstance" ||
-      fact.semanticContract?.boundedDurationDays !== null ||
+      fact.semanticContract?.boundedDurationDays != null ||
       fact.semanticContract?.negated === true ||
       fact.semanticContract?.revoked === true ||
       fact.semanticContract?.cancelled === true)
@@ -712,6 +760,15 @@ export function normalizeSemanticDetails(value: unknown): SemanticDetails | null
     ? raw.certainty
     : "uncertain";
   const positiveNumber = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
+  const parsedTimesPerDay =
+    recurrence && typeof recurrence.frequency === "string"
+      ? typeof recurrence.timesPerDay === "number" &&
+        Number.isInteger(recurrence.timesPerDay) &&
+        recurrence.timesPerDay >= 1 &&
+        recurrence.timesPerDay <= 12
+        ? recurrence.timesPerDay
+        : parseTimesPerDay(recurrence.frequency)
+      : null;
   const recurrenceValue =
     recurrence &&
     typeof recurrence.frequency === "string" &&
@@ -721,9 +778,22 @@ export function normalizeSemanticDetails(value: unknown): SemanticDetails | null
           interval: positiveNumber(recurrence.interval),
           flexible: recurrence.flexible === true,
           flexibilityNote: typeof recurrence.flexibilityNote === "string" ? recurrence.flexibilityNote.trim().slice(0, 160) : "",
+          ...(parsedTimesPerDay !== null ? { timesPerDay: parsedTimesPerDay } : {}),
         }
       : null;
   const canBePerformed = EXECUTABLE_SEMANTIC_KINDS.has(raw.kind as SemanticEventKind);
+  const requestedTimes = sanitizeClockSlots(raw.requestedTimes);
+  const reminderAction =
+    raw.reminderAction === "request" ||
+    raw.reminderAction === "cancel" ||
+    raw.reminderAction === "pause" ||
+    raw.reminderAction === "resume"
+      ? raw.reminderAction
+      : null;
+  const countMode =
+    raw.countMode === "incremental" || raw.countMode === "daily_total"
+      ? raw.countMode
+      : null;
   return {
     kind: raw.kind as SemanticEventKind,
     performed: canBePerformed && raw.performed === true,
@@ -733,6 +803,9 @@ export function normalizeSemanticDetails(value: unknown): SemanticDetails | null
     recurrence: recurrenceValue,
     schedulingRequested: raw.schedulingRequested === true,
     reminderRequested: raw.reminderRequested === true,
+    ...(requestedTimes.length ? { requestedTimes } : {}),
+    ...(reminderAction ? { reminderAction } : {}),
+    ...(countMode ? { countMode } : {}),
     scheduledFor: typeof raw.scheduledFor === "string" ? raw.scheduledFor.trim().slice(0, 80) : "",
     historical: typeof raw.historical === "boolean" ? raw.historical : null,
     certainty,
@@ -777,7 +850,8 @@ Distinguish independently:
 8. Negative outcomes (rejections, setbacks, failures, losses, illness) -> set valence='negative', progress=false. Preserve in memory/history; never frame as progress or achievement.
 9. Follow-up updates to an existing subject -> reuse the existing subject name from context, set actionRequirement='existing_responsibility_update', activityIdentity='existing_activity_update', and capture only newly stated facts: effortEstimateMinutes (estimate only, NOT a plan or work performed), prerequisiteLabel + prerequisiteKind ('decision'|'artifact'|'action') + prerequisiteStatus ('open'|'confirmed'|'reopened'|'removed') + prerequisiteChoice, partialWorkDetail, waitingOn, filledOnly/submitted. Never invent a separate 'Plan 1 hour' task, new deadline, or submission step not stated in the entry.
 10. Relationships: tools being used (userRelation='using_tool'), reference products ('referencing'), and sub-artifacts ('creating_artifact', parentActivity=<parent>) have isStandaloneActivity=false. Multi-step profile/account/store onboarding has objectiveHint='setup_onboarding' (NOT job_search).
-11. Write summary concisely and directly without robotic prefixes ('The writer...', 'The user...'). Set priority='high' ONLY when urgency/importance is explicitly expressed. Set semantics.scheduledFor to ISO 8601 relative to writtenAt ONLY when a deadline/date is stated (if a month+day without year is in the past relative to writtenAt for a future obligation, roll forward to the next occurrence). Populate visualIdentity only for standalone ongoing activities; set visualIdentity=null for memory-only or minor mentions.`,
+11. Keep four reminder facts separate: intention (what user wants to do), frequency (e.g. '3 times a day' or 'din mein 3 baar' — NEVER infer frequency or clinical regimen from an exercise name alone!), alert authorization (only when user asks to be reminded), and alert times (explicit clock times like '9 am, 2 pm, 7 pm' — NEVER invent times). If user says 'ab yaad mat dilana' or stops reminders, cancel alerts without erasing the memory. For session updates, distinguish a daily total ('Aaj 2 baar kar liya') from an incremental session ('Ek aur kiya'). For wishes/interests ('Silver Palace ka gameplay dekhna hai kabhi free time mein'), keep as memory_only/interest without artificial deadlines or tasks; 'Dekh liya' in that context marks the wish fulfilled.
+12. Write summary concisely and directly without robotic prefixes ('The writer...', 'The user...'). Set priority='high' ONLY when urgency/importance is explicitly expressed. Set semantics.scheduledFor to ISO 8601 relative to writtenAt ONLY when a deadline/date is stated (if a month+day without year is in the past relative to writtenAt for a future obligation, roll forward to the next occurrence). Populate visualIdentity only for standalone ongoing activities; set visualIdentity=null for memory-only or minor mentions.`,
           responseMimeType: "application/json",
           responseJsonSchema: {
             type: "array",
@@ -861,26 +935,78 @@ export function observations(
   at: string,
   facts: Fact[],
 ): Observation[] {
-  return facts.map((f, i) => ({
-    ...f,
-    id: key(
-      note,
-      f.quote,
-      f.name,
-      f.owner,
-      String(
-        facts
-          .slice(0, i)
-          .filter(
-            (x) =>
-              x.quote === f.quote && x.name === f.name && x.owner === f.owner,
-          ).length,
+  return facts.map((raw, i) => {
+    const f: Fact = {
+      ...raw,
+      ...(raw.semantics ? { semantics: { ...raw.semantics } } : {}),
+    };
+    if (f.semantics && f.quote) {
+      if (f.semantics.reminderRequested && (!f.semantics.requestedTimes || f.semantics.requestedTimes.length === 0)) {
+        const parsedTimes = parseExplicitClockTimes(f.quote);
+        if (parsedTimes.length > 0) {
+          f.semantics = { ...f.semantics, requestedTimes: parsedTimes };
+        }
+      }
+      if (!f.semantics.reminderAction && isExplicitReminderCancellation(f.quote)) {
+        f.semantics = { ...f.semantics, reminderAction: "cancel", reminderRequested: false };
+      }
+      if (!f.semantics.countMode && f.semantics.performed) {
+        const countUpdate = detectDailyCountUpdate(f.quote);
+        if (countUpdate) {
+          f.semantics = {
+            ...f.semantics,
+            countMode: countUpdate.mode,
+            quantity: f.semantics.quantity ?? countUpdate.count,
+          };
+        }
+      }
+      if (f.semantics.recurrence && f.semantics.recurrence.timesPerDay == null) {
+        const tpd = parseTimesPerDay(f.semantics.recurrence.frequency, f.quote);
+        if (tpd !== null) {
+          f.semantics = {
+            ...f.semantics,
+            recurrence: { ...f.semantics.recurrence, timesPerDay: tpd },
+          };
+        }
+      }
+    }
+    if (
+      f.semantics?.recurrence &&
+      (f.nature === "finite_task" ||
+        f.nature === "event" ||
+        f.nature === "entity" ||
+        f.objectiveHint === "finite_responsibility" ||
+        f.objectiveHint === "experience_or_purchase" ||
+        f.semanticContract?.continuity === "memory_only" ||
+        f.semanticContract?.continuity === "temporary_circumstance" ||
+        f.semanticContract?.boundedDurationDays != null ||
+        f.semanticContract?.negated === true ||
+        f.semanticContract?.revoked === true ||
+        f.semanticContract?.cancelled === true)
+    ) {
+      f.semantics = { ...f.semantics, recurrence: null };
+    }
+    return {
+      ...f,
+      id: key(
+        note,
+        f.quote,
+        f.name,
+        f.owner,
+        String(
+          facts
+            .slice(0, i)
+            .filter(
+              (x) =>
+                x.quote === f.quote && x.name === f.name && x.owner === f.owner,
+            ).length,
+        ),
       ),
-    ),
-    subject: key(f.kind, f.name, f.owner),
-    at,
-    note,
-  }));
+      subject: key(f.kind, f.name, f.owner),
+      at,
+      note,
+    };
+  });
 }
 const KIND_FAMILY: Record<string, string> = {
   project: "project",
@@ -1088,10 +1214,116 @@ export function project(rows: Observation[], changes: Change[]) {
   const planBlocksBySubject = new Map<string, PlannedTimeBlock | null>();
   const partialWorkBySubject = new Map<string, PartialWorkRecord[]>();
   const savedLinksBySubject = new Map<string, SavedDestinationLink[]>();
+  const reminderSchedulesBySubject = new Map<string, ReminderSchedule>();
+  const reminderOccurrences: ReminderOccurrenceOverride[] = [];
+  const dayPinnedSubjects = new Set<string>();
+  const dayHiddenSubjects = new Set<string>();
+  const wishFulfilledSubjects = new Set<string>();
+  const dismissedPrompts = new Set<string>();
+  let quietMode = false;
   let preferredName = "";
   for (const c of changes) {
     if (c.action === "user_pref" && c.target === "preferred_name") {
       preferredName = c.value.trim().slice(0, 40);
+      continue;
+    }
+    if (c.action === "quiet_mode") {
+      quietMode = c.value === "on";
+      continue;
+    }
+    if (c.action === "dismiss_prompt") {
+      if (c.value === "restore") dismissedPrompts.delete(c.target);
+      else dismissedPrompts.add(c.target);
+      continue;
+    }
+    if (c.action === "day_pin") {
+      if (c.value === "unpin") {
+        dayPinnedSubjects.delete(c.target);
+      } else if (c.value === "hide") {
+        dayPinnedSubjects.delete(c.target);
+        dayHiddenSubjects.add(c.target);
+      } else {
+        dayHiddenSubjects.delete(c.target);
+        dayPinnedSubjects.add(c.target);
+      }
+      continue;
+    }
+    if (c.action === "wish_fulfilled") {
+      if (c.value === "off") wishFulfilledSubjects.delete(c.target);
+      else wishFulfilledSubjects.add(c.target);
+      continue;
+    }
+    if (c.action === "reminder_schedule") {
+      try {
+        const p = JSON.parse(c.value);
+        if (p && typeof p === "object" && typeof p.activityId === "string") {
+          reminderSchedulesBySubject.set(p.activityId, {
+            id: typeof p.id === "string" && p.id.trim() ? p.id.trim() : `sched:${p.activityId}`,
+            activityId: p.activityId,
+            activityName: typeof p.activityName === "string" ? p.activityName : "",
+            status:
+              p.status === "unconfigured" ||
+              p.status === "active" ||
+              p.status === "paused" ||
+              p.status === "paused_today" ||
+              p.status === "stopped"
+                ? p.status
+                : "active",
+            timesPerDay:
+              typeof p.timesPerDay === "number" && Number.isFinite(p.timesPerDay) && p.timesPerDay > 0
+                ? Math.round(p.timesPerDay)
+                : null,
+            frequencyLabel: typeof p.frequencyLabel === "string" ? p.frequencyLabel : null,
+            slots: sanitizeClockSlots(p.slots),
+            timezone: typeof p.timezone === "string" && p.timezone.trim() ? p.timezone.trim() : "UTC",
+            channel: p.channel === "web_push" ? "web_push" : "in_app_only",
+            lockScreenDetail: p.lockScreenDetail === "detailed" ? "detailed" : "minimal",
+            quietHours: sanitizeQuietHours(p.quietHours),
+            pausedOnDay: typeof p.pausedOnDay === "string" ? p.pausedOnDay : null,
+            updatedAt:
+              typeof p.updatedAt === "string" && Number.isFinite(Date.parse(p.updatedAt))
+                ? new Date(p.updatedAt).toISOString()
+                : new Date().toISOString(),
+            changeId: c.id,
+          });
+        }
+      } catch {}
+      continue;
+    }
+    if (c.action === "reminder_occurrence") {
+      try {
+        const p = JSON.parse(c.value);
+        if (
+          p &&
+          typeof p === "object" &&
+          typeof p.occurrenceKey === "string" &&
+          typeof p.activityId === "string" &&
+          typeof p.dateKey === "string"
+        ) {
+          reminderOccurrences.push({
+            occurrenceKey: p.occurrenceKey,
+            activityId: p.activityId,
+            dateKey: p.dateKey,
+            slot: typeof p.slot === "string" ? p.slot : "",
+            action:
+              p.action === "complete" ||
+              p.action === "skip" ||
+              p.action === "snooze" ||
+              p.action === "cancel" ||
+              p.action === "delivery"
+                ? p.action
+                : "delivery",
+            snoozeUntilIso: typeof p.snoozeUntilIso === "string" ? p.snoozeUntilIso : null,
+            noteId: typeof p.noteId === "string" ? p.noteId : null,
+            deliveryStatus: typeof p.deliveryStatus === "string" ? p.deliveryStatus : undefined,
+            at:
+              typeof p.at === "string" && Number.isFinite(Date.parse(p.at))
+                ? new Date(p.at).toISOString()
+                : new Date().toISOString(),
+            changeId: c.id,
+          });
+        }
+      } catch {}
       continue;
     }
     if (c.action === "prereq_decision") {
@@ -1486,6 +1718,10 @@ export function project(rows: Observation[], changes: Change[]) {
       ...(planBlocksBySubject.has(id) ? { plannedBlock: planBlocksBySubject.get(id) } : {}),
       ...(partialWorkBySubject.has(id) ? { partialWork: partialWorkBySubject.get(id) } : {}),
       ...(savedLinksBySubject.has(id) ? { savedLinks: savedLinksBySubject.get(id) } : {}),
+      ...(reminderSchedulesBySubject.has(id) ? { reminderSchedule: reminderSchedulesBySubject.get(id) } : {}),
+      ...(dayPinnedSubjects.has(id) ? { pinnedToDay: true } : {}),
+      ...(dayHiddenSubjects.has(id) ? { hiddenFromDay: true } : {}),
+      ...(wishFulfilledSubjects.has(id) ? { wishFulfilled: true } : {}),
       pinned: pinnedSubjects.has(id),
       history,
     };
@@ -1509,6 +1745,13 @@ export function project(rows: Observation[], changes: Change[]) {
     attentionStates: Object.fromEntries(attentionStates),
     discoveryFeedback: Object.fromEntries(discoveryFeedback),
     correctedFacts: Object.fromEntries(correctedFacts),
+    reminderSchedules: Object.fromEntries(reminderSchedulesBySubject),
+    reminderOccurrences,
+    dayPinnedSubjects: [...dayPinnedSubjects],
+    dayHiddenSubjects: [...dayHiddenSubjects],
+    wishFulfilledSubjects: [...wishFulfilledSubjects],
+    dismissedPrompts: [...dismissedPrompts],
+    quietMode,
     preferredName,
   };
 }

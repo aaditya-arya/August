@@ -6,11 +6,13 @@ import { format } from "date-fns";
 import {
   Archive,
   ArrowLeft,
+  Bell,
   CalendarPlus,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Image as ImageIcon,
   MessageSquare,
   MoreHorizontal,
@@ -20,10 +22,23 @@ import {
   Play,
   Plus,
   Quote,
+  SkipForward,
   Undo2,
 } from "lucide-react";
 import { PracticeGarden } from "@/components/PracticeGarden";
 import { QuickCapture } from "@/components/QuickCapture";
+import { ReminderSheet } from "@/components/ReminderSheet";
+import {
+  resolveWorkspaceMotif,
+  WorkspaceArtCover,
+} from "@/components/WorkspaceArt";
+import {
+  evaluateDailyReminderState,
+  formatTimeInTimezone,
+  type ReminderHistoryEntryLike,
+  type ReminderOccurrenceOverride,
+  type ReminderSchedule,
+} from "@/lib/reminders";
 import {
   WorkspaceIconPicker,
   type WorkspaceIconSelection,
@@ -53,140 +68,6 @@ const COVER_OPTIONS: Array<{ key: WorkspaceCoverTheme; label: string }> = [
   { key: "linen", label: "Warm linen" },
   { key: "none", label: "No cover" },
 ];
-
-function PracticeCoverArt({ theme }: { theme: WorkspaceCoverTheme }) {
-  if (theme === "none") return null;
-
-  if (theme === "sunrise") {
-    return (
-      <svg
-        viewBox="0 0 960 180"
-        preserveAspectRatio="xMidYMid slice"
-        aria-hidden="true"
-        className="w-full h-full block"
-      >
-        <defs>
-          <linearGradient id="pg-sunrise-sky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#f5e6d8" />
-            <stop offset="55%" stopColor="#f0d5c3" />
-            <stop offset="100%" stopColor="#e5c1b5" />
-          </linearGradient>
-          <radialGradient id="pg-sunrise-sun" cx="72%" cy="46%" r="28%">
-            <stop offset="0%" stopColor="#fff8ee" stopOpacity="0.92" />
-            <stop offset="65%" stopColor="#f7dcc2" stopOpacity="0.45" />
-            <stop offset="100%" stopColor="#f7dcc2" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        <rect width="960" height="180" fill="url(#pg-sunrise-sky)" />
-        <rect width="960" height="180" fill="url(#pg-sunrise-sun)" />
-        <circle cx="690" cy="82" r="24" fill="#fff7ea" opacity="0.88" />
-        <path
-          d="M0 132 Q180 86 380 118 T760 106 T960 124 L960 180 L0 180 Z"
-          fill="#c9a59d"
-          opacity="0.48"
-        />
-        <path
-          d="M0 148 Q240 112 500 140 T960 126 L960 180 L0 180 Z"
-          fill="#9e747a"
-          opacity="0.42"
-        />
-        <path
-          d="M0 162 Q310 138 620 156 T960 148 L960 180 L0 180 Z"
-          fill="#704a57"
-          opacity="0.35"
-        />
-      </svg>
-    );
-  }
-
-  if (theme === "forest") {
-    return (
-      <svg
-        viewBox="0 0 960 180"
-        preserveAspectRatio="xMidYMid slice"
-        aria-hidden="true"
-        className="w-full h-full block"
-      >
-        <defs>
-          <linearGradient id="pg-forest-sky" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#dde9e2" />
-            <stop offset="60%" stopColor="#c5d9cf" />
-            <stop offset="100%" stopColor="#aac4b7" />
-          </linearGradient>
-        </defs>
-        <rect width="960" height="180" fill="url(#pg-forest-sky)" />
-        <path
-          d="M0 130 Q210 92 430 124 T840 104 T960 122 L960 180 L0 180 Z"
-          fill="#7fa18f"
-          opacity="0.45"
-        />
-        <path
-          d="M0 148 Q280 120 560 145 T960 134 L960 180 L0 180 Z"
-          fill="#4f7462"
-          opacity="0.42"
-        />
-        <path
-          d="M0 165 Q350 142 700 160 T960 150 L960 180 L0 180 Z"
-          fill="#2d4c3e"
-          opacity="0.38"
-        />
-      </svg>
-    );
-  }
-
-  if (theme === "dusk") {
-    return (
-      <svg
-        viewBox="0 0 960 180"
-        preserveAspectRatio="xMidYMid slice"
-        aria-hidden="true"
-        className="w-full h-full block"
-      >
-        <defs>
-          <linearGradient id="pg-dusk-sky" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#dfd8e7" />
-            <stop offset="55%" stopColor="#d8c7d8" />
-            <stop offset="100%" stopColor="#c9b5c8" />
-          </linearGradient>
-        </defs>
-        <rect width="960" height="180" fill="url(#pg-dusk-sky)" />
-        <circle cx="220" cy="64" r="16" fill="#fff7f0" opacity="0.72" />
-        <path
-          d="M0 126 Q240 94 480 122 T960 112 L960 180 L0 180 Z"
-          fill="#997f9b"
-          opacity="0.4"
-        />
-        <path
-          d="M0 152 Q300 124 620 150 T960 138 L960 180 L0 180 Z"
-          fill="#674e6b"
-          opacity="0.38"
-        />
-      </svg>
-    );
-  }
-
-  return (
-    <svg
-      viewBox="0 0 960 180"
-      preserveAspectRatio="xMidYMid slice"
-      aria-hidden="true"
-      className="w-full h-full block"
-    >
-      <defs>
-        <linearGradient id="pg-linen" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#f3ede4" />
-          <stop offset="100%" stopColor="#e6ddd1" />
-        </linearGradient>
-      </defs>
-      <rect width="960" height="180" fill="url(#pg-linen)" />
-      <path
-        d="M0 142 Q260 114 520 138 T960 126 L960 180 L0 180 Z"
-        fill="#cfc1b1"
-        opacity="0.45"
-      />
-    </svg>
-  );
-}
 
 type JustLoggedSession = {
   observationId: string;
@@ -253,9 +134,31 @@ export function PracticeWorkspace({
   const [showSecondaryCapture, setShowSecondaryCapture] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissedPattern, setDismissedPattern] = useState(false);
+  const [reminderSheetOpen, setReminderSheetOpen] = useState(false);
+
+  const reminderSummary = useMemo(
+    () =>
+      evaluateDailyReminderState({
+        activityId: activity.id,
+        activityName: formatWorkspaceDisplayTitle(activity.name),
+        recurrencePreference: activity.recurrencePreference,
+        history: (activity.history || []) as ReminderHistoryEntryLike[],
+        storedSchedule: (activity.reminderSchedule as ReminderSchedule | null | undefined) || null,
+        occurrenceOverrides: (activity.reminderOccurrences as ReminderOccurrenceOverride[] | undefined) || [],
+        now: today,
+        timezone,
+      }),
+    [activity, today, timezone],
+  );
 
   const coverTheme: WorkspaceCoverTheme =
     activity.coverTheme || model.metaphor.defaultCover;
+  const motif = resolveWorkspaceMotif({
+    layout: "practice",
+    name: activity.name,
+    kind: activity.kind,
+    coverTheme: activity.coverTheme,
+  });
   const displayTitle = formatWorkspaceDisplayTitle(activity.name);
   const isHealth = model.metaphor.isHealthRoutine;
 
@@ -625,12 +528,10 @@ export function PracticeWorkspace({
         )}
       </div>
 
-      {/* Optional Compact Panoramic Cover */}
+      {/* Consistent Local Art Cover (lake motif for exercise/practice, removable/changeable) */}
       {coverTheme !== "none" && (
-        <div className="group relative h-24 sm:h-28 w-full overflow-hidden rounded-3xl border border-border/60">
-          <div className="w-full h-full dark:opacity-75 transition-opacity">
-            <PracticeCoverArt theme={coverTheme} />
-          </div>
+        <div className="group relative">
+          <WorkspaceArtCover motif={motif} />
           <button
             type="button"
             onClick={() => setCoverPickerOpen((v) => !v)}
@@ -770,6 +671,167 @@ export function PracticeWorkspace({
         </div>
       </header>
 
+      {/* FIRST-SCREEN REMINDER BELL & TODAY'S ACTUAL SLOTS ("Where was I?" & "What can I do now?") */}
+      <section
+        aria-label="Reminder schedule and today's slots"
+        data-testid="practice-reminder-section"
+        className="rounded-3xl border border-border/80 bg-surface p-4 sm:p-5 space-y-3.5 shadow-[var(--paper-shadow)]"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="space-y-0.5 min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent inline-flex items-center gap-1.5">
+              <Bell size={12} />
+              {reminderSummary.bellLabel || "Reminders"}
+            </p>
+            <p className="text-sm sm:text-base font-medium text-foreground">
+              {reminderSummary.statusLine}
+            </p>
+            {reminderSummary.schedule && (
+              <p className="text-xs text-muted">
+                {reminderSummary.schedule.channel === "web_push"
+                  ? `Phone & browser push · ${reminderSummary.timezone}`
+                  : `In August only · No phone alert · ${reminderSummary.timezone}`}
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setReminderSheetOpen(true)}
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-foreground hover:border-accent/50 cursor-pointer shrink-0"
+          >
+            <Bell size={13} className="text-accent" />
+            {reminderSummary.schedule ? "Edit / Pause / Stop" : reminderSummary.needsTimeSelection ? "Choose reminder times" : "Set reminder"}
+          </button>
+        </div>
+
+        {/* Today's actual scheduled slots */}
+        {reminderSummary.occurrences.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/55">
+            {reminderSummary.occurrences.map((occ) => (
+              <span
+                key={occ.occurrenceKey}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium border ${
+                  occ.status === "completed"
+                    ? "bg-[var(--sage-soft)] text-[var(--sage-ink)] border-[var(--sage-ink)]/20"
+                    : occ.status === "due"
+                      ? "bg-[var(--accent-soft)] text-accent border-accent/35 font-semibold"
+                      : occ.status === "skipped"
+                        ? "bg-[var(--surface-subtle)] text-muted border-border line-through"
+                        : occ.status === "snoozed"
+                          ? "bg-amber-500/10 text-amber-800 dark:text-amber-200 border-amber-500/25"
+                          : "bg-background text-muted border-border/75"
+                }`}
+              >
+                {occ.status === "completed" && <Check size={12} />}
+                {occ.status === "due" && <Bell size={12} />}
+                {occ.status === "snoozed" && <Clock size={12} />}
+                <span>
+                  {occ.slotLabel}
+                  {occ.status === "completed"
+                    ? " · Logged"
+                    : occ.status === "due"
+                      ? " · Due now"
+                      : occ.status === "skipped"
+                        ? " · Skipped"
+                        : occ.status === "snoozed" && occ.snoozeLabel
+                          ? ` · Snoozed to ${occ.snoozeLabel}`
+                          : ""}
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Due occurrence quick controls right inside detail */}
+        {reminderSummary.dueOccurrence && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void recordCheckIn("completed")}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background cursor-pointer"
+            >
+              <Check size={13} /> Log session
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                const due = reminderSummary.dueOccurrence!;
+                const snoozeUntilIso = new Date(Date.now() + 30 * 60_000).toISOString();
+                setBusy(true);
+                try {
+                  await fetch("/api/reminders", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      action: "snooze",
+                      activityId: activity.id,
+                      occurrenceKey: due.occurrenceKey,
+                      dateKey: due.dateKey,
+                      slot: due.slot,
+                      snoozeUntilIso,
+                      timezone,
+                    }),
+                  });
+                  setNotice(`Snoozed until ${formatTimeInTimezone(snoozeUntilIso, timezone)}.`);
+                  notifyUniverseUpdated();
+                  onRefresh();
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/45 cursor-pointer"
+            >
+              <Clock size={12} /> Later
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                const due = reminderSummary.dueOccurrence!;
+                setBusy(true);
+                try {
+                  await fetch("/api/reminders", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      action: "skip",
+                      activityId: activity.id,
+                      occurrenceKey: due.occurrenceKey,
+                      dateKey: due.dateKey,
+                      slot: due.slot,
+                      timezone,
+                    }),
+                  });
+                  setNotice(`Skipped ${due.slotLabel} occurrence.`);
+                  notifyUniverseUpdated();
+                  onRefresh();
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+            >
+              <SkipForward size={12} /> Skip this one
+            </button>
+          </div>
+        )}
+      </section>
+
+      {reminderSheetOpen && (
+        <ReminderSheet
+          summary={reminderSummary}
+          onSaved={(msg) => {
+            setNotice(msg);
+            notifyUniverseUpdated();
+            onRefresh();
+          }}
+          onClose={() => setReminderSheetOpen(false)}
+        />
+      )}
+
       {/* State E: Welcome Back Banner after absence (non-health habits only or calm wording) */}
       {model.isReturningAfterAbsence && model.welcomeBackMessage && (
         <section
@@ -792,12 +854,13 @@ export function PracticeWorkspace({
             <p className="text-xs text-muted">{model.patternNotice.suggestion}</p>
           </div>
           <div className="flex items-center gap-2">
-            <Link
-              href="/tasks"
-              className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-background"
+            <button
+              type="button"
+              onClick={() => setReminderSheetOpen(true)}
+              className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
             >
               Set reminder
-            </Link>
+            </button>
             <button
               type="button"
               onClick={() => setDismissedPattern(true)}
@@ -831,10 +894,18 @@ export function PracticeWorkspace({
                   type="button"
                   disabled={busy}
                   onClick={() => void recordCheckIn("completed", model.todayKey)}
-                  className="inline-flex items-center gap-2 rounded-2xl bg-accent px-4 py-2.5 text-sm font-semibold text-white dark:text-background hover:opacity-95 transition-all cursor-pointer disabled:opacity-50"
+                  className={
+                    reminderSummary.allResolvedToday
+                      ? "inline-flex items-center gap-1.5 rounded-2xl border border-border bg-[var(--surface-subtle)]/70 px-3.5 py-2.5 text-xs font-medium text-muted hover:text-foreground hover:border-accent/45 transition-colors cursor-pointer disabled:opacity-50"
+                      : "inline-flex items-center gap-2 rounded-2xl bg-accent px-4 py-2.5 text-sm font-semibold text-white dark:text-background hover:opacity-95 transition-all cursor-pointer disabled:opacity-50"
+                  }
                 >
                   <Plus size={14} />
-                  {model.practisedToday ? "Log another session" : "Log session"}
+                  {reminderSummary.allResolvedToday
+                    ? "Log extra"
+                    : model.practisedToday
+                      ? "Log another session"
+                      : "Log session"}
                 </button>
                 <button
                   type="button"

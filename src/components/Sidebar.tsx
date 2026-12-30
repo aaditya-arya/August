@@ -11,6 +11,7 @@ import {
   Globe2,
   Home,
   Layers,
+  LogOut,
   Plus,
   Search,
   Settings,
@@ -24,6 +25,7 @@ import { AndroidDownload } from "@/components/AndroidDownload";
 import { CalendarControl } from "@/components/CalendarConnection";
 import { openGlobalCapture } from "@/components/FloatingCapture";
 import { WorkspaceIcon } from "@/components/WorkspaceIcon";
+import { useAccount, useSignOut } from "@/components/AuthBoundary";
 import { useActivities } from "@/lib/use-activity-hub";
 import {
   formatWorkspaceDisplayTitle,
@@ -131,6 +133,8 @@ function readWidth() {
 
 export function Sidebar() {
   const pathname = usePathname();
+  const account = useAccount();
+  const { signOut, busy: signingOut } = useSignOut();
   const [questions, setQuestions] = useState(0);
   const { activities } = useActivities(false);
   const identityMap = useMemo(() => resolveWorkspaceIdentityMap(activities), [activities]);
@@ -384,7 +388,7 @@ export function Sidebar() {
       {/* MOBILE BOTTOM NAVIGATION: Home | My World | + | Memories | Journey */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-sidebar/95 backdrop-blur-md border-t border-border px-2 py-2 flex items-center justify-around"
+        className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-sidebar/95 backdrop-blur-md border-t border-border px-2 pt-1.5 pb-[calc(0.4rem+env(safe-area-inset-bottom))] flex items-center justify-around"
       >
         {mobileNavItems.slice(0, 2).map((item) => {
           const isActive = item.matches(pathname);
@@ -395,7 +399,7 @@ export function Sidebar() {
               href={item.href}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-xl text-[11px] font-medium min-w-[60px]",
+                "flex flex-col items-center justify-center gap-0.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium min-w-[60px] min-h-[44px]",
                 isActive ? "text-accent font-semibold" : "text-muted",
               )}
             >
@@ -425,7 +429,7 @@ export function Sidebar() {
               href={item.href}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-xl text-[11px] font-medium min-w-[60px]",
+                "flex flex-col items-center justify-center gap-0.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium min-w-[60px] min-h-[44px]",
                 isActive ? "text-accent font-semibold" : "text-muted",
               )}
             >
@@ -673,6 +677,19 @@ export function Sidebar() {
               <ThemeToggle />
               <CalendarControl />
               <AndroidDownload compact />
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-surface/65 px-2.5 py-1.5">
+                <span className="truncate text-[11px] text-muted">{account.email || "Signed in"}</span>
+                <button
+                  type="button"
+                  aria-label="Sign out"
+                  title="Sign out"
+                  disabled={signingOut}
+                  onClick={() => void signOut()}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:text-accent hover:bg-[var(--surface-subtle)] cursor-pointer shrink-0"
+                >
+                  <LogOut size={13} />
+                </button>
+              </div>
             </div>
           </aside>
         </div>

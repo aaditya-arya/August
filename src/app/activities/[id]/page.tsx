@@ -52,6 +52,10 @@ import {
   formatWorkspaceDisplayTitle,
   resolveWorkspaceIdentityMap,
 } from "@/lib/workspace-identity";
+import {
+  resolveWorkspaceMotif,
+  WorkspaceArtCover,
+} from "@/components/WorkspaceArt";
 import { blank, inferActivityWorkflow, workflows, type Flow } from "@/lib/work";
 import { updateTask, useTasks } from "@/lib/use-tasks";
 
@@ -592,6 +596,18 @@ export default function ActivityDetailPage({
           </div>
         )}
       </div>
+
+      {/* Consistent Local Art Cover for projects/builds (workbench / horizon / garden) */}
+      <WorkspaceArtCover
+        motif={resolveWorkspaceMotif({
+          layout: resolution.primaryLayout,
+          objective: resolution.objective,
+          name: activity.name,
+          kind: activity.kind,
+          coverTheme: activity.coverTheme,
+        })}
+        hidden={activity.coverTheme === "none"}
+      />
 
       {/* Inline Editable Workspace Header (Screenshot 6 calm editorial typography) */}
       <header className="space-y-2.5">

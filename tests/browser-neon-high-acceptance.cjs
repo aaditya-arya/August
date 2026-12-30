@@ -430,7 +430,7 @@ function makeContract(overrides) {
             if (p === "auth-boundary") {
               return {
                 resolveDir,
-                contents: `export function useAccount() { return { id: 'u-test', email: 'aaditya@example.com', user_metadata: { given_name: 'Aaditya', full_name: 'Aaditya' } }; }`,
+                contents: `export function useAccount() { return { id: 'u-test', email: 'aaditya@example.com', user_metadata: { given_name: 'Aaditya', full_name: 'Aaditya' } }; } export function useSignOut() { return { signOut: async () => {}, busy: false }; }`,
                 loader: "js",
               };
             }

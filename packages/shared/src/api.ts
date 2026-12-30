@@ -264,6 +264,7 @@ export type ActivityHistoryEntry = {
   summary?: string;
   quickActionId?: string;
   quickActionLabel?: string;
+  verificationPending?: boolean;
   resolvesVerificationOnly?: boolean;
   attention: boolean;
   attentionCount: number | null;
@@ -383,8 +384,40 @@ export type ActivitySummary = {
     interval: number | null;
     flexible: boolean;
     flexibilityNote: string;
+    timesPerDay?: number | null;
     updatedAt: string;
   } | null;
+  reminderSchedule?: {
+    id: string;
+    activityId: string;
+    activityName: string;
+    status: "unconfigured" | "active" | "paused" | "paused_today" | "stopped";
+    timesPerDay: number | null;
+    frequencyLabel: string | null;
+    slots: string[];
+    timezone: string;
+    channel: "web_push" | "in_app_only";
+    lockScreenDetail: "minimal" | "detailed";
+    quietHours: { start: string; end: string } | null;
+    pausedOnDay?: string | null;
+    updatedAt: string;
+    changeId?: string;
+  } | null;
+  reminderOccurrences?: Array<{
+    occurrenceKey: string;
+    activityId: string;
+    dateKey: string;
+    slot: string;
+    action: "complete" | "skip" | "snooze" | "cancel" | "delivery";
+    snoozeUntilIso?: string | null;
+    noteId?: string | null;
+    deliveryStatus?: string;
+    at: string;
+    changeId?: string;
+  }>;
+  pinnedToDay?: boolean;
+  hiddenFromDay?: boolean;
+  wishFulfilled?: boolean;
   priority?: "high" | "normal" | "low" | null;
   dueAt?: string | null;
   objectiveHint?: string | null;
@@ -669,6 +702,8 @@ export type ReopenOverviewResponse = {
     hasContext: boolean;
   };
   preferredName?: string;
+  quietMode?: boolean;
+  dismissedPrompts?: string[];
   sample?: boolean;
 };
 
@@ -702,6 +737,12 @@ export type UniverseAction =
   | "plan_block"
   | "partial_work"
   | "activity_links"
+  | "reminder_schedule"
+  | "reminder_occurrence"
+  | "day_pin"
+  | "wish_fulfilled"
+  | "dismiss_prompt"
+  | "quiet_mode"
   | "undo_change"
   | "activity_meta"
   | "create_activity"

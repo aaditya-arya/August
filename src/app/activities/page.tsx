@@ -32,6 +32,10 @@ import {
   formatWorkspaceDisplayTitle,
   resolveWorkspaceIdentityMap,
 } from "@/lib/workspace-identity";
+import {
+  resolveWorkspaceMotif,
+  WorkspaceArtThumb,
+} from "@/components/WorkspaceArt";
 import type { ActivitySummary } from "@august/shared";
 
 const VIEWS = [
@@ -206,12 +210,22 @@ export default function ActivitiesPage() {
             ? "bg-[var(--accent-soft)] text-accent"
             : "bg-[var(--surface-subtle)] text-muted";
 
+    const motif = resolveWorkspaceMotif({
+      layout: resolution.primaryLayout,
+      objective: resolution.objective,
+      name: a.name,
+      kind: a.kind,
+      coverTheme: a.coverTheme,
+    });
+    const emoji = identityMap.get(a.id)?.emoji || null;
+
     return (
       <div
         key={a.id}
         className="relative py-4 flex items-center justify-between gap-4 group"
       >
         <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          <WorkspaceArtThumb motif={motif} emoji={emoji} size={42} />
           <WorkspaceIconPicker
             activity={a}
             resolved={identityMap.get(a.id)}

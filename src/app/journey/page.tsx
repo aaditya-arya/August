@@ -3,14 +3,15 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Award, CheckCircle2, Clock, Loader2, Sparkles, TrendingUp } from "lucide-react";
+import { Award, CheckCircle2, ChevronLeft, ChevronRight, Clock, Loader2, Sparkles, TrendingUp } from "lucide-react";
 import type { PersonalMilestone } from "@august/shared";
 import { WorkJourney, useBoard } from "@/components/WorkBoard";
 import HistoryPage from "@/app/history/page";
 import SundayReviewPage from "@/app/digest/page";
 import { useActivities, useReopenOverview } from "@/lib/use-activity-hub";
 import { useTasks } from "@/lib/use-tasks";
-import { projectDayOutcomes } from "@/lib/activity-projection";
+import { localDateKeyForTz, projectDayOutcomes } from "@/lib/activity-projection";
+import { addDaysToDateKey } from "@/lib/reminders";
 
 type JourneyTab = "timeline" | "progress" | "review";
 type JourneyRange = "today" | "week" | "month" | "year" | "all";
@@ -41,6 +42,11 @@ function ProgressMilestonesTab() {
       return "UTC";
     }
   }, []);
+  const [dayOffset, setDayOffset] = useState(0);
+  const todayKey = useMemo(() => localDateKeyForTz(today, timezone), [today, timezone]);
+  const selectedDayKey = useMemo(() => addDaysToDateKey(todayKey, dayOffset), [todayKey, dayOffset]);
+  const isSelectedToday = selectedDayKey === todayKey;
+
   const todayOutcomes = useMemo(
     () =>
       projectDayOutcomes({
@@ -48,10 +54,11 @@ function ProgressMilestonesTab() {
         tasks,
         workItems: board.items,
         flows: board.flows,
+        dateKey: selectedDayKey,
         now: today,
         timezone,
       }),
-    [activities, tasks, board.items, board.flows, today, timezone],
+    [activities, tasks, board.items, board.flows, selectedDayKey, today, timezone],
   );
 
   useEffect(() => {
@@ -138,11 +145,49 @@ function ProgressMilestonesTab() {
         </p>
       ) : (
         <>
-          {todayOutcomes.length > 0 && (
-            <section className="space-y-3" aria-label="Today's earned outcomes">
+          {/* Day-by-day navigation clearly marking Today */}
+          <section className="space-y-3" aria-label="Navigate days">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-serif font-medium text-foreground flex items-center gap-2">
-                <Sparkles size={17} className="text-accent" /> Earned today ({todayOutcomes.length})
+                <Sparkles size={17} className="text-accent" />
+                {isSelectedToday ? "Today" : selectedDayKey}
+                {isSelectedToday && (
+                  <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-accent">
+                    Current day
+                  </span>
+                )}
               </h2>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Previous day"
+                  onClick={() => setDayOffset((d) => d - 1)}
+                  className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-border bg-surface text-foreground hover:border-accent/45 cursor-pointer"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                {!isSelectedToday && (
+                  <button
+                    type="button"
+                    onClick={() => setDayOffset(0)}
+                    className="min-h-[38px] rounded-xl bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-accent cursor-pointer"
+                  >
+                    Back to Today
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Next day"
+                  disabled={dayOffset >= 0}
+                  onClick={() => setDayOffset((d) => Math.min(0, d + 1))}
+                  className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-border bg-surface text-foreground hover:border-accent/45 disabled:opacity-35 cursor-pointer"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+
+            {todayOutcomes.length > 0 ? (
               <div className="august-card rounded-2xl divide-y divide-border/60">
                 {todayOutcomes.map((o) => (
                   <article key={o.id} className="p-4 sm:p-5 flex items-start justify-between gap-3">
@@ -158,12 +203,16 @@ function ProgressMilestonesTab() {
                       </div>
                       <p className="text-xs text-muted pl-6">{o.detail}</p>
                     </div>
-                    <span className="text-xs text-muted shrink-0">Today</span>
+                    <span className="text-xs text-muted shrink-0">{o.timeLabel || selectedDayKey}</span>
                   </article>
                 ))}
               </div>
-            </section>
-          )}
+            ) : (
+              <p className="august-card rounded-2xl p-4 text-sm text-muted">
+                No confirmed stars on {isSelectedToday ? "today" : selectedDayKey}. Quiet days and saved memories remain preserved in your timeline.
+              </p>
+            )}
+          </section>
 
           {comparisons.length > 0 && (
             <section className="space-y-3">

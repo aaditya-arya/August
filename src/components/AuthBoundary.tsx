@@ -2,19 +2,27 @@
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { Cloud, Feather, Loader2, LogOut, ShieldCheck } from 'lucide-react';
+import { Cloud, Feather, Loader2, ShieldCheck } from 'lucide-react';
 import { browserAuthClient } from '@/lib/auth-browser';
 import { resetIntentions } from '@/lib/use-intentions';
 import { resetTasks } from '@/lib/use-tasks';
 import { flushCloudDraft } from '@/lib/use-cloud-draft';
+import { disableWebPushAlerts } from '@/lib/push-client';
 import { AndroidDownload } from './AndroidDownload';
 import { ThemeToggle } from './ThemeToggle';
 
 const Context = createContext<User | null>(null);
+const SignOutContext = createContext<{ signOut: () => Promise<void>; busy: boolean }>({
+  signOut: async () => {},
+  busy: false,
+});
 export function useAccount() {
   const user = useContext(Context);
   if (!user) throw new Error('Sign in to access this journal.');
   return user;
+}
+export function useSignOut() {
+  return useContext(SignOutContext);
 }
 
 export function AuthBoundary({ children }: { children: ReactNode }) {
@@ -32,6 +40,10 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
     const change = (next: User | null) => {
       if (!active) return;
       if (accountId.current !== (next?.id || null)) {
+        if (accountId.current && accountId.current !== (next?.id || null)) {
+          // Account switch or sign-out: revoke/clear active notifications to prevent cross-account exposure
+          void disableWebPushAlerts();
+        }
         accountId.current = next?.id || null;
         resetIntentions();
         resetTasks();
@@ -70,6 +82,7 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
       setBusy(false);
       return;
     }
+    await disableWebPushAlerts().catch(() => {});
     const { error } = await client.auth.signOut({ scope: 'local' });
     if (error) { setError('Sign-out failed. Please try again.'); setBusy(false); return; }
     // Reload to clear account-specific module caches as well as the route tree.
@@ -98,12 +111,14 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
       </div>
     </div>
   </main>;
-  return <Context.Provider value={user}><div key={user.id} className="contents">
-    {children}
-    <div className="mx-5 mb-4 flex max-w-[min(90vw,320px)] self-end items-center gap-2 rounded-full border border-border bg-surface px-3 py-2 shadow-sm md:fixed md:bottom-3 md:right-3 md:z-40 md:m-0">
-      <span className="truncate text-[10px] text-muted">{user.email}</span>
-      <button type="button" aria-label="Sign out" disabled={busy} onClick={() => void signOut()} className="rounded-full p-1.5 text-muted hover:text-accent"><LogOut size={14} /></button>
-    </div>
-    {error && <p role="alert" className="fixed bottom-16 right-4 z-40 rounded-xl bg-surface p-4 text-sm text-accent">{error}</p>}
-  </div></Context.Provider>;
+  return (
+    <Context.Provider value={user}>
+      <SignOutContext.Provider value={{ signOut, busy }}>
+        <div key={user.id} className="contents">
+          {children}
+          {error && <p role="alert" className="fixed bottom-20 right-4 z-40 rounded-xl bg-surface border border-border p-4 text-sm text-accent shadow-md">{error}</p>}
+        </div>
+      </SignOutContext.Provider>
+    </Context.Provider>
+  );
 }

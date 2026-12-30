@@ -30,6 +30,7 @@ import type { ResolvedWorkspaceIdentity } from "@/lib/workspace-identity";
 import { projectActivityState } from "@/lib/activity-projection";
 import { sanitizeHttpUrl } from "@/lib/semantic-contract";
 import { WorkspaceIcon } from "./WorkspaceIcon";
+import { WorkspaceArtCover } from "./WorkspaceArt";
 
 function formatDueDetails(dueAt: string | null | undefined): {
   label: string;
@@ -369,6 +370,8 @@ export function ResponsibilityWorkspace({
         </Link>
       </div>
 
+      <WorkspaceArtCover motif="notebook" hidden={activity.coverTheme === "none"} />
+
       {/* Header */}
       <header className="space-y-3">
         <div className="flex items-start gap-3.5">
@@ -389,6 +392,11 @@ export function ResponsibilityWorkspace({
                   }`}
                 >
                   <Calendar size={12} /> {due.label}
+                  {projection.effortEstimateMinutes === 60
+                    ? " · Allow 1 hour"
+                    : projection.effortEstimateLabel
+                      ? ` · ${projection.effortEstimateLabel}`
+                      : ""}
                 </span>
               )}
               {projection.isCompleted && (

@@ -3,10 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
-import { ArrowLeft, BookOpen, EyeOff, Quote, Sparkles } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, EyeOff, Pin, PinOff, Quote, Sparkles } from "lucide-react";
 import type { ActivityRecord } from "@august/shared";
 import { notifyUniverseUpdated, runUniverseAction } from "@/lib/use-activity-hub";
 import { formatWorkspaceDisplayTitle } from "@/lib/workspace-identity";
+import { WorkspaceArtCover } from "@/components/WorkspaceArt";
 
 /**
  * Calm reading view for memory-only records (illness, temporary circumstances,
@@ -33,7 +34,11 @@ export function MemoryOnlyWorkspace({
       "temporary_circumstance",
   );
 
-  async function runCorrection(action: "promote" | "hide_from_home" | "exclude_discovery", value: string, msg: string) {
+  async function runCorrection(
+    action: "promote" | "hide_from_home" | "exclude_discovery" | "day_pin" | "wish_fulfilled",
+    value: string,
+    msg: string,
+  ) {
     if (busy) return;
     setBusy(true);
     setError(null);
@@ -50,6 +55,17 @@ export function MemoryOnlyWorkspace({
     }
   }
 
+  const isWish =
+    activity.nature === "interest" ||
+    entries.some((e) => {
+      const c = e.semanticContract as { actionRequirement?: string } | null | undefined;
+      return (
+        c?.actionRequirement === "optional_possibility" ||
+        e.semantics?.kind === "aspiration" ||
+        e.semantics?.kind === "tentative_intention"
+      );
+    });
+
   return (
     <div
       data-testid="memory-only-workspace"
@@ -64,10 +80,18 @@ export function MemoryOnlyWorkspace({
         </Link>
       </div>
 
+      <WorkspaceArtCover motif="postcard" hidden={activity.coverTheme === "none"} />
+
       <header className="space-y-2">
         <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
           <BookOpen size={12} />
-          {isTempCircumstance ? "Personal circumstance · Memory" : "Saved memory"}
+          {isTempCircumstance
+            ? "Personal circumstance · Memory"
+            : isWish
+              ? activity.wishFulfilled
+                ? "Wish · Done"
+                : "Saved for a free evening"
+              : "Saved memory"}
         </p>
         <h1 className="text-3xl md:text-[38px] leading-[1.15] font-serif font-medium text-foreground tracking-tight">
           {displayTitle}
@@ -149,12 +173,48 @@ export function MemoryOnlyWorkspace({
             disabled={busy}
             onClick={() =>
               void runCorrection(
+                "day_pin",
+                activity.pinnedToDay ? "unpin" : "pin",
+                activity.pinnedToDay
+                  ? "Unpinned from your illustrated day."
+                  : "Pinned to your illustrated day as a quiet memory.",
+              )
+            }
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground hover:border-accent/45 cursor-pointer disabled:opacity-50"
+          >
+            {activity.pinnedToDay ? <PinOff size={12} /> : <Pin size={12} />}
+            {activity.pinnedToDay ? "Unpin from illustrated day" : "Keep on illustrated day"}
+          </button>
+          {isWish && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void runCorrection(
+                  "wish_fulfilled",
+                  activity.wishFulfilled ? "off" : "on",
+                  activity.wishFulfilled
+                    ? "Restored so it can resurface again."
+                    : "Marked done — won't resurface again.",
+                )
+              }
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground hover:border-accent/45 cursor-pointer disabled:opacity-50"
+            >
+              <Check size={12} />
+              {activity.wishFulfilled ? "Allow resurfacing again" : "Mark watched / done"}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void runCorrection(
                 "promote",
                 "promote",
                 "Promoted to an active workspace.",
               )
             }
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground hover:border-accent/45 cursor-pointer disabled:opacity-50"
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground hover:border-accent/45 cursor-pointer disabled:opacity-50"
           >
             <Sparkles size={12} /> Track as an ongoing activity
           </button>
@@ -166,14 +226,14 @@ export function MemoryOnlyWorkspace({
                 "exclude_discovery",
                 activity.excludedFromDiscovery ? "off" : "on",
                 activity.excludedFromDiscovery
-                  ? "Allowed in Discover again."
-                  : "Excluded from Discover.",
+                  ? "Allowed in resurfacing again."
+                  : "Excluded from resurfacing.",
               )
             }
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted hover:text-foreground cursor-pointer disabled:opacity-50"
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted hover:text-foreground cursor-pointer disabled:opacity-50"
           >
             <EyeOff size={12} />
-            {activity.excludedFromDiscovery ? "Include in Discover" : "Keep private from Discover"}
+            {activity.excludedFromDiscovery ? "Include in resurfacing" : "Hide from resurfacing"}
           </button>
         </div>
         {notice && (

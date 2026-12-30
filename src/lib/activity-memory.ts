@@ -15,6 +15,14 @@ import type {
   project,
 } from "./universe";
 import { isValidRecurringFrequency, normalizeNameToken } from "./universe";
+import {
+  formatFrequencyLabel,
+  isExplicitReminderCancellation,
+  isExplicitWishFulfilled,
+  parseTimesPerDay,
+} from "./recurrence";
+import { formatSlotTime } from "./reminders";
+import type { ReminderOccurrenceOverride, ReminderSchedule } from "./reminders";
 import { resolveActivityAuthority } from "./semantic-contract";
 import {
   inferQuickActionFromLabel,
@@ -209,8 +217,14 @@ export type ActivityRecord = {
     interval: number | null;
     flexible: boolean;
     flexibilityNote: string;
+    timesPerDay?: number | null;
     updatedAt: string;
   } | null;
+  reminderSchedule?: ReminderSchedule | null;
+  reminderOccurrences?: ReminderOccurrenceOverride[];
+  pinnedToDay?: boolean;
+  hiddenFromDay?: boolean;
+  wishFulfilled?: boolean;
   priority?: FactPriority | null;
   dueAt?: string | null;
   objectiveHint?: ObjectiveHint | null;
@@ -1901,9 +1915,33 @@ export function buildActivities(
             interval: latestRecurrenceEntry.semantics.recurrence.interval,
             flexible: latestRecurrenceEntry.semantics.recurrence.flexible,
             flexibilityNote: latestRecurrenceEntry.semantics.recurrence.flexibilityNote,
+            timesPerDay:
+              latestRecurrenceEntry.semantics.recurrence.timesPerDay ??
+              parseTimesPerDay(
+                latestRecurrenceEntry.semantics.recurrence.frequency,
+                latestRecurrenceEntry.source.quote || "",
+              ),
             updatedAt: latestRecurrenceEntry.occurredAt,
           }
         : null;
+
+      const reminderSchedule =
+        "reminderSchedule" in item && item.reminderSchedule
+          ? (item.reminderSchedule as ReminderSchedule)
+          : null;
+      const reminderOccurrences = (world.reminderOccurrences || []).filter(
+        (o) => o.activityId === item.id,
+      );
+      const pinnedToDay = Boolean("pinnedToDay" in item && item.pinnedToDay);
+      const hiddenFromDay = Boolean("hiddenFromDay" in item && item.hiddenFromDay);
+      const wishFulfilled =
+        Boolean("wishFulfilled" in item && item.wishFulfilled) ||
+        historyEntries.some(
+          (h) =>
+            h.source.owner.toLowerCase() === "self" &&
+            (isExplicitWishFulfilled(h.source.quote || "") ||
+              (nature === "interest" && h.semantics?.kind === "experience" && h.semantics.performed === true)),
+        );
 
       const latestPriorityRaw = [...item.history]
         .reverse()
@@ -1962,6 +2000,11 @@ export function buildActivities(
         suggestedQuickActionDefs,
         todayActionSummary,
         recurrencePreference,
+        ...(reminderSchedule ? { reminderSchedule } : {}),
+        ...(reminderOccurrences.length ? { reminderOccurrences } : {}),
+        ...(pinnedToDay ? { pinnedToDay: true } : {}),
+        ...(hiddenFromDay ? { hiddenFromDay: true } : {}),
+        ...(wishFulfilled ? { wishFulfilled: true } : {}),
         ...(priority ? { priority } : {}),
         ...(dueAt ? { dueAt } : {}),
         ...(objectiveHint ? { objectiveHint } : {}),
@@ -3776,13 +3819,48 @@ export function summarizeNoteUpdates(
     if (!entries.length) continue;
     const latest = entries.at(-1)!;
     const totalCount = entries.reduce((sum, e) => sum + (e.attentionCount ?? 1), 0);
-    let summary = humanizeSummary(
-      latest.outcomeSummary || latest.progressSummary || latest.summary || latest.source.quote,
-    );
-    if (entries.length === 1 && (latest.attentionCount ?? 0) >= 2 && !/\b\d+|twice|two|three|four|five\b/i.test(summary)) {
-      summary = `${summary} (${latest.attentionCount}× recorded)`;
-    } else if (entries.length > 1 && totalCount > 1) {
-      summary = `${summary} (${totalCount} updates recorded)`;
+    const contract = latest.semanticContract;
+
+    // Grounded, specific post-capture responses for key journeys (no generic filler)
+    let summary = "";
+    if (contract?.prerequisiteStatus === "confirmed") {
+      const pLabel = contract.prerequisiteLabel?.trim() || "Prerequisite";
+      summary = contract.prerequisiteChoice
+        ? `${pLabel} chosen — ${contract.prerequisiteChoice}`
+        : `${pLabel} chosen`;
+    } else if (latest.semantics?.reminderAction === "cancel" || isExplicitReminderCancellation(latest.source.quote || "")) {
+      summary = "Reminders stopped — memory kept";
+    } else if (latest.semantics?.requestedTimes && latest.semantics.requestedTimes.length > 0) {
+      const prettyTimes = latest.semantics.requestedTimes.map((t) => formatSlotTime(t)).join(", ");
+      summary = `Reminder times noted (${prettyTimes})`;
+    } else if (
+      latest.semantics?.recurrence &&
+      (latest.semantics.recurrence.timesPerDay || parseTimesPerDay(latest.semantics.recurrence.frequency, latest.source.quote))
+    ) {
+      const freqText = formatFrequencyLabel(
+        latest.semantics.recurrence.frequency,
+        latest.semantics.recurrence.timesPerDay ?? parseTimesPerDay(latest.semantics.recurrence.frequency, latest.source.quote),
+      );
+      summary = `${freqText} · Choose reminder times`;
+    } else if (a.wishFulfilled && isExplicitWishFulfilled(latest.source.quote || "")) {
+      summary = `Marked done — won't resurface ${a.name}`;
+    } else if (
+      (a.nature === "interest" ||
+        contract?.actionRequirement === "optional_possibility" ||
+        latest.semantics?.kind === "aspiration" ||
+        latest.semantics?.kind === "tentative_intention") &&
+      !latest.semantics?.performed
+    ) {
+      summary = `Saved for a free evening · ${a.name}`;
+    } else {
+      summary = humanizeSummary(
+        latest.outcomeSummary || latest.progressSummary || latest.summary || latest.source.quote,
+      );
+      if (entries.length === 1 && (latest.attentionCount ?? 0) >= 2 && !/\b\d+|twice|two|three|four|five\b/i.test(summary)) {
+        summary = `${summary} (${latest.attentionCount}× recorded)`;
+      } else if (entries.length > 1 && totalCount > 1) {
+        summary = `${summary} (${totalCount} updates recorded)`;
+      }
     }
     updates.push({
       activityId: a.id,

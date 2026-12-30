@@ -1,5 +1,6 @@
 import type { WorkspaceCoverTheme } from "./workspace-identity";
 import { resolveActivityAuthority } from "./semantic-contract";
+import { detectDailyCountUpdate } from "./recurrence";
 
 export type DailyPracticeStatus =
   | "practised"
@@ -451,13 +452,17 @@ export function resolveDailyPracticeState(
 
   for (const entry of dayEntries) {
     if (isPerformedPracticeEntry(entry)) {
+      const countUpdate = !isQuickActionEntry(entry) ? detectDailyCountUpdate(entry.source.quote || "") : null;
+      const semMode = (entry.semantics as { countMode?: "incremental" | "daily_total" | null } | null)?.countMode || countUpdate?.mode || "incremental";
       const qty =
-        entry.semantics?.unit === "sessions" &&
-        entry.semantics.quantity &&
-        entry.semantics.quantity > 0
+        entry.semantics?.quantity && entry.semantics.quantity > 0
           ? Math.round(entry.semantics.quantity)
-          : 1;
-      sessionCount += qty;
+          : countUpdate?.count || 1;
+      if (semMode === "daily_total") {
+        sessionCount = Math.max(sessionCount, qty);
+      } else {
+        sessionCount += qty;
+      }
       if (typeof entry.semantics?.durationMinutes === "number" && entry.semantics.durationMinutes > 0) {
         totalMinutes += Math.round(entry.semantics.durationMinutes);
       }
