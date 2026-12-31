@@ -39,6 +39,7 @@ import {
   type ReminderOccurrenceOverride,
   type ReminderSchedule,
 } from "@/lib/reminders";
+import { getDeviceInAppOnlyLabel } from "@/lib/push-client";
 import {
   WorkspaceIconPicker,
   type WorkspaceIconSelection,
@@ -124,7 +125,6 @@ export function PracticeWorkspace({
   const [openQuoteId, setOpenQuoteId] = useState<string | null>(null);
   const [showSecondaryCapture, setShowSecondaryCapture] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [dismissedPattern, setDismissedPattern] = useState(false);
   const [reminderSheetOpen, setReminderSheetOpen] = useState(false);
 
   const reminderSummary = useMemo(
@@ -625,26 +625,31 @@ export function PracticeWorkspace({
         </div>
       </header>
 
-      {/* FIRST-SCREEN REMINDER BELL & TODAY'S ACTUAL SLOTS ("Where was I?" & "What can I do now?") */}
+      {/* UNIFIED TODAY & REMINDER CARD — combines slot status, session count, and single primary action */}
       <section
-        aria-label="Reminder schedule and today's slots"
+        aria-label="Today and reminder schedule"
         data-testid="practice-reminder-section"
-        className="rounded-3xl border border-border/80 bg-surface p-4 sm:p-5 space-y-3.5 shadow-[var(--paper-shadow)]"
+        className="rounded-3xl border border-border/80 bg-surface p-5 md:p-6 space-y-4 shadow-[var(--paper-shadow)]"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-0.5 min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent inline-flex items-center gap-1.5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-accent inline-flex items-center gap-1.5">
               <Bell size={12} />
-              {reminderSummary.bellLabel || "Reminders"}
+              <span>Today · {format(today, "d MMMM")}</span>
+              {reminderSummary.bellLabel && <span>· {reminderSummary.bellLabel}</span>}
             </p>
-            <p className="text-sm sm:text-base font-medium text-foreground">
-              {reminderSummary.statusLine}
-            </p>
+            <h2 className="text-xl md:text-[22px] font-serif font-medium text-foreground">
+              {reminderSummary.occurrences.length > 0 || reminderSummary.dayPartStates.length > 0
+                ? reminderSummary.statusLine
+                : todayHeading}
+            </h2>
             {reminderSummary.schedule && (
               <p className="text-xs text-muted">
-                {reminderSummary.schedule.channel === "web_push"
-                  ? `Phone & browser push · ${reminderSummary.timezone}`
-                  : `In August only · No phone alert · ${reminderSummary.timezone}`}
+                {reminderSummary.hasTimedAlerts
+                  ? reminderSummary.schedule.channel === "web_push"
+                    ? `Browser & device alerts · ${reminderSummary.timezone}`
+                    : `${getDeviceInAppOnlyLabel()} · ${reminderSummary.timezone}`
+                  : `Part-of-day preference · No timed alert set · ${reminderSummary.timezone}`}
               </p>
             )}
           </div>
@@ -652,16 +657,20 @@ export function PracticeWorkspace({
           <button
             type="button"
             onClick={() => setReminderSheetOpen(true)}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-foreground hover:border-accent/50 cursor-pointer shrink-0"
+            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-4 py-2 text-xs font-semibold text-foreground hover:border-accent/50 cursor-pointer shrink-0"
           >
             <Bell size={13} className="text-accent" />
-            {reminderSummary.schedule ? "Edit / Pause / Stop" : reminderSummary.needsTimeSelection ? "Choose reminder times" : "Set reminder"}
+            {reminderSummary.schedule || reminderSummary.dayParts.length > 0
+              ? "Reminder settings"
+              : reminderSummary.needsTimeSelection
+                ? "Choose timing"
+                : "Set timing"}
           </button>
         </div>
 
-        {/* Today's actual scheduled slots */}
-        {reminderSummary.occurrences.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/55">
+        {/* Today's scheduled exact slots OR broad Morning/Afternoon/Night slots */}
+        {(reminderSummary.occurrences.length > 0 || reminderSummary.dayPartStates.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/55">
             {reminderSummary.occurrences.map((occ) => (
               <span
                 key={occ.occurrenceKey}
@@ -694,234 +703,165 @@ export function PracticeWorkspace({
                 </span>
               </span>
             ))}
+
+            {reminderSummary.dayPartStates
+              .filter((dp) => dp.status !== "covered_by_exact")
+              .map((dp) => (
+                <span
+                  key={dp.part}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium border ${
+                    dp.status === "completed"
+                      ? "bg-[var(--sage-soft)] text-[var(--sage-ink)] border-[var(--sage-ink)]/20"
+                      : dp.status === "skipped"
+                        ? "bg-[var(--surface-subtle)] text-muted border-border line-through"
+                        : "bg-background text-foreground border-border/75"
+                  }`}
+                >
+                  {dp.status === "completed" && <Check size={12} />}
+                  <span>
+                    {dp.label}
+                    {dp.status === "completed"
+                      ? " · Logged"
+                      : dp.status === "skipped"
+                        ? " · Skipped"
+                        : " · Remaining"}
+                  </span>
+                </span>
+              ))}
           </div>
         )}
 
-        {/* Due occurrence quick controls right inside detail */}
-        {reminderSummary.dueOccurrence && (
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void recordCheckIn("completed")}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background cursor-pointer"
-            >
-              <Check size={13} /> Log session
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                const due = reminderSummary.dueOccurrence!;
-                const snoozeUntilIso = new Date(Date.now() + 30 * 60_000).toISOString();
-                setBusy(true);
-                try {
-                  await fetch("/api/reminders", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      action: "snooze",
-                      activityId: activity.id,
-                      occurrenceKey: due.occurrenceKey,
-                      dateKey: due.dateKey,
-                      slot: due.slot,
-                      snoozeUntilIso,
-                      timezone,
-                    }),
-                  });
-                  setNotice(`Snoozed until ${formatTimeInTimezone(snoozeUntilIso, timezone)}.`);
-                  notifyUniverseUpdated();
-                  onRefresh();
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-medium text-foreground hover:border-accent/45 cursor-pointer"
-            >
-              <Clock size={12} /> Later
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                const due = reminderSummary.dueOccurrence!;
-                setBusy(true);
-                try {
-                  await fetch("/api/reminders", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      action: "skip",
-                      activityId: activity.id,
-                      occurrenceKey: due.occurrenceKey,
-                      dateKey: due.dateKey,
-                      slot: due.slot,
-                      timezone,
-                    }),
-                  });
-                  setNotice(`Skipped ${due.slotLabel} occurrence.`);
-                  notifyUniverseUpdated();
-                  onRefresh();
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              className="min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
-            >
-              <SkipForward size={12} /> Skip this one
-            </button>
-          </div>
-        )}
-      </section>
-
-      {reminderSheetOpen && (
-        <ReminderSheet
-          summary={reminderSummary}
-          onSaved={(msg) => {
-            setNotice(msg);
-            notifyUniverseUpdated();
-            onRefresh();
-          }}
-          onClose={() => setReminderSheetOpen(false)}
-        />
-      )}
-
-      {/* State E: Welcome Back Banner after absence (non-health habits only or calm wording) */}
-      {model.isReturningAfterAbsence && model.welcomeBackMessage && (
-        <section
-          aria-label="Welcome back"
-          className="rounded-3xl bg-[var(--accent-soft)]/50 dark:bg-[var(--surface-subtle)] border border-accent/20 px-5 py-4 space-y-1"
-        >
-          <p className="text-base font-serif font-medium text-foreground">Welcome back.</p>
-          <p className="text-sm text-muted leading-relaxed">{model.welcomeBackMessage}</p>
-        </section>
-      )}
-
-      {/* Voluntary Forgot-Pattern Insight (ONLY when user explicitly picked "Forgot" >= 3 times) */}
-      {model.patternNotice && !dismissedPattern && (
-        <section
-          aria-label="Pattern observation"
-          className="rounded-3xl bg-[var(--accent-soft)]/45 border border-accent/20 px-5 py-4 flex flex-wrap items-center justify-between gap-3"
-        >
-          <div className="space-y-0.5">
-            <p className="text-sm font-medium text-foreground">{model.patternNotice.headline}</p>
-            <p className="text-xs text-muted">{model.patternNotice.suggestion}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setReminderSheetOpen(true)}
-              className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
-            >
-              Set reminder
-            </button>
-            <button
-              type="button"
-              onClick={() => setDismissedPattern(true)}
-              className="rounded-xl px-2.5 py-1.5 text-xs text-muted hover:text-foreground cursor-pointer"
-            >
-              Not now
-            </button>
-          </div>
-        </section>
-      )}
-
-      {/* TODAY — What happened today & immediate primary action */}
-      <section
-        aria-label="Today"
-        className="rounded-3xl border border-border/80 bg-surface p-5 md:p-6 shadow-[var(--paper-shadow)] space-y-4"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-0.5">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-muted">
-              Today · {format(today, "d MMMM")}
-            </p>
-            <h2 className="text-xl md:text-[22px] font-serif font-medium text-foreground">
-              {todayHeading}
-            </h2>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {isHealth ? (
-              <>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void recordCheckIn("completed", model.todayKey)}
-                  className={
-                    reminderSummary.allResolvedToday
-                      ? "inline-flex items-center gap-1.5 rounded-2xl border border-border bg-[var(--surface-subtle)]/70 px-3.5 py-2.5 text-xs font-medium text-muted hover:text-foreground hover:border-accent/45 transition-colors cursor-pointer disabled:opacity-50"
-                      : "inline-flex items-center gap-2 rounded-2xl bg-accent px-4 py-2.5 text-sm font-semibold text-white dark:text-background hover:opacity-95 transition-all cursor-pointer disabled:opacity-50"
+        {/* Single unified primary action row (NO competing "Log session" vs "Log another session"!) */}
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {reminderSummary.dueOccurrence ? (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void recordCheckIn("completed")}
+                className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background cursor-pointer disabled:opacity-50"
+              >
+                <Check size={14} /> Log session
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  const due = reminderSummary.dueOccurrence!;
+                  const snoozeUntilIso = new Date(Date.now() + 30 * 60_000).toISOString();
+                  setBusy(true);
+                  try {
+                    await fetch("/api/reminders", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: "snooze",
+                        activityId: activity.id,
+                        occurrenceKey: due.occurrenceKey,
+                        dateKey: due.dateKey,
+                        slot: due.slot,
+                        snoozeUntilIso,
+                        timezone,
+                      }),
+                    });
+                    setNotice(`Snoozed until ${formatTimeInTimezone(snoozeUntilIso, timezone)}.`);
+                    notifyUniverseUpdated();
+                    onRefresh();
+                  } finally {
+                    setBusy(false);
                   }
-                >
-                  <Plus size={14} />
-                  {reminderSummary.allResolvedToday
-                    ? "Log extra"
-                    : model.practisedToday
-                      ? "Log another session"
-                      : "Log session"}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setFeelingOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-2xl border border-border bg-[var(--surface-subtle)]/70 px-4 py-2.5 text-sm font-medium text-foreground/85 hover:border-accent/45 transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <MessageSquare size={14} /> Record how I felt
-                </button>
-              </>
-            ) : model.practisedToday || model.partialToday ? (
+                }}
+                className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-4 py-2 text-xs font-medium text-foreground hover:border-accent/45 cursor-pointer"
+              >
+                <Clock size={12} /> Later
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  const due = reminderSummary.dueOccurrence!;
+                  setBusy(true);
+                  try {
+                    await fetch("/api/reminders", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: "skip",
+                        activityId: activity.id,
+                        occurrenceKey: due.occurrenceKey,
+                        dateKey: due.dateKey,
+                        slot: due.slot,
+                        timezone,
+                      }),
+                    });
+                    setNotice(`Skipped ${due.slotLabel} occurrence.`);
+                    notifyUniverseUpdated();
+                    onRefresh();
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="min-h-[44px] inline-flex items-center gap-1 rounded-full border border-border bg-background px-3.5 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+              >
+                <SkipForward size={12} /> Skip this one
+              </button>
+            </>
+          ) : (
+            <>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void recordCheckIn("completed", model.todayKey)}
-                className="inline-flex items-center gap-2 rounded-2xl border border-border bg-[var(--surface-subtle)]/80 px-4 py-2.5 text-sm font-medium text-foreground hover:border-accent/45 transition-colors cursor-pointer disabled:opacity-50"
+                className={
+                  reminderSummary.allResolvedToday
+                    ? "min-h-[44px] inline-flex items-center gap-1.5 rounded-full border border-border bg-[var(--surface-subtle)]/70 px-4 py-2 text-xs font-medium text-muted hover:text-foreground hover:border-accent/45 transition-colors cursor-pointer disabled:opacity-50"
+                    : "min-h-[44px] inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 transition-all cursor-pointer disabled:opacity-50"
+                }
               >
-                <Plus size={14} /> Log another session
+                <Plus size={14} />
+                {reminderSummary.allResolvedToday
+                  ? "Log extra session"
+                  : isHealth
+                    ? "Log session"
+                    : model.metaphor.practisedLabel}
               </button>
-            ) : model.notDoneToday || model.restedToday ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void recordCheckIn("completed", model.todayKey)}
-                className="inline-flex items-center gap-1.5 rounded-2xl border border-border bg-[var(--surface-subtle)]/80 px-4 py-2.5 text-sm font-medium text-foreground hover:border-accent/45 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                Log a session
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void recordCheckIn("completed", model.todayKey)}
-                  className="inline-flex items-center gap-1.5 rounded-2xl bg-accent px-5 py-2.5 text-sm font-semibold text-white dark:text-background hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50"
-                >
-                  {model.metaphor.practisedLabel}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void recordCheckIn("not_done", model.todayKey)}
-                  className="inline-flex items-center gap-1.5 rounded-2xl border border-border bg-[var(--surface-subtle)]/70 px-4 py-2.5 text-sm font-medium text-foreground/85 hover:border-accent/45 hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {model.metaphor.notTodayLabel}
-                </button>
-                {!model.laterToday && (
+
+              {!isHealth && !model.practisedToday && !model.notDoneToday && !model.restedToday && (
+                <>
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void recordCheckIn("later", model.todayKey)}
-                    className="inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2.5 text-sm font-medium text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer disabled:opacity-50"
+                    onClick={() => void recordCheckIn("not_done", model.todayKey, "Busy")}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3.5 py-2 text-xs font-medium text-foreground/85 hover:border-accent/45 cursor-pointer disabled:opacity-50"
                   >
-                    {model.metaphor.laterLabel}
+                    Busy today
                   </button>
-                )}
-              </>
-            )}
-          </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void recordCheckIn("intentional_rest", model.todayKey, "Rest day")}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3.5 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer disabled:opacity-50"
+                  >
+                    Rest day
+                  </button>
+                </>
+              )}
+            </>
+          )}
+
+          {isHealth && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setFeelingOpen((v) => !v)}
+              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3.5 py-2 text-xs font-medium text-foreground/85 hover:border-accent/45 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <MessageSquare size={13} /> Record how I felt
+            </button>
+          )}
         </div>
 
-        {/* Optional "Record how I felt" drawer for health exercises */}
+        {/* Optional "Record how I felt" drawer */}
         {feelingOpen && (
           <form
             onSubmit={async (e) => {
@@ -969,14 +909,14 @@ export function PracticeWorkspace({
             <button
               type="submit"
               disabled={busy || !sessionNoteDraft.trim()}
-              className="rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background cursor-pointer disabled:opacity-40"
+              className="min-h-[40px] rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background cursor-pointer disabled:opacity-40"
             >
               Save
             </button>
           </form>
         )}
 
-        {/* Calm, factual feedback bar — NO celebratory banner for noncompletion! */}
+        {/* Calm, factual feedback bar */}
         {justLogged && (
           <div
             role="status"
@@ -1018,7 +958,6 @@ export function PracticeWorkspace({
               </div>
             </div>
 
-            {/* Optional expandable reason chips after "Not today" — NEVER required, NEVER assumed */}
             {(justLogged.kind === "not_done" || justLogged.kind === "intentional_rest") && (
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {SKIP_REASON_OPTIONS.map((reason) => {
@@ -1181,7 +1120,7 @@ export function PracticeWorkspace({
           </p>
         )}
 
-        {/* Quiet Earlier-Date Option & factual summary */}
+      {/* Quiet Earlier-Date Option & factual summary */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <button
             type="button"
@@ -1234,6 +1173,18 @@ export function PracticeWorkspace({
           </div>
         )}
       </section>
+
+      {reminderSheetOpen && (
+        <ReminderSheet
+          summary={reminderSummary}
+          onSaved={(msg) => {
+            setNotice(msg);
+            notifyUniverseUpdated();
+            onRefresh();
+          }}
+          onClose={() => setReminderSheetOpen(false)}
+        />
+      )}
 
       {/* PROGRESS — Garden / session log over time */}
       <PracticeGarden

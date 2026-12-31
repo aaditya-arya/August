@@ -8,6 +8,12 @@ import { resetIntentions } from '@/lib/use-intentions';
 import { resetTasks } from '@/lib/use-tasks';
 import { flushCloudDraft } from '@/lib/use-cloud-draft';
 import { disableWebPushAlerts } from '@/lib/push-client';
+import {
+  bindOutboxAccount,
+  discardUnsyncedForAccount,
+  drainOutbox,
+  getUnsyncedCountForAccount,
+} from '@/lib/capture-outbox';
 import { AndroidDownload } from './AndroidDownload';
 import { ThemeToggle } from './ThemeToggle';
 
@@ -32,6 +38,7 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [connectCalendar, setConnectCalendar] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingSignOutCount, setPendingSignOutCount] = useState<number>(0);
   const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(client ? null : false);
   const accountId = useRef<string | null>(null);
   useEffect(() => {
@@ -45,6 +52,7 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
           void disableWebPushAlerts();
         }
         accountId.current = next?.id || null;
+        bindOutboxAccount(accountId.current);
         resetIntentions();
         resetTasks();
         window.dispatchEvent(new Event('august-account-changed'));
@@ -74,6 +82,17 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
     const { error } = await client.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${location.origin}/auth/callback`, queryParams: { prompt: 'select_account' } } });
     if (error) { setError('Google sign-in could not start. Please try again once account setup is complete.'); setBusy(false); }
   }
+  async function completeSignOut() {
+    if (!client) return;
+    setBusy(true);
+    setError(null);
+    await disableWebPushAlerts().catch(() => {});
+    const { error } = await client.auth.signOut({ scope: 'local' });
+    if (error) { setError('Sign-out failed. Please try again.'); setBusy(false); return; }
+    setPendingSignOutCount(0);
+    location.reload();
+  }
+
   async function signOut() {
     if (!client || !user) return;
     setBusy(true); setError(null);
@@ -82,11 +101,16 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
       setBusy(false);
       return;
     }
-    await disableWebPushAlerts().catch(() => {});
-    const { error } = await client.auth.signOut({ scope: 'local' });
-    if (error) { setError('Sign-out failed. Please try again.'); setBusy(false); return; }
-    // Reload to clear account-specific module caches as well as the route tree.
-    location.reload();
+    const unsyncedBefore = await getUnsyncedCountForAccount(user.id);
+    if (unsyncedBefore > 0) {
+      const drained = await drainOutbox(user.id, { forceRetry: true });
+      if (drained.remaining > 0) {
+        setPendingSignOutCount(drained.remaining);
+        setBusy(false);
+        return;
+      }
+    }
+    await completeSignOut();
   }
   if (loading) return <main className="flex min-h-dvh flex-1 items-center justify-center px-6 py-14"><div className="w-full max-w-md"><p role="status" className="mb-7 flex items-center justify-center gap-3 text-sm text-muted"><Loader2 className="animate-spin text-accent" size={18} /> Opening your journal…</p><AndroidDownload /></div></main>;
   if (!user) return <main className="flex min-h-dvh flex-1 items-center justify-center bg-background px-6 py-14">
@@ -116,6 +140,59 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
       <SignOutContext.Provider value={{ signOut, busy }}>
         <div key={user.id} className="contents">
           {children}
+          {pendingSignOutCount > 0 && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Unsynced notes before sign-out"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+            >
+              <div className="august-card w-full max-w-md rounded-3xl p-5 space-y-3.5">
+                <h2 className="font-serif text-xl font-medium text-foreground">
+                  {pendingSignOutCount} {pendingSignOutCount === 1 ? 'note is' : 'notes are'} still saved on this device
+                </h2>
+                <p className="text-sm text-muted leading-relaxed">
+                  They are locked to your account and won’t appear for anyone else. Sync when connected, keep them here for when you sign back in, or discard them.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void signOut()}
+                    className="min-h-[44px] rounded-full bg-accent px-4 py-2 text-xs font-semibold text-white dark:text-background cursor-pointer"
+                  >
+                    Retry sync
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void completeSignOut()}
+                    className="min-h-[44px] rounded-full border border-border bg-surface px-4 py-2 text-xs font-medium text-foreground cursor-pointer"
+                  >
+                    Keep locked &amp; sign out
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (user) await discardUnsyncedForAccount(user.id);
+                      await completeSignOut();
+                    }}
+                    className="min-h-[44px] rounded-full border border-rose-500/35 px-3.5 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 cursor-pointer"
+                  >
+                    Discard &amp; sign out
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingSignOutCount(0)}
+                    className="min-h-[44px] px-3 py-2 text-xs text-muted hover:text-foreground cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           {error && <p role="alert" className="fixed bottom-20 right-4 z-40 rounded-xl bg-surface border border-border p-4 text-sm text-accent shadow-md">{error}</p>}
         </div>
       </SignOutContext.Provider>

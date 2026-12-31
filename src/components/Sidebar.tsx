@@ -132,6 +132,11 @@ function readWidth() {
 
 export function Sidebar() {
   const pathname = usePathname();
+  if (pathname === "/capture") return null;
+  return <SidebarInner pathname={pathname} />;
+}
+
+function SidebarInner({ pathname }: { pathname: string }) {
   const account = useAccount();
   const { signOut, busy: signingOut } = useSignOut();
   const [questions, setQuestions] = useState(0);

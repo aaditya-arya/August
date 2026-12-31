@@ -126,7 +126,7 @@ export function IllustratedDayScene({
         style={{ background: art.fallbackBg }}
       >
         {!showList ? (
-          <div className="relative h-[238px] sm:h-[268px] lg:h-[300px] w-full select-none">
+          <div className="relative h-[196px] sm:h-[256px] lg:h-[288px] w-full select-none">
             {/* Real supplied 1536×338 valley panorama, cabin focal point near 73% */}
             <img
               src={art.src}
@@ -479,15 +479,26 @@ export function IllustratedDayScene({
               </div>
             ) : (
               <div className="space-y-3">
-                <p className="text-sm text-foreground leading-relaxed">
-                  {selected.memory.summary}
-                </p>
-                {selected.memory.sourceQuote && (
-                  <blockquote className="rounded-2xl bg-[var(--surface-subtle)]/80 border border-border/60 px-3.5 py-2.5 text-xs text-muted italic flex items-start gap-2">
-                    <Quote size={12} className="shrink-0 mt-0.5 text-accent/70" />
-                    <span>“{selected.memory.sourceQuote}”</span>
-                  </blockquote>
-                )}
+                {(() => {
+                  const summaryStr = (selected.memory.summary || "").trim();
+                  const quoteStr = (selected.memory.sourceQuote || "").trim();
+                  const norm = (s: string) =>
+                    s.toLowerCase().replace(/[“”"'`.,!?;:—–-]+/g, " ").replace(/\s+/g, " ").trim();
+                  const same = Boolean(summaryStr && quoteStr && norm(summaryStr) === norm(quoteStr));
+                  return (
+                    <>
+                      <p className="text-sm text-foreground leading-relaxed">
+                        {same ? quoteStr : summaryStr || quoteStr}
+                      </p>
+                      {!same && quoteStr && (
+                        <blockquote className="rounded-2xl bg-[var(--surface-subtle)]/80 border border-border/60 px-3.5 py-2.5 text-xs text-muted italic flex items-start gap-2">
+                          <Quote size={12} className="shrink-0 mt-0.5 text-accent/70" />
+                          <span>“{quoteStr}”</span>
+                        </blockquote>
+                      )}
+                    </>
+                  );
+                })()}
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <Link
                     href={selected.memory.href}

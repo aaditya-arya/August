@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "August Quick Capture (Local Dev)",
+  "version": "2.1.0",
+  "description": "Open August's compact capture window from anywhere on Windows with Ctrl+Shift+8.",
+  "permissions": ["windows", "tabs", "storage"],
+  "action": {
+    "default_title": "Quick capture in August (Ctrl+Shift+8)"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "commands": {
+    "quick-capture": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+8",
+        "windows": "Ctrl+Shift+8"
+      },
+      "description": "Open or focus August Quick Capture",
+      "global": true
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://localhost:3000/capture*"],
+      "js": ["capture-bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

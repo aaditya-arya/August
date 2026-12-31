@@ -16,13 +16,23 @@ export function FloatingCapture() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
+  const isCaptureRoute = pathname === "/capture";
+
   useEffect(() => {
+    if (isCaptureRoute) return;
     const onOpen = () => setOpen(true);
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable = Boolean(
+        target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.isContentEditable),
+      );
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
         e.preventDefault();
         setOpen((v) => !v);
-      } else if (e.key === "Escape") {
+      } else if (e.key === "Escape" && !isEditable) {
         setOpen(false);
       }
     };
@@ -32,7 +42,9 @@ export function FloatingCapture() {
       window.removeEventListener("august-open-capture", onOpen);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, []);
+  }, [isCaptureRoute]);
+
+  if (isCaptureRoute) return null;
 
   const showFloatingButton = pathname !== "/" && pathname !== "/journal" && pathname !== "/memories";
 

@@ -32,9 +32,28 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
-export function detectDevicePlatform(): { isIos: boolean; isStandalone: boolean; label: string; platform: string } {
+export function getDeviceInAppOnlyLabel(
+  platformOverride?: { isDesktop?: boolean; supported?: boolean; denied?: boolean; isIosUninstalled?: boolean },
+): string {
+  if (platformOverride?.isIosUninstalled) {
+    return "In August only · Add to Home Screen for iPhone alerts";
+  }
+  const isDesktop =
+    platformOverride?.isDesktop ??
+    (typeof navigator !== "undefined" &&
+      !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ""));
+  if (isDesktop) {
+    if (platformOverride?.denied) {
+      return "In August only · Desktop alerts blocked";
+    }
+    return "In August only · Enable desktop alerts";
+  }
+  return "In August only · No phone alert";
+}
+
+export function detectDevicePlatform(): { isIos: boolean; isStandalone: boolean; isDesktop: boolean; label: string; platform: string } {
   if (typeof window === "undefined" || typeof navigator === "undefined") {
-    return { isIos: false, isStandalone: false, label: "Browser", platform: "web" };
+    return { isIos: false, isStandalone: false, isDesktop: true, label: "Browser", platform: "web" };
   }
   const ua = navigator.userAgent || "";
   const isIos =
@@ -44,6 +63,7 @@ export function detectDevicePlatform(): { isIos: boolean; isStandalone: boolean;
     window.matchMedia?.("(display-mode: standalone)")?.matches === true ||
     Boolean((navigator as unknown as { standalone?: boolean }).standalone);
   const isAndroid = /Android/i.test(ua);
+  const isDesktop = !isIos && !isAndroid;
   const browser = /Edg\//.test(ua)
     ? "Edge"
     : /Chrome\//.test(ua)
@@ -57,6 +77,7 @@ export function detectDevicePlatform(): { isIos: boolean; isStandalone: boolean;
   return {
     isIos,
     isStandalone,
+    isDesktop,
     label: `${browser} on ${os}`,
     platform: isIos ? "ios_pwa" : isAndroid ? "android_web" : "desktop_web",
   };
@@ -141,7 +162,7 @@ export async function getPushClientStatus(): Promise<PushClientStatus> {
       devices,
       isIos: dev.isIos,
       isStandalone: dev.isStandalone,
-      channelLabel: "In August only · No phone alert",
+      channelLabel: getDeviceInAppOnlyLabel({ isDesktop: dev.isDesktop, supported: false }),
     };
   }
 
@@ -156,7 +177,7 @@ export async function getPushClientStatus(): Promise<PushClientStatus> {
       devices,
       isIos: dev.isIos,
       isStandalone: dev.isStandalone,
-      channelLabel: "In August only · No phone alert",
+      channelLabel: getDeviceInAppOnlyLabel({ isDesktop: dev.isDesktop, denied: true }),
     };
   }
 
@@ -170,7 +191,7 @@ export async function getPushClientStatus(): Promise<PushClientStatus> {
       devices,
       isIos: dev.isIos,
       isStandalone: dev.isStandalone,
-      channelLabel: "In August only · No phone alert",
+      channelLabel: getDeviceInAppOnlyLabel({ isDesktop: dev.isDesktop }),
     };
   }
 
@@ -190,7 +211,11 @@ export async function getPushClientStatus(): Promise<PushClientStatus> {
     devices,
     isIos: dev.isIos,
     isStandalone: dev.isStandalone,
-    channelLabel: subscribed ? "Phone & browser push" : "In August only · No phone alert",
+    channelLabel: subscribed
+      ? dev.isDesktop
+        ? "Desktop & browser alerts active"
+        : "Phone & browser push"
+      : getDeviceInAppOnlyLabel({ isDesktop: dev.isDesktop }),
   };
 }
 

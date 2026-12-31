@@ -13,9 +13,22 @@ function notifyFiled() {
 }
 
 export function CloudDraftProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  if (pathname === "/capture") {
+    return <>{children}</>;
+  }
+  return <CloudDraftProviderInner pathname={pathname}>{children}</CloudDraftProviderInner>;
+}
+
+function CloudDraftProviderInner({
+  pathname,
+  children,
+}: {
+  pathname: string;
+  children: ReactNode;
+}) {
   const { id } = useAccount();
   const draft = useCloudDraft(id, notifyFiled);
-  const pathname = usePathname();
   const prevPathRef = useRef<string | null>(null);
   const latestDraftRef = useRef(draft);
   useEffect(() => {

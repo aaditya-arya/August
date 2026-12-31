@@ -7,6 +7,7 @@ import {
   Bell,
   CheckCircle2,
   Clock,
+  CloudOff,
   EyeOff,
   Loader2,
   Lock,
@@ -25,6 +26,16 @@ import { useAccount } from "./AuthBoundary";
 import { notifyUniverseUpdated, runUniverseAction } from "@/lib/use-activity-hub";
 import type { WritingPromptInvitation } from "@/lib/home-ranking";
 import { formatTimeInTimezone } from "@/lib/reminders";
+import {
+  drainOutbox,
+  enqueueCapture,
+  getOutboxEntry,
+  markOutboxUndone,
+  subscribeOutbox,
+  type OutboxAttachment,
+  type OutboxEntryStatus,
+} from "@/lib/capture-outbox";
+import { OutboxStatus } from "./OutboxStatus";
 
 type SpeechRecognitionLike = {
   continuous: boolean;
@@ -39,14 +50,17 @@ type SpeechRecognitionLike = {
 };
 
 export type CaptureReceipt = {
+  clientId?: string;
   noteId?: string;
   originalText: string;
   savedAt: string;
+  outboxStatus?: OutboxEntryStatus;
   organizationStatus: OrganizationStatus;
   organizedUpdates: OrganizedCaptureUpdate[];
   taskTitles: string[];
   eventTitles: string[];
   aiError?: string;
+  commitMs?: number;
 };
 
 function voiceErrorMessage(code = "") {
@@ -81,35 +95,56 @@ function getSpeechSupported() {
   return Boolean(win.SpeechRecognition || win.webkitSpeechRecognition);
 }
 
+function looksLikeReminderRequest(text: string): boolean {
+  return /\b(yaad\s+dila|remind(?:er)?|roz\s+\d|every\s+day\s+at|subah|dopahar|raat|morning|afternoon|night)\b/i.test(
+    text,
+  );
+}
+
 const DRAFT_KEY_PREFIX = "august-home-writing-draft:";
+const COMPACT_DRAFT_KEY_PREFIX = "august-compact-writing-draft:";
 const LAST_RECEIPT_KEY_PREFIX = "august-home-last-receipt:";
 
 export function WritingSurface({
   prompt,
   onDismissPrompt,
   onSaved,
+  onLocalCommitted,
+  onServerAccepted,
+  onDraftChange,
+  onRequestHide,
   onOpenReminderPicker,
   onQuickLaterReminder,
   timezone = "UTC",
   variant = "standalone",
+  autoFocus = false,
 }: {
   prompt?: WritingPromptInvitation | null;
   onDismissPrompt?: (promptId: string) => void;
   onSaved?: (receipt: CaptureReceipt) => void;
+  onLocalCommitted?: (info: { clientId: string; commitMs: number; content: string }) => void;
+  onServerAccepted?: (info: { clientId: string; noteId: string }) => void;
+  onDraftChange?: (hasText: boolean) => void;
+  onRequestHide?: () => void;
   onOpenReminderPicker?: (activityId: string) => void;
   onQuickLaterReminder?: (activityId: string, laterIso: string) => Promise<void>;
   timezone?: string;
-  variant?: "integrated" | "standalone";
+  variant?: "integrated" | "standalone" | "compact";
+  autoFocus?: boolean;
 }) {
   const account = useAccount();
-  const draftKey = `${DRAFT_KEY_PREFIX}${account.id}`;
+  const isCompact = variant === "compact";
+  const isIntegrated = variant === "integrated";
+  const draftKey = `${isCompact ? COMPACT_DRAFT_KEY_PREFIX : DRAFT_KEY_PREFIX}${account.id}`;
   const privacyKey = `august-capture-privacy:${account.id}`;
   const lastReceiptKey = `${LAST_RECEIPT_KEY_PREFIX}${account.id}`;
 
   const [text, setText] = useState("");
-  const [focused, setFocused] = useState(false);
+  const [focused, setFocused] = useState(isCompact || autoFocus);
   const [draftLoaded, setDraftLoaded] = useState(false);
-  const [savingPhase, setSavingPhase] = useState<"idle" | "saving" | "organizing">("idle");
+  const [committingLocal, setCommittingLocal] = useState(false);
+  const [storageFallbackAvailable, setStorageFallbackAvailable] = useState(false);
+  const [directSaving, setDirectSaving] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [retryingAi, setRetryingAi] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -118,16 +153,28 @@ export function WritingSurface({
   const [showLastReceipt, setShowLastReceipt] = useState(false);
   const [reminderOfferDismissed, setReminderOfferDismissed] = useState(false);
   const [quickReminderBusy, setQuickReminderBusy] = useState(false);
+  const [neutralMode, setNeutralMode] = useState(false);
+  const [pendingAttachment, setPendingAttachment] = useState<OutboxAttachment | null>(null);
   const [laterTodayIso, setLaterTodayIso] = useState<string>(() => {
     const d = new Date(Date.now() + 2 * 3_600_000);
     d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
     return d.toISOString();
   });
 
+  // Suppress flashing "Saved on this device · Syncing" on fast connections (<120ms)
+  const [showSyncingFlash, setShowSyncingFlash] = useState(false);
+  const flashTimerRef = useRef<number | null>(null);
+  const activeClientIdRef = useRef<string | null>(null);
+  const acceptedNotifiedRef = useRef<Set<string>>(new Set());
+
   // Keep prompt completely stable while user is typing (never shifts mid-sentence!)
   const [lockedPrompt, setLockedPrompt] = useState<WritingPromptInvitation | null>(null);
   const [showPromptSource, setShowPromptSource] = useState(false);
-  const activePrompt = text.trim().length > 0 ? lockedPrompt : (prompt ?? null);
+  const activePrompt = neutralMode
+    ? null
+    : text.trim().length > 0
+      ? lockedPrompt
+      : (prompt ?? null);
 
   // Collapsible privacy & voice state
   const [privacyOpen, setPrivacyOpen] = useState(false);
@@ -140,35 +187,44 @@ export function WritingSurface({
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Restore saved draft, privacy preferences, and quiet last receipt on mount (deferred outside sync effect body)
+  // Restore saved draft, privacy preferences, and quiet last receipt on mount
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
         const savedDraft = localStorage.getItem(draftKey);
-        if (savedDraft) setText(savedDraft);
+        if (savedDraft) {
+          setText(savedDraft);
+          onDraftChange?.(Boolean(savedDraft.trim()));
+        }
         const priv = JSON.parse(localStorage.getItem(privacyKey) || "{}");
         setSkipAi(priv.skipAi === true);
         setHideFromHome(priv.hideFromHome === true);
         setExcludeFromDiscovery(priv.excludeFromDiscovery === true);
-        const lastRaw = localStorage.getItem(lastReceiptKey);
-        if (lastRaw) {
-          const parsed = JSON.parse(lastRaw);
-          if (parsed && typeof parsed.originalText === "string") setLastReceipt(parsed);
+        if (!isCompact) {
+          const lastRaw = localStorage.getItem(lastReceiptKey);
+          if (lastRaw) {
+            const parsed = JSON.parse(lastRaw);
+            if (parsed && typeof parsed.originalText === "string") setLastReceipt(parsed);
+          }
         }
       } catch {}
       setDraftLoaded(true);
+      if (autoFocus || isCompact) {
+        textareaRef.current?.focus();
+      }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [draftKey, privacyKey, lastReceiptKey]);
+  }, [draftKey, privacyKey, lastReceiptKey, autoFocus, isCompact, onDraftChange]);
 
   // Persist draft continuously across navigation & failed submissions
   useEffect(() => {
     if (!draftLoaded) return;
+    onDraftChange?.(text.trim().length > 0);
     try {
       if (text) localStorage.setItem(draftKey, text);
       else localStorage.removeItem(draftKey);
     } catch {}
-  }, [text, draftKey, draftLoaded]);
+  }, [text, draftKey, draftLoaded, onDraftChange]);
 
   useEffect(() => {
     if (!draftLoaded) return;
@@ -177,8 +233,61 @@ export function WritingSurface({
     } catch {}
   }, [skipAi, hideFromHome, excludeFromDiscovery, privacyKey, draftLoaded]);
 
+  // Keep current receipt synced with background IndexedDB outbox progression
+  useEffect(() => {
+    const syncReceiptFromOutbox = async () => {
+      const cid = activeClientIdRef.current;
+      if (!cid) return;
+      const entry = await getOutboxEntry(cid);
+      if (!entry) return;
+
+      if (
+        entry.noteId &&
+        (entry.status === "organizing" || entry.status === "synced" || entry.status === "organize_failed") &&
+        !acceptedNotifiedRef.current.has(cid)
+      ) {
+        acceptedNotifiedRef.current.add(cid);
+        onServerAccepted?.({ clientId: cid, noteId: entry.noteId });
+      }
+
+      const nextReceipt: CaptureReceipt = {
+        clientId: entry.clientId,
+        noteId: entry.noteId || undefined,
+        originalText: entry.content,
+        savedAt: entry.capturedAt,
+        outboxStatus: entry.status,
+        organizationStatus:
+          entry.organizationStatus ||
+          (entry.skipAi ? "saved_no_ai" : entry.status === "synced" ? "organized" : "saved_pending_ai"),
+        organizedUpdates: entry.organizedUpdates || [],
+        taskTitles: entry.taskTitles || [],
+        eventTitles: entry.eventTitles || [],
+        aiError: entry.error || undefined,
+      };
+      setReceipt((prev) => ({
+        ...nextReceipt,
+        commitMs: prev?.clientId === cid ? prev.commitMs : undefined,
+      }));
+      if (entry.status === "synced") {
+        setLastReceipt(nextReceipt);
+        try {
+          localStorage.setItem(lastReceiptKey, JSON.stringify(nextReceipt));
+        } catch {}
+        onSaved?.(nextReceipt);
+      }
+    };
+
+    const unsub = subscribeOutbox(() => {
+      void syncReceiptFromOutbox();
+    });
+    return () => {
+      unsub();
+    };
+  }, [lastReceiptKey, onSaved, onServerAccepted]);
+
   useEffect(() => {
     return () => {
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
       try {
         recognitionRef.current?.stop();
       } catch {}
@@ -187,8 +296,10 @@ export function WritingSurface({
 
   function resizeTextarea(el: HTMLTextAreaElement | null) {
     if (!el) return;
+    const minH = isCompact ? 76 : 56;
+    const maxH = isCompact ? 200 : 220;
     el.style.height = "auto";
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 68), 240)}px`;
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, minH), maxH)}px`;
   }
 
   function toggleVoice() {
@@ -241,9 +352,71 @@ export function WritingSurface({
     }
   }
 
+  async function submitDirectToServerFallback() {
+    const raw = text.trim();
+    if (!raw || directSaving) return;
+    setDirectSaving(true);
+    setError(null);
+    try {
+      const tz = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      const clientId = `direct-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const capturedAt = new Date().toISOString();
+      const res = await fetch("/api/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": clientId },
+        body: JSON.stringify({
+          content: raw,
+          clientId,
+          currentTime: capturedAt,
+          capturedAt,
+          timezone: tz,
+          skipAi,
+          hideFromHome,
+          excludeFromDiscovery,
+          preserveOnAiFailure: true,
+          fastAck: true,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error || "Couldn’t save · Your text is still here");
+      }
+      const json = await res.json();
+      setText("");
+      setPendingAttachment(null);
+      setStorageFallbackAvailable(false);
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {}
+      const directReceipt: CaptureReceipt = {
+        clientId,
+        noteId: typeof json.noteId === "string" ? json.noteId : undefined,
+        originalText: raw,
+        savedAt: capturedAt,
+        outboxStatus: json.organizationStatus === "organized" || skipAi ? "synced" : "organizing",
+        organizationStatus: json.organizationStatus || (skipAi ? "saved_no_ai" : "saved_pending_ai"),
+        organizedUpdates: Array.isArray(json.organizedUpdates) ? json.organizedUpdates : [],
+        taskTitles: [],
+        eventTitles: [],
+      };
+      setReceipt(directReceipt);
+      setLastReceipt(directReceipt);
+      notifyUniverseUpdated();
+      onSaved?.(directReceipt);
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Couldn’t save · Your text is still here",
+      );
+    } finally {
+      setDirectSaving(false);
+    }
+  }
+
   async function submitNote() {
     const raw = text.trim();
-    if (!raw || savingPhase !== "idle") return;
+    if (!raw || committingLocal || directSaving) return;
     if (listening) {
       try {
         recognitionRef.current?.stop();
@@ -251,97 +424,101 @@ export function WritingSurface({
       setListening(false);
     }
 
-    setSavingPhase(skipAi ? "saving" : "organizing");
+    setCommittingLocal(true);
     setError(null);
+    setStorageFallbackAvailable(false);
     setReminderOfferDismissed(false);
 
-    try {
-      const tz = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-      const key = `home-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const res = await fetch("/api/notes", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": key,
-        },
-        body: JSON.stringify({
-          content: raw,
-          currentTime: new Date().toISOString(),
-          timezone: tz,
-          skipAi,
-          hideFromHome,
-          excludeFromDiscovery,
-          preserveOnAiFailure: true,
-          quickCapture: !skipAi,
-        }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.error || "Could not save right now. Your words are kept right here.");
-      }
+    const tz = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const capturedAt = new Date().toISOString();
 
-      const json = await res.json();
-      const tasks = Array.isArray(json.tasks) ? json.tasks : [];
-      const events = Array.isArray(json.events) ? json.events : [];
-      const organizedUpdates: OrganizedCaptureUpdate[] = Array.isArray(json.organizedUpdates)
-        ? json.organizedUpdates
-        : [];
-      const organizationStatus: OrganizationStatus =
-        json.organizationStatus === "saved_no_ai" || json.organizationStatus === "saved_pending_ai"
-          ? json.organizationStatus
-          : "organized";
+    const enqueued = await enqueueCapture({
+      accountId: account.id,
+      content: raw,
+      capturedAt,
+      timezone: tz,
+      skipAi,
+      hideFromHome,
+      excludeFromDiscovery,
+      sourceSurface: isCompact ? "compact" : isIntegrated ? "home" : "floating",
+      contextPromptId: activePrompt?.id ?? null,
+      attachment: pendingAttachment,
+    });
 
-      const nextReceipt: CaptureReceipt = {
-        noteId:
-          typeof json.noteId === "string"
-            ? json.noteId
-            : typeof json.note?.id === "string"
-              ? json.note.id
-              : undefined,
-        originalText: raw,
-        savedAt: new Date().toISOString(),
-        organizationStatus,
-        organizedUpdates,
-        taskTitles: tasks.map((t: { title: string }) => t.title).slice(0, 3),
-        eventTitles: events.map((ev: { title: string }) => ev.title).slice(0, 2),
-        aiError: typeof json.aiError === "string" ? json.aiError : undefined,
-      };
+    setCommittingLocal(false);
 
-      // Clear draft ONLY after confirmed save
-      setText("");
-      if (textareaRef.current) textareaRef.current.style.height = "68px";
-      try {
-        localStorage.removeItem(draftKey);
-        localStorage.setItem(lastReceiptKey, JSON.stringify(nextReceipt));
-      } catch {}
-
-      setReceipt(nextReceipt);
-      setLastReceipt(nextReceipt);
-      setShowLastReceipt(false);
-      const nextLater = new Date(Date.now() + 2 * 3_600_000);
-      nextLater.setMinutes(Math.ceil(nextLater.getMinutes() / 15) * 15, 0, 0);
-      setLaterTodayIso(nextLater.toISOString());
-      notifyUniverseUpdated();
-      onSaved?.(nextReceipt);
-    } catch (err) {
-      // Preserve draft intact on failure!
-      setError(
-        err instanceof Error ? err.message : "Could not save right now. Your draft is preserved.",
-      );
-    } finally {
-      setSavingPhase("idle");
+    if (!enqueued.ok) {
+      // Failed local write: keep user text and window visible; offer Retry or Direct server save!
+      setError("Couldn’t save · Your text is still here");
+      setStorageFallbackAvailable(true);
+      return;
     }
+
+    // Atomic IndexedDB commit succeeded! Clear ONLY this submitted draft immediately.
+    const { entry, commitMs } = enqueued;
+    activeClientIdRef.current = entry.clientId;
+    setText("");
+    setPendingAttachment(null);
+    setLockedPrompt(null);
+    if (textareaRef.current) {
+      textareaRef.current.style.height = isCompact ? "76px" : "56px";
+    }
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {}
+
+    const initialReceipt: CaptureReceipt = {
+      clientId: entry.clientId,
+      originalText: entry.content,
+      savedAt: entry.capturedAt,
+      outboxStatus: entry.status,
+      organizationStatus: entry.skipAi ? "saved_no_ai" : "saved_pending_ai",
+      organizedUpdates: [],
+      taskTitles: [],
+      eventTitles: [],
+      commitMs,
+    };
+
+    // Suppress flash on fast connections (<120ms); compact mode shows immediate confirmation before minimizing.
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    if (isCompact) {
+      setShowSyncingFlash(true);
+    } else {
+      setShowSyncingFlash(false);
+      flashTimerRef.current = window.setTimeout(() => {
+        setShowSyncingFlash(true);
+      }, 120);
+    }
+
+    setReceipt(initialReceipt);
+    setShowLastReceipt(false);
+    const nextLater = new Date(Date.now() + 2 * 3_600_000);
+    nextLater.setMinutes(Math.ceil(nextLater.getMinutes() / 15) * 15, 0, 0);
+    setLaterTodayIso(nextLater.toISOString());
+
+    onLocalCommitted?.({ clientId: entry.clientId, commitMs, content: entry.content });
+
+    // Start background upload immediately without blocking the composer!
+    void drainOutbox(account.id);
   }
 
   async function handleUndo(targetReceipt: CaptureReceipt | null) {
-    if (!targetReceipt?.noteId || undoing) return;
+    if (!targetReceipt || undoing) return;
     setUndoing(true);
     setError(null);
     try {
-      const res = await fetch(`/api/notes?id=${encodeURIComponent(targetReceipt.noteId)}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) throw new Error("Could not undo that save.");
+      if (targetReceipt.clientId) {
+        await markOutboxUndone(targetReceipt.clientId);
+      }
+      if (targetReceipt.noteId) {
+        const res = await fetch(`/api/notes?id=${encodeURIComponent(targetReceipt.noteId)}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) throw new Error("Could not undo that save.");
+      }
+      if (activeClientIdRef.current === targetReceipt.clientId) {
+        activeClientIdRef.current = null;
+      }
       setReceipt(null);
       setLastReceipt(null);
       setShowLastReceipt(false);
@@ -361,12 +538,23 @@ export function WritingSurface({
     if (retryingAi) return;
     setRetryingAi(true);
     try {
-      const res = await runUniverseAction("retry_pending", "", "retry");
-      if (res?.organized) {
-        setReceipt((prev) =>
-          prev ? { ...prev, organizationStatus: "organized", aiError: undefined } : prev,
-        );
-        notifyUniverseUpdated();
+      if (receipt?.outboxStatus === "waiting_connection" || receipt?.outboxStatus === "auth_expired") {
+        await drainOutbox(account.id, { forceRetry: true });
+      } else {
+        const res = await runUniverseAction("retry_pending", "", "retry");
+        if (res?.organized) {
+          setReceipt((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  outboxStatus: "synced",
+                  organizationStatus: "organized",
+                  aiError: undefined,
+                }
+              : prev,
+          );
+          notifyUniverseUpdated();
+        }
       }
     } finally {
       setRetryingAi(false);
@@ -375,36 +563,86 @@ export function WritingSurface({
 
   const activePrivacyCount = Number(skipAi) + Number(hideFromHome) + Number(excludeFromDiscovery);
   const shownReceipt = receipt || (showLastReceipt ? lastReceipt : null);
-  const primaryUpdate = shownReceipt?.organizedUpdates.find((u) => u.activityId) || shownReceipt?.organizedUpdates[0];
+  const primaryUpdate =
+    shownReceipt?.organizedUpdates.find((u) => u.activityId) || shownReceipt?.organizedUpdates[0];
 
-  // Detect whether the post-save update warrants an inline reminder-time picker or gentle "Want a reminder?" offer
   const needsChooseTimes = Boolean(
     primaryUpdate?.activityId && /choose reminder times/i.test(primaryUpdate.summary),
   );
   const canOfferReminder = Boolean(
-    primaryUpdate?.activityId &&
+    !isCompact &&
+      primaryUpdate?.activityId &&
       !needsChooseTimes &&
       !reminderOfferDismissed &&
+      shownReceipt?.outboxStatus === "synced" &&
       /\b(need to do|want to do|start doing|karni hai|karna hai)\b/i.test(shownReceipt?.originalText || "") &&
       !/\b(yaad mat|stop remind|don'?t remind|sick|fever|doctor|pain|dizziness|free time|gameplay|watch)\b/i.test(
         shownReceipt?.originalText || "",
       ),
   );
 
-  // Honest real time for "Later today" (computed in state/event handlers for render purity)
   const laterTodayLabel = formatTimeInTimezone(laterTodayIso, timezone) || "Later";
-  const isIntegrated = variant === "integrated";
-  const expanded = !isIntegrated || focused || text.trim().length > 0 || privacyOpen || listening || savingPhase !== "idle";
-  const hasContextualPrompt = Boolean(activePrompt && activePrompt.kind === "open_question");
+  const expanded =
+    isCompact || !isIntegrated || focused || text.trim().length > 0 || privacyOpen || listening;
+  const hasContextualPrompt = !isCompact && Boolean(activePrompt && activePrompt.kind === "open_question");
+
+  // Compute truthful, non-flashing feedback line
+  function receiptMessage(r: CaptureReceipt): { icon: "check" | "clock" | "offline" | "lock" | "alert"; text: string; sub?: string } | null {
+    if (r.outboxStatus === "pending_upload") {
+      if (!showSyncingFlash && !isCompact) return null;
+      return {
+        icon: "clock",
+        text: isCompact ? "Saved on this device" : "Saved on this device · Syncing",
+      };
+    }
+    if (r.outboxStatus === "waiting_connection") {
+      return {
+        icon: "offline",
+        text: "Saved on this device · Waiting for connection",
+        sub: looksLikeReminderRequest(r.originalText)
+          ? "Reminder alerts are pending sync."
+          : undefined,
+      };
+    }
+    if (r.outboxStatus === "auth_expired") {
+      return {
+        icon: "alert",
+        text: "Saved on this device · Sign in to sync",
+      };
+    }
+    if (r.outboxStatus === "organize_failed") {
+      return {
+        icon: "alert",
+        text: "Saved to August · Retry organizing",
+      };
+    }
+    if (r.organizationStatus === "saved_no_ai") {
+      return { icon: "lock", text: "Saved privately (not sent to AI)" };
+    }
+    if (r.outboxStatus === "organizing" || r.organizationStatus === "saved_pending_ai") {
+      return { icon: "clock", text: "Saved to August · Organizing" };
+    }
+    if (primaryUpdate) {
+      return { icon: "check", text: primaryUpdate.summary };
+    }
+    return {
+      icon: "check",
+      text: r.taskTitles[0] ? `Remembered · ${r.taskTitles[0]}` : "Saved to August",
+    };
+  }
+
+  const shownFeedback = shownReceipt ? receiptMessage(shownReceipt) : null;
 
   return (
     <section
       aria-label="Write in August"
-      data-testid="home-writing-surface"
+      data-testid={isCompact ? "compact-writing-surface" : "home-writing-surface"}
       className={
-        isIntegrated
-          ? "relative z-20 -mt-6 sm:-mt-7 mx-3 sm:mx-6 space-y-2.5"
-          : "space-y-2.5"
+        isCompact
+          ? "w-full space-y-2"
+          : isIntegrated
+            ? "relative z-20 -mt-5 sm:-mt-7 mx-3 sm:mx-6 space-y-2"
+            : "space-y-2.5"
       }
     >
       <form
@@ -412,67 +650,95 @@ export function WritingSurface({
           e.preventDefault();
           void submitNote();
         }}
-        className={`rounded-[26px] border border-border/75 bg-surface transition-all focus-within:border-accent/65 ${
-          isIntegrated
-            ? "px-4 sm:px-6 pt-4 pb-3.5 shadow-[0_14px_38px_-16px_rgba(48,32,45,0.22)] dark:shadow-[0_18px_42px_-16px_rgba(0,0,0,0.6)]"
-            : "p-4 shadow-[var(--paper-shadow)]"
+        className={`border border-border/75 bg-surface transition-colors focus-within:border-accent/65 ${
+          isCompact
+            ? "rounded-2xl p-3.5 shadow-sm"
+            : isIntegrated
+              ? "rounded-[24px] px-4 sm:px-5 pt-3.5 pb-3 shadow-[0_14px_38px_-16px_rgba(48,32,45,0.22)] dark:shadow-[0_18px_42px_-16px_rgba(0,0,0,0.6)]"
+              : "rounded-[24px] p-4 shadow-[var(--paper-shadow)]"
         }`}
       >
-        {/* Editorial heading: "What's on your mind?" or single grounded dismissible invitation */}
-        <div className="flex items-start justify-between gap-2 pb-2.5">
-          <div className="min-w-0 flex-1 space-y-1">
-            <h2
-              data-testid="writing-prompt-bar"
-              className="font-serif font-semibold text-[21px] sm:text-[23px] leading-snug text-foreground tracking-tight"
-            >
-              {hasContextualPrompt && activePrompt
-                ? activePrompt.text
-                : "What’s on your mind?"}
-            </h2>
-            {hasContextualPrompt && activePrompt?.sourceQuote && (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                <button
-                  type="button"
-                  onClick={() => setShowPromptSource((v) => !v)}
-                  className="inline-flex items-center gap-1 text-accent/90 hover:text-accent cursor-pointer"
+        {/* Header: compact wordmark + device status OR Home editorial heading */}
+        {isCompact ? (
+          <div className="flex items-center justify-between gap-2 pb-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-serif italic font-semibold text-lg text-foreground leading-none">
+                August
+              </span>
+              <span className="text-[11px] text-muted truncate">Quick capture</span>
+            </div>
+            <OutboxStatus accountId={account.id} compact />
+          </div>
+        ) : (
+          <div className="flex items-start justify-between gap-2 pb-2">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2
+                  data-testid="writing-prompt-bar"
+                  className="font-serif font-semibold text-[19px] sm:text-[22px] leading-snug text-foreground tracking-tight"
                 >
-                  <Quote size={11} />
-                  {showPromptSource ? "Hide source" : activePrompt.sourceLabel || "Source"}
-                </button>
-                {showPromptSource && (
-                  <span className="italic">
-                    “{activePrompt.sourceQuote}”
-                    {activePrompt.sourceHref && (
-                      <>
-                        {" "}
-                        <Link href={activePrompt.sourceHref} className="text-accent not-italic hover:underline">
-                          Open →
-                        </Link>
-                      </>
-                    )}
-                  </span>
-                )}
+                  {hasContextualPrompt && activePrompt
+                    ? activePrompt.text
+                    : "What’s on your mind?"}
+                </h2>
+                <OutboxStatus accountId={account.id} compact />
               </div>
+              {hasContextualPrompt && activePrompt?.sourceQuote && (
+                <div className="flex flex-wrap items-center gap-2.5 text-xs text-muted">
+                  <button
+                    type="button"
+                    onClick={() => setShowPromptSource((v) => !v)}
+                    className="inline-flex items-center gap-1 text-accent/90 hover:text-accent cursor-pointer"
+                  >
+                    <Quote size={11} />
+                    {showPromptSource ? "Hide source" : activePrompt.sourceLabel || "Source"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNeutralMode(true);
+                      setLockedPrompt(null);
+                      textareaRef.current?.focus();
+                    }}
+                    className="text-muted hover:text-foreground underline underline-offset-2 cursor-pointer"
+                  >
+                    Write anything instead
+                  </button>
+                  {showPromptSource && (
+                    <span className="italic w-full">
+                      “{activePrompt.sourceQuote}”
+                      {activePrompt.sourceHref && (
+                        <>
+                          {" "}
+                          <Link href={activePrompt.sourceHref} className="text-accent not-italic hover:underline">
+                            Open →
+                          </Link>
+                        </>
+                      )}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            {hasContextualPrompt && activePrompt && onDismissPrompt && (
+              <button
+                type="button"
+                aria-label="Dismiss writing prompt"
+                onClick={() => {
+                  setLockedPrompt(null);
+                  onDismissPrompt(activePrompt.id);
+                }}
+                className="shrink-0 min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-muted/75 hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer -mr-1 -mt-1"
+              >
+                <X size={15} />
+              </button>
             )}
           </div>
-          {hasContextualPrompt && activePrompt && onDismissPrompt && (
-            <button
-              type="button"
-              aria-label="Dismiss writing prompt"
-              onClick={() => {
-                setLockedPrompt(null);
-                onDismissPrompt(activePrompt.id);
-              }}
-              className="shrink-0 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl text-muted/75 hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
-            >
-              <X size={15} />
-            </button>
-          )}
-        </div>
+        )}
 
-        {/* Immediately editable warm pill composer with inline circular burgundy mic */}
+        {/* Immediately editable warm pill composer */}
         <div
-          className={`flex items-end gap-2 rounded-2xl border transition-colors cursor-text px-3.5 py-2 ${
+          className={`flex items-end gap-2 rounded-2xl border transition-colors cursor-text px-3.5 py-1.5 ${
             expanded
               ? "bg-background border-accent/45"
               : "bg-[var(--surface-subtle)]/90 border-border/55 hover:border-border"
@@ -481,16 +747,16 @@ export function WritingSurface({
         >
           <textarea
             ref={textareaRef}
-            rows={expanded ? 2 : 1}
+            rows={isCompact ? 2 : 1}
             value={text}
             onFocus={() => setFocused(true)}
             onBlur={() => {
-              if (!text.trim()) setFocused(false);
+              if (!isCompact && !text.trim()) setFocused(false);
             }}
             onChange={(e) => {
               const nextVal = e.target.value;
               if (text.trim().length === 0 && nextVal.trim().length > 0) {
-                setLockedPrompt(prompt ?? null);
+                setLockedPrompt(neutralMode ? null : (prompt ?? null));
               } else if (nextVal.trim().length === 0) {
                 setLockedPrompt(null);
               }
@@ -498,6 +764,22 @@ export function WritingSurface({
               resizeTextarea(e.target);
             }}
             onKeyDown={(e) => {
+              // Respect IME composition and key repeat
+              if (e.nativeEvent.isComposing || e.keyCode === 229 || e.repeat) return;
+
+              if (isCompact) {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  onRequestHide?.();
+                  return;
+                }
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void submitNote();
+                  return;
+                }
+              }
+
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                 e.preventDefault();
                 void submitNote();
@@ -506,49 +788,70 @@ export function WritingSurface({
             placeholder={
               listening
                 ? "Listening…"
-                : "A few words are enough…"
+                : isCompact
+                  ? "Write a thought, update, or reminder…"
+                  : "A few words are enough…"
             }
-            disabled={savingPhase !== "idle"}
+            disabled={committingLocal || directSaving}
             aria-label="Write a note or update"
             className={`w-full resize-none bg-transparent text-[16px] leading-relaxed text-foreground placeholder:text-muted/80 outline-none py-1 ${
-              expanded ? "min-h-[56px]" : "min-h-[32px]"
+              isCompact ? "min-h-[76px]" : expanded ? "min-h-[44px]" : "min-h-[32px]"
             }`}
           />
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleVoice();
-            }}
-            disabled={savingPhase !== "idle"}
-            aria-label={listening ? "Stop voice input" : "Start voice dictation"}
-            aria-pressed={listening}
-            title={
-              !speechSupported
-                ? "Voice dictation unavailable in this browser"
-                : listening
-                  ? "Stop listening"
-                  : "Dictate a note"
-            }
-            className={`shrink-0 h-11 w-11 inline-flex items-center justify-center rounded-full transition-transform active:scale-95 cursor-pointer ${
-              listening
-                ? "bg-rose-600 text-white shadow-md"
-                : "bg-accent text-white dark:text-background shadow-sm hover:opacity-95"
-            }`}
-          >
-            {listening ? <MicOff size={18} /> : <Mic size={18} />}
-          </button>
+          {!isCompact && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleVoice();
+              }}
+              disabled={committingLocal || directSaving}
+              aria-label={listening ? "Stop voice input" : "Start voice dictation"}
+              aria-pressed={listening}
+              title={
+                !speechSupported
+                  ? "Voice dictation unavailable in this browser"
+                  : listening
+                    ? "Stop listening"
+                    : "Dictate a note"
+              }
+              className={`shrink-0 h-11 w-11 inline-flex items-center justify-center rounded-full transition-transform active:scale-95 cursor-pointer ${
+                listening
+                  ? "bg-rose-600 text-white shadow-md"
+                  : "bg-accent text-white dark:text-background shadow-sm hover:opacity-95"
+              }`}
+            >
+              {listening ? <MicOff size={18} /> : <Mic size={18} />}
+            </button>
+          )}
         </div>
 
-        {/* Expandable action row — always visible on focus, typing, or standalone capture */}
+        {/* Pending attachment chip */}
+        {pendingAttachment && (
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-[var(--surface-subtle)] px-3 py-1.5 text-xs text-foreground">
+            <span className="truncate">
+              Attached: <strong>{pendingAttachment.name}</strong> ({Math.max(1, Math.round(pendingAttachment.sizeBytes / 1024))} KB)
+            </span>
+            <button
+              type="button"
+              onClick={() => setPendingAttachment(null)}
+              className="text-muted hover:text-foreground cursor-pointer"
+              aria-label="Remove attachment"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
+        {/* Action row */}
         {expanded && (
-          <div className="flex items-center justify-between gap-2 pt-2.5 mt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
                 onClick={() => setPrivacyOpen((v) => !v)}
-                disabled={savingPhase !== "idle"}
+                disabled={committingLocal || directSaving}
                 aria-expanded={privacyOpen}
                 aria-label="Privacy options"
                 title="Privacy options (save without AI, keep off Home)"
@@ -562,61 +865,78 @@ export function WritingSurface({
                 {activePrivacyCount > 0 && <span>{activePrivacyCount}</span>}
               </button>
 
-              <label
-                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
-                title="Attach a .txt or .md file"
-              >
-                <Paperclip size={16} />
-                <input
-                  type="file"
-                  disabled={savingPhase !== "idle"}
-                  aria-label="Attach text file"
-                  className="sr-only"
-                  accept=".txt,.md,text/plain,text/markdown"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = "";
-                    if (!file) return;
-                    if (file.size > 16000 || !/\.(txt|md)$/i.test(file.name)) {
-                      setError("Choose a .txt or .md file under 16 KB.");
-                      return;
-                    }
-                    try {
-                      const content = await file.text();
-                      setText((prev) => [prev.trim(), content.trim()].filter(Boolean).join("\n"));
-                      setFocused(true);
-                      requestAnimationFrame(() => resizeTextarea(textareaRef.current));
-                    } catch {
-                      setError("Could not read this file.");
-                    }
-                  }}
-                />
-              </label>
-
-              {!receipt && lastReceipt && (
-                <button
-                  type="button"
-                  onClick={() => setShowLastReceipt((v) => !v)}
-                  className="ml-1 min-h-[40px] rounded-xl px-2.5 text-xs text-muted hover:text-accent transition-colors cursor-pointer"
+              {!isCompact && (
+                <label
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-muted hover:text-foreground hover:bg-[var(--surface-subtle)] cursor-pointer"
+                  title="Attach a .txt or .md file"
                 >
-                  {showLastReceipt ? "Hide last saved" : "Last saved"}
-                </button>
+                  <Paperclip size={16} />
+                  <input
+                    type="file"
+                    disabled={committingLocal || directSaving}
+                    aria-label="Attach text file"
+                    className="sr-only"
+                    accept=".txt,.md,text/plain,text/markdown"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      if (file.size > 16000 || !/\.(txt|md)$/i.test(file.name)) {
+                        setError("Choose a .txt or .md file under 16 KB.");
+                        return;
+                      }
+                      try {
+                        const content = await file.text();
+                        if (typeof content !== "string" || !content.trim()) {
+                          setError("File appears empty — nothing attached.");
+                          return;
+                        }
+                        setPendingAttachment({
+                          name: file.name,
+                          mimeType: file.type || "text/plain",
+                          sizeBytes: file.size,
+                          textContent: content.trim(),
+                        });
+                        setText((prev) => [prev.trim(), content.trim()].filter(Boolean).join("\n"));
+                        setFocused(true);
+                        requestAnimationFrame(() => resizeTextarea(textareaRef.current));
+                      } catch {
+                        setError("Could not read this file — not marked saved.");
+                      }
+                    }}
+                  />
+                </label>
+              )}
+
+              {isCompact ? (
+                <span className="ml-1 text-[11px] text-muted hidden min-[420px]:inline">
+                  Enter sends · Shift+Enter new line · Esc hides
+                </span>
+              ) : (
+                !receipt &&
+                lastReceipt && (
+                  <button
+                    type="button"
+                    onClick={() => setShowLastReceipt((v) => !v)}
+                    className="ml-1 min-h-[40px] rounded-xl px-2.5 text-xs text-muted hover:text-accent transition-colors cursor-pointer"
+                  >
+                    {showLastReceipt ? "Hide last saved" : "Last saved"}
+                  </button>
+                )
               )}
             </div>
 
             <button
               type="submit"
-              disabled={savingPhase !== "idle" || !text.trim()}
+              disabled={committingLocal || directSaving || !text.trim()}
               className="min-h-[44px] inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background transition-opacity disabled:opacity-40 cursor-pointer shrink-0"
             >
-              {savingPhase === "saving" ? (
+              {committingLocal || directSaving ? (
                 <>
                   <Loader2 size={14} className="animate-spin" /> Saving…
                 </>
-              ) : savingPhase === "organizing" ? (
-                <>
-                  <Loader2 size={14} className="animate-spin" /> Organizing…
-                </>
+              ) : isCompact ? (
+                "Send"
               ) : (
                 "Save"
               )}
@@ -624,9 +944,9 @@ export function WritingSurface({
           </div>
         )}
 
-        {/* Quiet Last-saved recall link even while composer is collapsed */}
+        {/* Quiet Last-saved recall link while composer is collapsed */}
         {!expanded && !receipt && lastReceipt && (
-          <div className="flex justify-end pt-1.5">
+          <div className="flex justify-end pt-1">
             <button
               type="button"
               onClick={() => setShowLastReceipt((v) => !v)}
@@ -639,7 +959,7 @@ export function WritingSurface({
 
         {/* Collapsible privacy controls */}
         {privacyOpen && (
-          <div className="px-4 py-3 border-t border-border/50 bg-[var(--surface-subtle)]/35 rounded-b-[24px] flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-foreground">
+          <div className="mt-2 pt-2.5 border-t border-border/50 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-foreground">
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
@@ -670,185 +990,189 @@ export function WritingSurface({
             </label>
           </div>
         )}
+
+        {/* Compact inline confirmation strip inside the composer card (prevents pushing page down!) */}
+        {shownReceipt && shownFeedback && (
+          <div
+            role="status"
+            data-testid="capture-response"
+            className={`mt-2.5 rounded-xl px-3 py-2 text-xs sm:text-[13px] space-y-1.5 ${
+              shownFeedback.icon === "alert" || shownFeedback.icon === "offline"
+                ? "bg-amber-500/10 text-amber-900 dark:text-amber-200 border border-amber-500/25"
+                : shownFeedback.icon === "lock"
+                  ? "bg-[var(--surface-subtle)] text-foreground border border-border/75"
+                  : shownFeedback.icon === "clock"
+                    ? "bg-[var(--surface-subtle)]/90 text-foreground border border-border/60"
+                    : "bg-[var(--sage-soft)] text-[var(--sage-ink)] border border-[var(--sage-ink)]/15"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium flex items-center gap-1.5">
+                  {shownFeedback.icon === "offline" ? (
+                    <CloudOff size={13} className="shrink-0" />
+                  ) : shownFeedback.icon === "alert" ? (
+                    <AlertCircle size={13} className="shrink-0" />
+                  ) : shownFeedback.icon === "lock" ? (
+                    <Lock size={13} className="shrink-0 text-accent" />
+                  ) : shownFeedback.icon === "clock" ? (
+                    <Clock size={13} className="shrink-0 text-accent" />
+                  ) : (
+                    <CheckCircle2 size={13} className="shrink-0" />
+                  )}
+                  <span className="truncate">{shownFeedback.text}</span>
+                </p>
+                {shownFeedback.sub && (
+                  <p className="text-[11px] opacity-85 pl-5 mt-0.5">{shownFeedback.sub}</p>
+                )}
+              </div>
+
+              {!isCompact && (
+                <div className="flex flex-wrap items-center gap-2.5 text-xs font-medium shrink-0">
+                  {(shownReceipt.outboxStatus === "waiting_connection" ||
+                    shownReceipt.outboxStatus === "auth_expired" ||
+                    shownReceipt.outboxStatus === "organize_failed") && (
+                    <button
+                      type="button"
+                      disabled={retryingAi}
+                      onClick={() => void handleRetryOrganize()}
+                      className="inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer"
+                    >
+                      <RefreshCw size={11} className={retryingAi ? "animate-spin" : ""} />
+                      {retryingAi ? "Retrying…" : "Retry"}
+                    </button>
+                  )}
+                  {(shownReceipt.noteId || shownReceipt.clientId) && (
+                    <button
+                      type="button"
+                      disabled={undoing}
+                      onClick={() => void handleUndo(shownReceipt)}
+                      className="inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer"
+                    >
+                      <Undo2 size={11} /> {undoing ? "Undoing…" : "Undo"}
+                    </button>
+                  )}
+                  {shownReceipt.outboxStatus === "synced" && (
+                    <Link
+                      href={
+                        primaryUpdate?.activityId
+                          ? `/activities/${encodeURIComponent(primaryUpdate.activityId)}`
+                          : "/universe"
+                      }
+                      className="inline-flex items-center gap-1 opacity-90 hover:opacity-100"
+                    >
+                      <Pencil size={11} /> Correct
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Dismiss save confirmation"
+                    onClick={() => {
+                      setReceipt(null);
+                      setShowLastReceipt(false);
+                    }}
+                    className="opacity-70 hover:opacity-100 cursor-pointer p-0.5"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {!isCompact && shownReceipt.organizedUpdates.length > 1 && (
+              <ul className="pl-5 text-xs opacity-90 space-y-0.5">
+                {shownReceipt.organizedUpdates.slice(1).map((u, idx) => (
+                  <li key={`${u.activityId || "upd"}-${idx}`}>
+                    <span className="font-semibold">{u.activityName}:</span> {u.summary}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {/* Case B: Frequency stated without times -> compact Choose reminder times action in place */}
+            {!isCompact && needsChooseTimes && primaryUpdate?.activityId && onOpenReminderPicker && (
+              <div className="pt-1 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenReminderPicker(primaryUpdate.activityId!)}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1 text-xs font-semibold text-white dark:text-background cursor-pointer"
+                >
+                  <Bell size={12} /> Choose reminder timing
+                </button>
+              </div>
+            )}
+
+            {/* Case A: Intention captured with no cadence -> gentle one-tap "Want a reminder?" */}
+            {canOfferReminder && primaryUpdate?.activityId && onOpenReminderPicker && (
+              <div className="pt-1.5 border-t border-current/15 flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-medium">Want a reminder?</span>
+                {onQuickLaterReminder && (
+                  <button
+                    type="button"
+                    disabled={quickReminderBusy}
+                    onClick={async () => {
+                      setQuickReminderBusy(true);
+                      try {
+                        await onQuickLaterReminder(primaryUpdate.activityId!, laterTodayIso);
+                        setReminderOfferDismissed(true);
+                      } finally {
+                        setQuickReminderBusy(false);
+                      }
+                    }}
+                    className="min-h-[34px] rounded-xl bg-surface/90 border border-border/70 px-2.5 py-1 font-medium text-foreground hover:border-accent cursor-pointer"
+                  >
+                    Later today ({laterTodayLabel})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onOpenReminderPicker(primaryUpdate.activityId!)}
+                  className="min-h-[34px] rounded-xl bg-surface/90 border border-border/70 px-2.5 py-1 font-medium text-foreground hover:border-accent cursor-pointer"
+                >
+                  Pick timing
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReminderOfferDismissed(true)}
+                  className="min-h-[34px] px-2 py-1 text-current/75 hover:text-current cursor-pointer"
+                >
+                  No thanks
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </form>
 
-      {/* Honest Failure + Retry (draft stays intact!) */}
+      {/* Honest Failure + Retry / Direct Server Fallback (draft stays intact!) */}
       {error && (
         <div
           role="alert"
-          className="rounded-2xl border border-rose-500/35 bg-rose-500/[0.06] px-4 py-3 text-sm text-rose-700 dark:text-rose-300 flex flex-wrap items-center justify-between gap-2"
+          data-testid="capture-error"
+          className="rounded-2xl border border-rose-500/35 bg-rose-500/[0.06] px-3.5 py-2.5 text-xs sm:text-sm text-rose-700 dark:text-rose-300 flex flex-wrap items-center justify-between gap-2"
         >
           <span className="inline-flex items-center gap-2">
             <AlertCircle size={15} className="shrink-0" /> {error}
           </span>
-          <button
-            type="button"
-            onClick={() => void submitNote()}
-            className="min-h-[36px] rounded-xl border border-rose-500/35 px-3 py-1 text-xs font-semibold hover:bg-rose-500/10 cursor-pointer"
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
-      {/* Specific Post-Save Response near the input (with Undo, Correct, and Reminder actions when relevant) */}
-      {shownReceipt && (
-        <div
-          role="status"
-          data-testid="capture-response"
-          className={`rounded-2xl px-4 py-3 text-sm space-y-2 ${
-            shownReceipt.organizationStatus === "saved_pending_ai"
-              ? "bg-amber-500/10 text-amber-800 dark:text-amber-200 border border-amber-500/25"
-              : shownReceipt.organizationStatus === "saved_no_ai"
-                ? "bg-[var(--surface-subtle)] text-foreground border border-border/75"
-                : "bg-[var(--sage-soft)] text-[var(--sage-ink)] border border-[var(--sage-ink)]/15"
-          }`}
-        >
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <p className="font-medium flex items-center gap-1.5">
-                {shownReceipt.organizationStatus === "saved_pending_ai" ? (
-                  <>
-                    <Clock size={14} className="shrink-0" />
-                    <span>Saved — waiting to organize</span>
-                  </>
-                ) : shownReceipt.organizationStatus === "saved_no_ai" ? (
-                  <>
-                    <Lock size={14} className="shrink-0 text-accent" />
-                    <span>Saved privately (not sent to AI)</span>
-                  </>
-                ) : primaryUpdate ? (
-                  <>
-                    <CheckCircle2 size={14} className="shrink-0" />
-                    <span>{primaryUpdate.summary}</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 size={14} className="shrink-0" />
-                    <span>
-                      {shownReceipt.taskTitles[0]
-                        ? `Remembered · ${shownReceipt.taskTitles[0]}`
-                        : "Saved safely in your journal"}
-                    </span>
-                  </>
-                )}
-              </p>
-
-              {shownReceipt.organizedUpdates.length > 1 && (
-                <ul className="pl-5 text-xs opacity-90 space-y-0.5">
-                  {shownReceipt.organizedUpdates.slice(1).map((u, idx) => (
-                    <li key={`${u.activityId || "upd"}-${idx}`}>
-                      <span className="font-semibold">{u.activityName}:</span> {u.summary}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 text-xs font-medium shrink-0">
-              {shownReceipt.organizationStatus === "saved_pending_ai" && (
-                <button
-                  type="button"
-                  disabled={retryingAi}
-                  onClick={() => void handleRetryOrganize()}
-                  className="inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer"
-                >
-                  <RefreshCw size={12} className={retryingAi ? "animate-spin" : ""} />
-                  {retryingAi ? "Retrying…" : "Retry"}
-                </button>
-              )}
-              {shownReceipt.noteId && (
-                <button
-                  type="button"
-                  disabled={undoing}
-                  onClick={() => void handleUndo(shownReceipt)}
-                  className="inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer"
-                >
-                  <Undo2 size={12} /> {undoing ? "Undoing…" : "Undo"}
-                </button>
-              )}
-              <Link
-                href={
-                  primaryUpdate?.activityId
-                    ? `/activities/${encodeURIComponent(primaryUpdate.activityId)}`
-                    : "/universe"
-                }
-                className="inline-flex items-center gap-1 opacity-90 hover:opacity-100"
-              >
-                <Pencil size={11} /> Correct
-              </Link>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void submitNote()}
+              className="min-h-[36px] rounded-xl border border-rose-500/35 px-3 py-1 text-xs font-semibold hover:bg-rose-500/10 cursor-pointer"
+            >
+              Retry
+            </button>
+            {storageFallbackAvailable && (
               <button
                 type="button"
-                aria-label="Dismiss save confirmation"
-                onClick={() => {
-                  setReceipt(null);
-                  setShowLastReceipt(false);
-                }}
-                className="opacity-70 hover:opacity-100 cursor-pointer p-0.5"
+                disabled={directSaving}
+                onClick={() => void submitDirectToServerFallback()}
+                className="min-h-[36px] rounded-xl bg-accent px-3 py-1 text-xs font-semibold text-white dark:text-background cursor-pointer"
               >
-                <X size={13} />
+                {directSaving ? "Saving…" : "Save to server"}
               </button>
-            </div>
+            )}
           </div>
-
-          {/* Case B: Frequency stated without times -> compact Choose reminder times action in place */}
-          {needsChooseTimes && primaryUpdate?.activityId && onOpenReminderPicker && (
-            <div className="pt-1 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onOpenReminderPicker(primaryUpdate.activityId!)}
-                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-background cursor-pointer"
-              >
-                <Bell size={12} /> Choose reminder times
-              </button>
-            </div>
-          )}
-
-          {/* Case A: Intention captured with no cadence -> gentle one-tap "Want a reminder?" */}
-          {canOfferReminder && primaryUpdate?.activityId && onOpenReminderPicker && (
-            <div className="pt-1.5 border-t border-current/15 flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-medium">Want a reminder?</span>
-              {onQuickLaterReminder && (
-                <button
-                  type="button"
-                  disabled={quickReminderBusy}
-                  onClick={async () => {
-                    setQuickReminderBusy(true);
-                    try {
-                      await onQuickLaterReminder(primaryUpdate.activityId!, laterTodayIso);
-                      setReminderOfferDismissed(true);
-                    } finally {
-                      setQuickReminderBusy(false);
-                    }
-                  }}
-                  className="min-h-[34px] rounded-xl bg-surface/90 border border-border/70 px-2.5 py-1 font-medium text-foreground hover:border-accent cursor-pointer"
-                >
-                  Later today ({laterTodayLabel})
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onOpenReminderPicker(primaryUpdate.activityId!)}
-                className="min-h-[34px] rounded-xl bg-surface/90 border border-border/70 px-2.5 py-1 font-medium text-foreground hover:border-accent cursor-pointer"
-              >
-                Pick time
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenReminderPicker(primaryUpdate.activityId!)}
-                className="min-h-[34px] rounded-xl bg-surface/90 border border-border/70 px-2.5 py-1 font-medium text-foreground hover:border-accent cursor-pointer"
-              >
-                Repeat
-              </button>
-              <button
-                type="button"
-                onClick={() => setReminderOfferDismissed(true)}
-                className="min-h-[34px] px-2 py-1 text-current/75 hover:text-current cursor-pointer"
-              >
-                No thanks
-              </button>
-            </div>
-          )}
         </div>
       )}
     </section>

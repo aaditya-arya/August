@@ -586,7 +586,7 @@ export function buildHomePlan(input: {
     // For standalone tasks without a matched activity: deduplicate ONLY exact same normalized title + same due day + same content
     // so two genuinely separate responsibilities with matching short names (e.g. two different "Renewal" tasks) stay SEPARATE!
     if (!matchingAct) {
-      const standaloneKey = `${normKey(task.title)}::${normKey(task.content.slice(0, 60))}::${task.due_at ? localDateKey(task.due_at, timezone) : "nodue"}`;
+      const standaloneKey = `${normKey(task.title)}::${normKey((task.content || "").slice(0, 60))}::${task.due_at ? localDateKey(task.due_at, timezone) : "nodue"}`;
       if (coveredStandaloneTaskKeys.has(standaloneKey)) continue;
       coveredStandaloneTaskKeys.add(standaloneKey);
     }

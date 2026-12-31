@@ -1,12 +1,105 @@
-/* August Service Worker — Standards-based Web Push & Tap Routing */
+/* August Service Worker — Web Push, Minimal Offline /capture Shell & Background Sync */
 /* Minimizes lock-screen content by default; never marks work complete on open or dismiss. */
+/* Never caches personalized HTML, /api/* responses, auth tokens, or private notes. */
 
-self.addEventListener("install", () => {
-  self.skipWaiting();
+const CAPTURE_SHELL_CACHE = "august-capture-shell-v21";
+const STATIC_ASSETS = ["/capture", "/manifest.webmanifest", "/icon.svg"];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(CAPTURE_SHELL_CACHE)
+      .then((cache) =>
+        Promise.all(
+          STATIC_ASSETS.map((url) =>
+            fetch(url, { credentials: "omit", cache: "no-store" })
+              .then((res) => {
+                if (res.ok && res.type === "basic") {
+                  return cache.put(url, res);
+                }
+                return undefined;
+              })
+              .catch(() => undefined),
+          ),
+        ),
+      )
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k.startsWith("august-capture-shell-") && k !== CAPTURE_SHELL_CACHE)
+            .map((k) => caches.delete(k)),
+        ),
+      )
+      .then(() => self.clients.claim()),
+  );
+});
+
+// Cache ONLY static Next.js chunks + unauthenticated /capture shell so offline capture boots cleanly.
+// Strictly bypasses /api/*, auth routes, and all other dynamic pages.
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) return;
+
+  // Static JS/CSS/font bundles needed for offline /capture hydration
+  if (url.pathname.startsWith("/_next/static/")) {
+    event.respondWith(
+      caches.open(CAPTURE_SHELL_CACHE).then(async (cache) => {
+        const hit = await cache.match(req);
+        if (hit) return hit;
+        try {
+          const fresh = await fetch(req);
+          if (fresh.ok && fresh.type === "basic") {
+            cache.put(req, fresh.clone()).catch(() => {});
+          }
+          return fresh;
+        } catch {
+          return new Response("", { status: 503 });
+        }
+      }),
+    );
+    return;
+  }
+
+  // Minimal /capture navigation shell (network-first, static shell fallback when offline)
+  if (req.mode === "navigate" && url.pathname === "/capture") {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok && res.type === "basic") {
+            const copy = res.clone();
+            caches.open(CAPTURE_SHELL_CACHE).then((c) => c.put("/capture", copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(async () => {
+          const cached = await caches.match("/capture");
+          return cached || new Response("Offline — reopen August when connected.", { status: 503 });
+        }),
+    );
+  }
+});
+
+// Background Sync — wakes open August clients to drain their account-scoped IndexedDB outbox.
+self.addEventListener("sync", (event) => {
+  if (event.tag !== "august-capture-outbox") return;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        client.postMessage({ type: "AUGUST_OUTBOX_DRAIN_REQUEST" });
+      }
+    }),
+  );
 });
 
 self.addEventListener("push", (event) => {
@@ -55,7 +148,6 @@ self.addEventListener("push", (event) => {
 
   event.waitUntil(
     self.registration.showNotification(payload.title, options).then(async () => {
-      // Notify any open clients so in-app UI can reflect displayed status honestly
       const allClients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const client of allClients) {
         client.postMessage({

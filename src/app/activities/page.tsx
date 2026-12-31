@@ -149,6 +149,7 @@ export default function ActivitiesPage() {
   const [renameDraft, setRenameDraft] = useState("");
   const [reminderActivityId, setReminderActivityId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [today] = useState(() => new Date());
   const restoredScrollRef = useRef(false);
 
@@ -362,7 +363,8 @@ export default function ActivitiesPage() {
     let factLine = "";
     let actionLabel = "Open";
     let actionKind: "detail" | "reminder" = "detail";
-    let practiceDots: Array<{ key: string; status: string }> | null = null;
+    let practiceDots: Array<{ key: string; dayShort: string; dayName: string; status: string }> | null = null;
+    let todaySlots: Array<{ label: string; status: string }> | null = null;
     let linkedChildLabel: string | null = null;
 
     if (resolution.primaryLayout === "practice") {
@@ -377,10 +379,22 @@ export default function ActivitiesPage() {
         timezone,
       });
       const garden = buildPracticeGardenModel(capInput, { now: today, timezone, monthOffset: 0 });
-      practiceDots = garden.weekCells.map((c) => ({ key: c.dateKey, status: c.status }));
+      const DAY_SHORT = ["M", "T", "W", "T", "F", "S", "S"];
+      const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      practiceDots = garden.weekCells.map((c, idx) => ({
+        key: c.dateKey,
+        dayShort: DAY_SHORT[idx] || "",
+        dayName: DAY_NAMES[idx] || c.dateKey,
+        status: c.status,
+      }));
+      if (rem.occurrences.length > 0) {
+        todaySlots = rem.occurrences.map((o) => ({ label: o.slotLabel, status: o.status }));
+      } else if (rem.dayPartStates.length > 0) {
+        todaySlots = rem.dayPartStates.map((dp) => ({ label: dp.label, status: dp.status }));
+      }
 
       if (garden.restedToday || garden.notDoneToday) {
-        factLine = "Taking today off";
+        factLine = garden.restedToday ? "Taking today off · Rest" : "Taking today off";
         actionLabel = "Change";
       } else if (rem.dueOccurrence) {
         factLine = rem.statusLine;
@@ -388,11 +402,11 @@ export default function ActivitiesPage() {
       } else if (rem.needsTimeSelection) {
         factLine =
           garden.totalSessions > 0
-            ? `${garden.totalSessions} ${garden.totalSessions === 1 ? "session" : "sessions"} recorded`
+            ? `${garden.totalSessions} ${garden.totalSessions === 1 ? "session" : "sessions"} across ${garden.distinctPracticeDays} ${garden.distinctPracticeDays === 1 ? "day" : "days"}`
             : rem.frequencyLabel || "Ready to start";
-        actionLabel = "Set reminder times";
+        actionLabel = "Set timing";
         actionKind = "reminder";
-      } else if (rem.schedule?.status === "active" && rem.bellLabel) {
+      } else if ((rem.schedule?.status === "active" || rem.dayParts.length > 0) && rem.bellLabel) {
         factLine = rem.statusLine;
         actionLabel = rem.bellLabel;
         actionKind = "reminder";
@@ -401,7 +415,7 @@ export default function ActivitiesPage() {
         actionLabel = garden.practisedToday ? "View log" : "Check in";
       } else {
         factLine = cleanHumanSummary(title, garden.intention.frequencyLabel) || "No sessions logged yet";
-        actionLabel = "Set reminder times";
+        actionLabel = "Set timing";
         actionKind = "reminder";
       }
     } else if (resolution.primaryLayout === "setup") {
@@ -455,6 +469,7 @@ export default function ActivitiesPage() {
       actionLabel,
       actionKind,
       practiceDots,
+      todaySlots,
       linkedChildLabel,
     };
   }
@@ -608,25 +623,51 @@ export default function ActivitiesPage() {
               {model.factLine}
             </p>
 
-            {/* Real 7-day practice dots when applicable (never fabricated!) */}
-            {model.practiceDots && (
-              <div className="flex items-center gap-1.5 pt-0.5" aria-label="Past 7 days">
-                {model.practiceDots.map((d) =>
-                  d.status === "rest" ? (
-                    <Moon key={d.key} size={13} className="text-foreground/75 fill-foreground/75" aria-label="Rest day" />
-                  ) : (
-                    <span
-                      key={d.key}
-                      className={`h-2 w-2 rounded-full ${
-                        d.status === "practised" || d.status === "partial"
-                          ? "bg-accent"
-                          : "bg-foreground/22"
-                      }`}
-                    />
-                  ),
-                )}
+            {/* Today's named slots (when 2+ scheduled slots or broad periods exist) OR legible 7-day week bar */}
+            {model.todaySlots && model.todaySlots.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5" aria-label="Today's occurrences">
+                {model.todaySlots.map((slot, idx) => (
+                  <span
+                    key={`${slot.label}-${idx}`}
+                    className={`rounded-lg px-2 py-0.5 text-[11px] font-medium border ${
+                      slot.status === "completed"
+                        ? "bg-[var(--sage-soft)] text-[var(--sage-ink)] border-[var(--sage-ink)]/20"
+                        : slot.status === "due"
+                          ? "bg-[var(--accent-soft)] text-accent border-accent/35 font-semibold"
+                          : slot.status === "skipped"
+                            ? "bg-surface/60 text-muted border-border/60 line-through"
+                            : "bg-surface/75 text-foreground/80 border-border/60"
+                    }`}
+                  >
+                    {slot.label}
+                  </span>
+                ))}
               </div>
-            )}
+            ) : model.practiceDots ? (
+              <div className="flex items-center gap-2 pt-0.5" aria-label="This week (Monday to Sunday)">
+                {model.practiceDots.map((d) => (
+                  <span
+                    key={d.key}
+                    aria-label={`${d.dayName}: ${d.status === "rest" ? "Rest day" : d.status === "practised" || d.status === "partial" ? "Logged" : "No session"}`}
+                    className="inline-flex flex-col items-center gap-0.5"
+                  >
+                    {d.status === "rest" ? (
+                      <Moon size={11} className="text-foreground/75 fill-foreground/75" aria-hidden="true" />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className={`h-2 w-2 rounded-full ${
+                          d.status === "practised" || d.status === "partial"
+                            ? "bg-accent"
+                            : "bg-foreground/22"
+                        }`}
+                      />
+                    )}
+                    <span className="text-[9px] font-medium text-muted leading-none">{d.dayShort}</span>
+                  </span>
+                ))}
+              </div>
+            ) : null}
 
             {/* Accessible action target distinct from the title link */}
             <div className="pt-1 flex flex-wrap items-center gap-2">
@@ -763,59 +804,79 @@ export default function ActivitiesPage() {
 
   return (
     <div
-      className="mx-auto w-full max-w-[1200px] px-4 py-5 sm:px-6 sm:py-7 md:px-10 md:py-9 space-y-6"
+      className="mx-auto w-full max-w-[1200px] px-4 py-3.5 sm:px-6 sm:py-7 md:px-10 md:py-9 space-y-3.5 sm:space-y-6"
       onClick={() => setOpenMenuId(null)}
     >
-      {/* V2 Header: Editorial serif title + Gallery/List segmented switch */}
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-3xl sm:text-[42px] leading-tight font-serif font-semibold text-foreground tracking-tight">
+      {/* V2.1 Header: Title + Gallery/List switch aligned on ONE row; subtitle desktop-only; mobile search collapses until tapped */}
+      <header className="flex items-center justify-between gap-2.5">
+        <div className="min-w-0 space-y-0.5">
+          <h1 className="text-[28px] sm:text-[42px] leading-tight font-serif font-semibold text-foreground tracking-tight">
             My World
           </h1>
-          <p className="text-sm text-muted">
+          <p className="hidden sm:block text-sm text-muted">
             Everything you’re tending, shaped automatically from your notes.
           </p>
         </div>
 
-        <div
-          role="group"
-          aria-label="View layout"
-          className="inline-flex items-center rounded-2xl border border-border bg-[var(--surface-subtle)] p-1"
-        >
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            aria-pressed={layoutMode === "gallery"}
-            aria-label="Gallery view"
-            onClick={() => changeLayoutMode("gallery")}
-            className={`min-h-[40px] min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors cursor-pointer ${
-              layoutMode === "gallery"
-                ? "bg-[var(--accent-soft)] text-accent shadow-xs"
-                : "text-muted hover:text-foreground"
+            aria-label={mobileSearchOpen ? "Hide search" : "Search My World"}
+            aria-expanded={mobileSearchOpen}
+            onClick={() => setMobileSearchOpen((v) => !v)}
+            className={`sm:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-2xl border transition-colors cursor-pointer ${
+              mobileSearchOpen || searchQuery
+                ? "border-accent/50 bg-[var(--accent-soft)] text-accent"
+                : "border-border bg-[var(--surface-subtle)] text-muted hover:text-foreground"
             }`}
           >
-            <LayoutGrid size={16} />
-            <span className="hidden sm:inline">Gallery</span>
+            <Search size={17} />
           </button>
-          <button
-            type="button"
-            aria-pressed={layoutMode === "list"}
-            aria-label="Compact list view"
-            onClick={() => changeLayoutMode("list")}
-            className={`min-h-[40px] min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors cursor-pointer ${
-              layoutMode === "list"
-                ? "bg-[var(--accent-soft)] text-accent shadow-xs"
-                : "text-muted hover:text-foreground"
-            }`}
+
+          <div
+            role="group"
+            aria-label="View layout"
+            className="inline-flex items-center rounded-2xl border border-border bg-[var(--surface-subtle)] p-1"
           >
-            <List size={16} />
-            <span className="hidden sm:inline">List</span>
-          </button>
+            <button
+              type="button"
+              aria-pressed={layoutMode === "gallery"}
+              aria-label="Gallery view"
+              onClick={() => changeLayoutMode("gallery")}
+              className={`min-h-[40px] min-w-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                layoutMode === "gallery"
+                  ? "bg-[var(--accent-soft)] text-accent shadow-xs"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              <LayoutGrid size={16} />
+              <span className="hidden sm:inline">Gallery</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={layoutMode === "list"}
+              aria-label="Compact list view"
+              onClick={() => changeLayoutMode("list")}
+              className={`min-h-[40px] min-w-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                layoutMode === "list"
+                  ? "bg-[var(--accent-soft)] text-accent shadow-xs"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              <List size={16} />
+              <span className="hidden sm:inline">List</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Single unified filter bar + fast search (no competing tabs, no manual Create workspace) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lifecycle filter">
+      {/* Single horizontal row for lifecycle filters (no stranded second line!) + desktop inline / mobile expandable search */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div
+          className="flex flex-nowrap items-center gap-1 overflow-x-auto pb-0.5 -mx-1 px-1"
+          role="group"
+          aria-label="Lifecycle filter"
+        >
           {FILTERS.map(([val, label]) => (
             <button
               key={val}
@@ -825,7 +886,7 @@ export default function ActivitiesPage() {
                 setFilter(val);
                 setDisplayLimit(PAGE_SIZE);
               }}
-              className={`min-h-[42px] rounded-full px-4 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
+              className={`min-h-[40px] shrink-0 rounded-full px-3.5 py-1 text-[13.5px] sm:text-sm font-medium transition-colors cursor-pointer ${
                 filter === val
                   ? "bg-[var(--accent-soft)] text-accent font-semibold"
                   : "text-muted hover:text-foreground hover:bg-[var(--surface-subtle)]"
@@ -836,11 +897,12 @@ export default function ActivitiesPage() {
           ))}
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className={`${mobileSearchOpen || searchQuery ? "flex" : "hidden sm:flex"} items-center gap-2.5`}>
           <div className="relative flex-1 sm:w-64">
             <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
             <input
               type="search"
+              autoFocus={mobileSearchOpen}
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);

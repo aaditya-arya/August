@@ -5,6 +5,15 @@ import {
   parseExplicitClockTimes,
   parseTimesPerDay,
 } from "./recurrence";
+import {
+  clockSlotOverlapsDayPart,
+  formatDayPart,
+  formatDayPartsList,
+  parseDayPartTiming,
+  resolveDateKeyFromOffset,
+  sanitizeDayParts,
+  type DayPart,
+} from "./day-parts";
 import { zonedDateTimeToUtc } from "./time";
 
 export type ReminderStatus = "unconfigured" | "active" | "paused" | "paused_today" | "stopped";
@@ -24,6 +33,9 @@ export type ReminderSchedule = {
   timesPerDay: number | null;
   frequencyLabel: string | null;
   slots: string[]; // sorted unique "HH:mm"
+  dayParts?: DayPart[]; // broad recurring parts: Morning / Afternoon / Night (no invented clock times!)
+  dayPartDate?: string | null; // optional YYYY-MM-DD for one-off broad timing (e.g. "kal subah")
+  skippedDayParts?: Record<string, DayPart[]>; // date-keyed single-day skips ("aaj raat nahi")
   timezone: string;
   channel: ReminderChannel;
   lockScreenDetail: LockScreenDetail;
@@ -87,6 +99,13 @@ export type EvaluatedOccurrence = {
   changeId?: string | null;
 };
 
+export type DayPartState = {
+  part: DayPart;
+  label: string;
+  status: "completed" | "remaining" | "skipped" | "covered_by_exact";
+  exactSlotLabel?: string;
+};
+
 export type DailyReminderSummary = {
   activityId: string;
   activityName: string;
@@ -103,6 +122,10 @@ export type DailyReminderSummary = {
   nextOccurrence: EvaluatedOccurrence | null;
   nextTomorrowLabel: string | null;
   occurrences: EvaluatedOccurrence[];
+  dayParts: DayPart[];
+  remainingDayParts: DayPart[];
+  dayPartStates: DayPartState[];
+  hasTimedAlerts: boolean;
   statusLine: string;
   bellLabel: string | null;
   needsTimeSelection: boolean;
@@ -417,25 +440,62 @@ export function evaluateDailyReminderState(input: {
   let latestJournalFreqAt = input.recurrencePreference?.updatedAt || "";
   let latestJournalCancelAt = "";
   let latestJournalRequestedTimes: { at: string; times: string[] } | null = null;
+  let journalDayParts: DayPart[] = sanitizeDayParts(input.storedSchedule?.dayParts);
+  let journalDayPartDate: string | null = input.storedSchedule?.dayPartDate || null;
+  const skippedDayPartsByDate: Record<string, Set<DayPart>> = {};
+  if (input.storedSchedule?.skippedDayParts) {
+    for (const [dk, parts] of Object.entries(input.storedSchedule.skippedDayParts)) {
+      skippedDayPartsByDate[dk] = new Set(sanitizeDayParts(parts));
+    }
+  }
+  const storedUpdatedAt = input.storedSchedule?.updatedAt || "";
+  const isEstablishedRoutine = Boolean(
+    latestRecFreq || timesPerDay || input.storedSchedule?.slots?.length || input.storedSchedule?.dayParts?.length,
+  );
 
   for (const h of journalEntries) {
     if (h.source.owner && h.source.owner.toLowerCase() !== "self") continue;
-    const parsedFromQuote = parseTimesPerDay(h.semantics?.recurrence?.frequency || "", h.source.quote || "");
+    const quote = h.source.quote || "";
+    const parsedFromQuote = parseTimesPerDay(h.semantics?.recurrence?.frequency || "", quote);
     if (parsedFromQuote !== null) {
       timesPerDay = parsedFromQuote;
       latestJournalFreqAt = h.occurredAt;
     }
-    if (h.semantics?.reminderAction === "cancel" || isExplicitReminderCancellation(h.source.quote || "")) {
+    if (h.semantics?.reminderAction === "cancel" || isExplicitReminderCancellation(quote)) {
       latestJournalCancelAt = h.occurredAt;
     }
     const explicitTimes =
       h.semantics?.requestedTimes && h.semantics.requestedTimes.length > 0
         ? sanitizeClockSlots(h.semantics.requestedTimes)
-        : h.semantics?.reminderRequested || /\b(yaad\s+dila|remind)\b/i.test(h.source.quote || "")
-          ? parseExplicitClockTimes(h.source.quote || "")
+        : h.semantics?.reminderRequested || /\b(yaad\s+dila|remind)\b/i.test(quote)
+          ? parseExplicitClockTimes(quote)
           : [];
     if (explicitTimes.length > 0) {
       latestJournalRequestedTimes = { at: h.occurredAt, times: explicitTimes };
+    }
+
+    // Reconcile broad day-part preferences (Morning, Afternoon, Night) relative to entry capture date.
+    // A performed session log ("Watered plants in the afternoon") describes past execution — never overwrite schedule!
+    if (!h.semantics?.performed && (!storedUpdatedAt || h.occurredAt > storedUpdatedAt)) {
+      const parsedDp = parseDayPartTiming(quote, { isEstablishedRoutine });
+      const entryDateKey = localDateKeyInTz(h.occurredAt, timezone);
+      if (parsedDp.action === "set_recurring" && parsedDp.parts.length > 0) {
+        journalDayParts = sanitizeDayParts(parsedDp.parts);
+        journalDayPartDate = null;
+      } else if (parsedDp.action === "set_single_date" && parsedDp.parts.length > 0) {
+        const targetDk = resolveDateKeyFromOffset(entryDateKey, parsedDp.targetDateOffsetDays);
+        if (targetDk >= dateKey) {
+          journalDayParts = sanitizeDayParts(parsedDp.parts);
+          journalDayPartDate = targetDk;
+        }
+      } else if (parsedDp.action === "skip_today" && parsedDp.parts.length > 0) {
+        const targetDk = resolveDateKeyFromOffset(entryDateKey, parsedDp.targetDateOffsetDays);
+        if (!skippedDayPartsByDate[targetDk]) skippedDayPartsByDate[targetDk] = new Set();
+        for (const p of parsedDp.parts) skippedDayPartsByDate[targetDk].add(p);
+      } else if (parsedDp.action === "remove_recurring" && parsedDp.parts.length > 0) {
+        const removeSet = new Set(parsedDp.parts);
+        journalDayParts = journalDayParts.filter((p) => !removeSet.has(p));
+      }
     }
   }
 
@@ -532,7 +592,19 @@ export function evaluateDailyReminderState(input: {
   }
 
   const slots = schedule ? sanitizeClockSlots(schedule.slots) : [];
-  const targetCount = slots.length > 0 ? slots.length : effectiveTimesPerDay;
+  const activeDayParts: DayPart[] =
+    schedule?.status === "stopped"
+      ? []
+      : journalDayPartDate && journalDayPartDate !== dateKey
+        ? []
+        : sanitizeDayParts(journalDayParts);
+  const todaySkippedParts = skippedDayPartsByDate[dateKey] || new Set<DayPart>();
+  const targetCount =
+    slots.length > 0
+      ? slots.length
+      : activeDayParts.length > 0
+        ? activeDayParts.length
+        : effectiveTimesPerDay;
 
   const occurrences: EvaluatedOccurrence[] = [];
   let explicitCompletedCount = 0;
@@ -652,22 +724,55 @@ export function evaluateDailyReminderState(input: {
     });
   }
 
-  const skippedCount = occurrences.filter((o) => o.status === "skipped").length;
+  // Evaluate broad day-part states (deduplicating against overlapping exact clock slots!)
+  const exactCoveredParts = new Map<DayPart, string>();
+  for (const s of slots) {
+    const overlap = clockSlotOverlapsDayPart(s);
+    if (overlap && !exactCoveredParts.has(overlap)) {
+      exactCoveredParts.set(overlap, formatSlotTime(s));
+    }
+  }
+
+  let broadLogsRemaining = slots.length === 0 ? loggedCount : 0;
+  const dayPartStates: DayPartState[] = activeDayParts.map((part) => {
+    const label = formatDayPart(part);
+    const exactLabel = exactCoveredParts.get(part);
+    if (exactLabel) {
+      return { part, label, status: "covered_by_exact", exactSlotLabel: exactLabel };
+    }
+    if (todaySkippedParts.has(part) || schedule?.status === "paused_today") {
+      return { part, label, status: "skipped" };
+    }
+    if (broadLogsRemaining > 0) {
+      broadLogsRemaining -= 1;
+      return { part, label, status: "completed" };
+    }
+    return { part, label, status: "remaining" };
+  });
+
+  const remainingDayParts = dayPartStates
+    .filter((s) => s.status === "remaining")
+    .map((s) => s.part);
+  const hasTimedAlerts = Boolean(isScheduleActive && slots.length > 0);
+  const broadSkippedCount = dayPartStates.filter((s) => s.status === "skipped").length;
+
+  const skippedCount = occurrences.filter((o) => o.status === "skipped").length + (slots.length === 0 ? broadSkippedCount : 0);
   const openOccurrences = occurrences.filter(
     (o) => o.status === "due" || o.status === "snoozed" || o.status === "upcoming",
   );
   const allResolvedToday =
     (targetCount !== null && targetCount > 0 && loggedCount >= targetCount) ||
-    (occurrences.length > 0 && openOccurrences.length === 0 && occurrences.some((o) => o.status === "completed" || o.status === "skipped"));
+    (occurrences.length > 0 && openOccurrences.length === 0 && occurrences.some((o) => o.status === "completed" || o.status === "skipped")) ||
+    (slots.length === 0 && activeDayParts.length > 0 && remainingDayParts.length === 0 && dayPartStates.some((s) => s.status === "completed" || s.status === "skipped"));
 
-  // Once all occurrences resolve for the day, no due occurrence remains
+  // Reserve "Due now" strictly for actually scheduled exact occurrences — never broad day parts!
   const dueOccurrence =
-    !allResolvedToday && isScheduleActive
+    !allResolvedToday && isScheduleActive && slots.length > 0
       ? occurrences.find((o) => o.status === "due") || null
       : null;
 
   const nextOccurrence =
-    !allResolvedToday && isScheduleActive
+    !allResolvedToday && isScheduleActive && slots.length > 0
       ? occurrences.find((o) => o.status === "snoozed" || o.status === "upcoming") || null
       : null;
 
@@ -709,6 +814,16 @@ export function evaluateDailyReminderState(input: {
     statusLine = targetCount
       ? `${loggedCount} of ${targetCount} logged · ${nextStr}`
       : nextStr;
+  } else if (activeDayParts.length > 0 && slots.length === 0) {
+    if (loggedCount > 0 && targetCount && remainingDayParts.length > 0) {
+      statusLine = `${loggedCount} of ${targetCount} logged · ${formatDayPartsList(remainingDayParts)} remaining`;
+    } else if (remainingDayParts.length > 0) {
+      statusLine = `${formatDayPartsList(remainingDayParts)} · No timed alert set`;
+    } else {
+      statusLine = `${formatDayPartsList(activeDayParts)} · No timed alert set`;
+    }
+  } else if (journalDayPartDate && journalDayPartDate > dateKey && journalDayParts.length > 0 && slots.length === 0) {
+    statusLine = `Tomorrow ${formatDayPartsList(journalDayParts).toLowerCase()} · No timed alert set`;
   } else if (effectiveTimesPerDay && effectiveTimesPerDay >= 2 && slots.length === 0) {
     statusLine = `${effectiveTimesPerDay} times a day · Choose reminder times`;
   } else if (frequencyLabel && slots.length === 0) {
@@ -730,17 +845,22 @@ export function evaluateDailyReminderState(input: {
             : `Next · ${nextOccurrence.slotLabel}`;
       } else if (nextTomorrowLabel) {
         bellLabel = nextTomorrowLabel;
+      } else if (remainingDayParts.length > 0) {
+        bellLabel = formatDayPartsList(remainingDayParts);
       }
     } else if (schedule.status === "paused" || schedule.status === "paused_today") {
       bellLabel = schedule.status === "paused_today" ? "Paused today" : "Paused";
     } else if (schedule.status === "stopped") {
       bellLabel = "Alerts off";
     }
+  } else if (activeDayParts.length > 0) {
+    bellLabel = formatDayPartsList(activeDayParts);
   }
 
   const needsTimeSelection =
     Boolean(effectiveTimesPerDay || frequencyLabel) &&
     slots.length === 0 &&
+    activeDayParts.length === 0 &&
     schedule?.status !== "stopped" &&
     schedule?.status !== "paused";
 
@@ -748,6 +868,7 @@ export function evaluateDailyReminderState(input: {
     !effectiveTimesPerDay &&
     !frequencyLabel &&
     slots.length === 0 &&
+    activeDayParts.length === 0 &&
     !schedule;
 
   return {
@@ -766,6 +887,10 @@ export function evaluateDailyReminderState(input: {
     nextOccurrence,
     nextTomorrowLabel,
     occurrences,
+    dayParts: activeDayParts,
+    remainingDayParts,
+    dayPartStates,
+    hasTimedAlerts,
     statusLine,
     bellLabel,
     needsTimeSelection,

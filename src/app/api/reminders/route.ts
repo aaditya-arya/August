@@ -13,6 +13,7 @@ import {
   type ReminderSchedule,
   type ReminderStatus,
 } from "@/lib/reminders";
+import { sanitizeDayParts } from "@/lib/day-parts";
 import {
   listUserPushSubscriptions,
   persistReminderSchedule,
@@ -110,17 +111,27 @@ async function handlePOST(request: Request) {
 
     if (action === "upsert_schedule") {
       const slots = sanitizeClockSlots(body.slots);
-      const statusRaw = typeof body.status === "string" ? body.status : slots.length ? "active" : "unconfigured";
+      const dayParts = sanitizeDayParts(body.dayParts);
+      const dayPartDate =
+        typeof body.dayPartDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.dayPartDate)
+          ? body.dayPartDate
+          : null;
+      const statusRaw =
+        typeof body.status === "string"
+          ? body.status
+          : slots.length || dayParts.length
+            ? "active"
+            : "unconfigured";
       const status: ReminderStatus = ["unconfigured", "active", "paused", "paused_today", "stopped"].includes(statusRaw)
         ? (statusRaw as ReminderStatus)
         : "active";
-      if (status === "active" && slots.length === 0) {
-        return NextResponse.json({ error: "Choose at least one reminder time." }, { status: 400 });
+      if (status === "active" && slots.length === 0 && dayParts.length === 0) {
+        return NextResponse.json({ error: "Choose at least one part of the day or exact time." }, { status: 400 });
       }
       const timesPerDay =
         typeof body.timesPerDay === "number" && Number.isInteger(body.timesPerDay) && body.timesPerDay >= 1 && body.timesPerDay <= 12
           ? body.timesPerDay
-          : slots.length || existing?.timesPerDay || null;
+          : slots.length || dayParts.length || existing?.timesPerDay || null;
       const lockScreenDetail: LockScreenDetail =
         body.lockScreenDetail === "detailed" ? "detailed" : existing?.lockScreenDetail || "minimal";
       const quietHours =
@@ -143,8 +154,11 @@ async function handlePOST(request: Request) {
               ? `${timesPerDay} times a day`
               : existing?.frequencyLabel || "Daily",
         slots,
+        dayParts,
+        dayPartDate,
+        skippedDayParts: existing?.skippedDayParts || {},
         timezone,
-        channel: hasPushChannel ? "web_push" : "in_app_only",
+        channel: slots.length > 0 && hasPushChannel ? "web_push" : "in_app_only",
         lockScreenDetail,
         quietHours,
         pausedOnDay: status === "paused_today" ? localDateKeyInTz(now, timezone) : null,

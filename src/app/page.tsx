@@ -52,6 +52,7 @@ import {
   type HomeRoutineItem,
 } from "@/lib/home-ranking";
 import { sanitizeHttpUrl } from "@/lib/semantic-contract";
+import { getDeviceInAppOnlyLabel } from "@/lib/push-client";
 import {
   formatSlotTime,
   formatTimeInTimezone,
@@ -335,6 +336,10 @@ export default function HomePage() {
       nextOccurrence: null,
       nextTomorrowLabel: null,
       occurrences: [],
+      dayParts: [],
+      remainingDayParts: [],
+      dayPartStates: [],
+      hasTimedAlerts: false,
       statusLine: "",
       bellLabel: null,
       needsTimeSelection: true,
@@ -911,19 +916,23 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Scoped, Non-Stale Organizing Banner with Safe Retry & Dismiss */}
+        {/* Compact item-specific Organizing Strip with Safe Retry (never re-submits original!) */}
         {showOrgBanner && organization && (
           <div
             role="status"
             data-testid="scoped-organizing-banner"
-            className="august-card rounded-2xl px-4 py-3 text-sm text-foreground flex flex-wrap items-center justify-between gap-3"
+            className="rounded-2xl border border-border/75 bg-surface px-3.5 py-2 text-xs text-foreground flex flex-wrap items-center justify-between gap-2 shadow-xs"
           >
-            <span className="text-muted">
+            <span className="text-muted min-w-0">
               {organization.state === "processing"
-                ? `Organizing ${organization.pendingCount} recent ${organization.pendingCount === 1 ? "note" : "notes"} — your original writing is saved.`
-                : `${organization.failedCount} saved ${organization.failedCount === 1 ? "note needs" : "notes need"} a retry to finish organizing. Your originals are safe.`}
+                ? `Organizing ${organization.pendingCount} recent ${organization.pendingCount === 1 ? "note" : "notes"}…`
+                : `Saved to August · ${organization.failedCount} ${organization.failedCount === 1 ? "note needs" : "notes need"} a retry.`}
+              {" "}
+              <Link href="/journal" className="text-accent font-medium hover:underline">
+                View entry
+              </Link>
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 disabled={retryingOrg}
@@ -936,17 +945,18 @@ export default function HomePage() {
                     setRetryingOrg(false);
                   }
                 }}
-                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3.5 py-1.5 text-xs font-semibold text-accent hover:bg-accent hover:text-white dark:hover:text-background transition-colors cursor-pointer"
+                className="min-h-[36px] inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-accent hover:bg-accent hover:text-white dark:hover:text-background transition-colors cursor-pointer"
               >
-                {retryingOrg && <Loader2 size={12} className="animate-spin" />}
+                {retryingOrg && <Loader2 size={11} className="animate-spin" />}
                 Retry organizing
               </button>
               <button
                 type="button"
+                aria-label="Dismiss organizing status"
                 onClick={() => setDismissedOrgKey(orgKey)}
-                className="min-h-[38px] px-2 text-xs text-muted hover:text-foreground cursor-pointer"
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full text-muted hover:text-foreground cursor-pointer"
               >
-                Dismiss
+                <X size={13} />
               </button>
             </div>
           </div>
@@ -971,8 +981,10 @@ export default function HomePage() {
             <Loader2 size={15} className="animate-spin text-accent" /> Opening your day…
           </p>
         ) : (
-          <div className={useTwoColumns ? "grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 lg:gap-6 items-start" : "space-y-4 sm:space-y-5"}>
-            {/* LEFT / PRIMARY COLUMN: Urgent Obligation (first on both mobile & desktop) */}
+          <div className={useTwoColumns ? "grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 lg:gap-6 items-start" : "space-y-4 sm:space-y-5"}>
+            {/* LEFT COLUMN WRAPPER: on mobile uses `contents` so reminder sits before More; on desktop stacks primary + More flush with ZERO right-column gap! */}
+            <div className={useTwoColumns ? "contents lg:flex lg:flex-col lg:col-span-7 lg:gap-4" : "space-y-4"}>
+            {/* LEFT / PRIMARY: Urgent Obligation (first on both mobile & desktop) */}
             {primaryFocus && (() => {
                   const item = primaryFocus;
                   const proj = item.projection;
@@ -1000,7 +1012,7 @@ export default function HomePage() {
                     <section
                       aria-labelledby="now-heading"
                       data-testid="what-matters-now"
-                      className={useTwoColumns ? "lg:col-span-7 space-y-2.5 sm:space-y-3" : "space-y-2.5 sm:space-y-3"}
+                      className="order-1 lg:order-none space-y-2 sm:space-y-2.5"
                     >
                       <div className="flex items-baseline justify-between gap-3">
                         <h2
@@ -1075,12 +1087,19 @@ export default function HomePage() {
                               ) : null}
                             </div>
 
-                            {showProjectedFlow && proj && proj.confirmedPrerequisite?.value ? (
-                              <p data-testid="primary-focus-headline" className="text-sm text-foreground/85 leading-snug">
-                                <span className="font-semibold text-foreground">{proj.headline}</span>
-                                {proj.subline ? ` · ${proj.subline}` : ""}
-                              </p>
-                            ) : showProjectedFlow && proj && !item.compactMetaLine ? (
+                            {showProjectedFlow && proj && proj.confirmedPrerequisite?.value ? (() => {
+                              // Never repeat the 1-hour estimate twice when compactMetaLine already displays it!
+                              const rawSub = proj.subline || "";
+                              const cleanSub = item.compactMetaLine && /\bhour|\bmin/i.test(item.compactMetaLine)
+                                ? rawSub.replace(/\s*·?\s*(?:about\s+)?\d+\s*(?:hour|hr|min)\w*/gi, "").trim()
+                                : rawSub;
+                              return (
+                                <p data-testid="primary-focus-headline" className="text-sm text-foreground/85 leading-snug">
+                                  <span className="font-semibold text-foreground">{proj.headline}</span>
+                                  {cleanSub ? ` · ${cleanSub}` : ""}
+                                </p>
+                              );
+                            })() : showProjectedFlow && proj && !item.compactMetaLine ? (
                               <p data-testid="primary-focus-headline" className="text-sm text-muted leading-snug">
                                 {proj.headline}
                               </p>
@@ -1088,9 +1107,9 @@ export default function HomePage() {
                               <p className="text-sm text-muted">{shortenLine(item.secondaryLine, 120)}</p>
                             ) : null}
 
-                            {/* Primary mulberry pill action row */}
+                            {/* Primary mulberry pill action row (infrequent actions tucked into accessible overflow!) */}
                             {showProjectedFlow && proj && item.activityId ? (
-                              <div className="flex flex-wrap items-center gap-2 pt-2">
+                              <div className="flex flex-wrap items-center gap-2 pt-1.5">
                                 {proj.primaryAction.id === "resolve_prerequisite" && activePrereq && (
                                   <button
                                     type="button"
@@ -1106,7 +1125,7 @@ export default function HomePage() {
                                     href={proj.primaryAction.url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 shadow-sm"
+                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-4 sm:px-5 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 shadow-sm"
                                   >
                                     {proj.primaryAction.label} <ExternalLink size={13} />
                                   </a>
@@ -1117,7 +1136,7 @@ export default function HomePage() {
                                   <button
                                     type="button"
                                     onClick={() => setHeroPanel(heroPanel === "focus" ? "none" : "focus")}
-                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 shadow-sm cursor-pointer"
+                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-4 sm:px-5 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 shadow-sm cursor-pointer"
                                   >
                                     <Play size={13} /> {proj.primaryAction.label}
                                   </button>
@@ -1129,7 +1148,7 @@ export default function HomePage() {
                                     type="button"
                                     disabled={Boolean(busyAction)}
                                     onClick={() => void handleCompleteAttentionTask(item)}
-                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 shadow-sm cursor-pointer"
+                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-accent px-4 sm:px-5 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 shadow-sm cursor-pointer"
                                   >
                                     <CheckCircle2 size={14} /> {proj.primaryAction.label}
                                   </button>
@@ -1139,30 +1158,22 @@ export default function HomePage() {
                                   <button
                                     type="button"
                                     onClick={() => void copyChosenTitle(proj.confirmedPrerequisite!.value!)}
-                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-surface/90 px-4 py-2 text-xs font-semibold text-foreground hover:border-accent/50 cursor-pointer"
+                                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-surface/90 px-3.5 py-2 text-xs font-semibold text-foreground hover:border-accent/50 cursor-pointer"
                                   >
                                     {copiedTitle ? <Check size={13} className="text-accent" /> : <Copy size={13} />}
                                     {copiedTitle ? "Copied" : "Copy title"}
                                   </button>
                                 )}
 
-                                {proj.hasUnobtrusiveAddLink && !proj.openPrerequisite && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setHeroPanel(heroPanel === "link" ? "none" : "link")}
-                                    className="min-h-[44px] inline-flex items-center gap-1 rounded-full border border-border/80 bg-surface/90 px-3.5 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
-                                  >
-                                    <Link2 size={12} /> Add link
-                                  </button>
-                                )}
-
                                 <button
                                   type="button"
+                                  aria-label={`More actions for ${item.title}`}
                                   aria-expanded={heroPanel === "more"}
                                   onClick={() => setHeroPanel(heroPanel === "more" ? "none" : "more")}
-                                  className="min-h-[44px] inline-flex items-center gap-1 rounded-full border border-border/75 bg-surface/85 px-3.5 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+                                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1 rounded-full border border-border/75 bg-surface/85 px-2.5 sm:px-3.5 py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
                                 >
-                                  <MoreHorizontal size={14} /> More
+                                  <MoreHorizontal size={16} />
+                                  <span className="hidden sm:inline">More</span>
                                 </button>
                               </div>
                             ) : (
@@ -1796,14 +1807,15 @@ export default function HomePage() {
                 )}
               </section>
             )}
+            </div>
 
             {/* RIGHT / COMPANION COLUMN: Tactile Reminder Card + At Most One Remembered Moment */}
             {hasRightColumn && (
               <div
                 className={
                   useTwoColumns
-                    ? "order-2 lg:order-none lg:col-span-5 lg:row-span-2 lg:col-start-8 lg:row-start-1 space-y-4 sm:space-y-5 lg:pt-10"
-                    : "space-y-4 sm:space-y-5"
+                    ? "order-2 lg:order-none lg:col-span-5 space-y-3.5 sm:space-y-5 lg:pt-9"
+                    : "space-y-3.5 sm:space-y-5"
                 }
               >
                 {/* FEATURED REMINDER / ROUTINE CARD (surfaces alongside urgent work!) */}
@@ -1868,9 +1880,11 @@ export default function HomePage() {
 
                           {r.reminder.schedule && (
                             <p className="text-[11.5px] text-muted">
-                              {r.reminder.schedule.channel === "web_push"
-                                ? "Phone & browser push active"
-                                : "In August only · No phone alert"}
+                              {r.reminder.hasTimedAlerts
+                                ? r.reminder.schedule.channel === "web_push"
+                                  ? "Browser & device alerts active"
+                                  : getDeviceInAppOnlyLabel()
+                                : "Part-of-day preference · No timed alert set"}
                             </p>
                           )}
 

@@ -973,7 +973,7 @@ async function main() {
     console.log("✓ 08-v2-detail-responsibility.png");
 
     await deskPage.goto(`${origin}/activities/${encodeURIComponent(vestAct.id)}`, { waitUntil: "networkidle" });
-    await deskPage.waitForSelector('button:has-text("Edit / Pause / Stop")');
+    await deskPage.waitForSelector('button:has-text("Reminder settings")');
     await deskPage.screenshot({ path: path.join(SCREENSHOT_DIR, "09-v2-detail-practice.png") });
     console.log("✓ 09-v2-detail-practice.png");
 

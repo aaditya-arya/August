@@ -523,7 +523,10 @@ test("J1: Example Day (6 pm, 7 pm due, snooze, skip vs pause today, daily_total 
     paths: [["Health", "Vestibular exercises"]],
     history: withOneMore,
   };
-  const practiceState = resolveDailyPracticeState(practiceAct, "2026-12-30", IST);
+  const practiceState = resolveDailyPracticeState(practiceAct, {
+    dateKey: "2026-12-30",
+    timezone: IST,
+  });
   assert.equal(practiceState.sessionCount, 3);
 
   // 6) Early session at 6:40 pm covers 7:00 pm slot -> at 7:00 pm, reminder is suppressed & day is complete!

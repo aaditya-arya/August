@@ -673,47 +673,101 @@ export function SetupWorkspace({
           >
             <h2 className="text-lg font-serif font-medium text-foreground">{groupTitle}</h2>
             <ul className="divide-y divide-border/55">
-              {items.map((step) => (
-                <li key={step.id} className="py-2.5 flex items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void toggleStep(step)}
-                    aria-label={
-                      step.completed
-                        ? `Reopen ${step.title}`
-                        : `Complete ${step.title}`
-                    }
-                    className={`shrink-0 cursor-pointer transition-colors ${
-                      step.completed
-                        ? "text-[var(--sage-ink)]"
-                        : "text-muted hover:text-accent"
-                    }`}
-                  >
-                    {step.completed ? <CheckCircle2 size={18} /> : <Circle size={18} />}
-                  </button>
-                  <span
-                    className={`text-[15px] leading-snug ${
-                      step.completed ? "line-through text-muted" : "text-foreground"
-                    }`}
-                  >
-                    {step.title}
-                  </span>
-                  {step.completed ? (
-                    <span className="ml-auto rounded-full bg-[var(--sage-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--sage-ink)] shrink-0">
-                      Finished
-                    </span>
-                  ) : step.isVerification ? (
-                    <span className="ml-auto rounded-full bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 shrink-0">
-                      Waiting · Verification
-                    </span>
-                  ) : (
-                    <span className="ml-auto rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-muted shrink-0">
-                      Ready
-                    </span>
-                  )}
-                </li>
-              ))}
+              {items.map((step) => {
+                const isActiveStep = !step.completed && nextStep?.id === step.id;
+                const isAwaitingExternal =
+                  step.isVerification &&
+                  /\b(wait(?:ing)?|pending|sent|submitted|review|approval|otp|response)\b/i.test(
+                    `${step.title} ${activity.readableSummary || ""}`,
+                  );
+                return (
+                  <li key={step.id} className="py-3 space-y-2.5">
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void toggleStep(step)}
+                        aria-label={
+                          step.completed
+                            ? `Reopen ${step.title}`
+                            : `Complete ${step.title}`
+                        }
+                        className={`shrink-0 min-h-[36px] min-w-[36px] inline-flex items-center justify-center cursor-pointer transition-colors ${
+                          step.completed
+                            ? "text-[var(--sage-ink)]"
+                            : "text-muted hover:text-accent"
+                        }`}
+                      >
+                        {step.completed ? <CheckCircle2 size={18} /> : <Circle size={18} />}
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <span
+                          className={`text-[15px] leading-snug block ${
+                            step.completed ? "line-through text-muted" : "text-foreground font-medium"
+                          }`}
+                        >
+                          {step.title}
+                        </span>
+                      </div>
+                      {step.completed ? (
+                        <span className="ml-auto rounded-full bg-[var(--sage-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--sage-ink)] shrink-0">
+                          Finished
+                        </span>
+                      ) : step.isVerification ? (
+                        <span className="ml-auto rounded-full bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300 shrink-0">
+                          {isAwaitingExternal ? "Awaiting a response" : "Still need to verify"}
+                        </span>
+                      ) : (
+                        <span className="ml-auto rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-muted shrink-0">
+                          Ready
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Active step action rendered ONCE directly on its row (no duplicate card!) */}
+                    {isActiveStep && !resolution.setupTransitionedToClients && (
+                      <div className="pl-11 flex flex-wrap items-center gap-2">
+                        {primaryLink && (
+                          <a
+                            href={primaryLink.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-white dark:text-background hover:opacity-95"
+                          >
+                            <ExternalLink size={13} /> Open {primaryLink.label}
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void toggleStep(step)}
+                          className={`min-h-[40px] rounded-full px-4 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                            primaryLink
+                              ? "border border-border bg-surface text-foreground hover:border-accent/50"
+                              : "bg-accent text-white dark:text-background hover:opacity-95"
+                          }`}
+                        >
+                          {step.isVerification ? "Mark verified" : "Mark completed"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAddingLink((v) => !v)}
+                          className="min-h-[40px] inline-flex items-center gap-1 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+                        >
+                          <Link2 size={13} /> {primaryLink ? "Links" : "Add link"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowCapture((v) => !v)}
+                          className="min-h-[40px] rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+                        >
+                          Record update
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ))}
@@ -742,54 +796,9 @@ export function SetupWorkspace({
         )}
       </section>
 
-      {/* Continue where you left off (single relevant next action) */}
-      {!resolution.setupTransitionedToClients && nextStep && (
-        <section
-          aria-label="Continue where you left off"
-          className="rounded-3xl bg-[var(--surface-subtle)]/75 border border-border/70 p-5 md:p-6 space-y-3"
-        >
-          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
-            Continue where you left off
-          </p>
-          <p className="text-base font-medium text-foreground">{nextStep.title}</p>
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            {primaryLink && (
-              <a
-                href={primaryLink.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95"
-              >
-                <ExternalLink size={14} /> Open {primaryLink.label}
-              </a>
-            )}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void toggleStep(nextStep)}
-              className={`rounded-xl px-4 py-2 text-sm font-semibold cursor-pointer disabled:opacity-50 ${
-                primaryLink
-                  ? "border border-border bg-surface text-foreground hover:border-accent/50"
-                  : "bg-accent text-white dark:text-background hover:opacity-95"
-              }`}
-            >
-              {nextStep.isVerification ? "Mark verified" : "Mark completed"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setAddingLink((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-3.5 py-2 text-sm font-medium text-muted hover:text-foreground cursor-pointer"
-            >
-              <Link2 size={14} /> {primaryLink ? "Links" : "Add link"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCapture((v) => !v)}
-              className="rounded-xl border border-border bg-surface px-4 py-2 text-sm font-medium text-foreground hover:border-accent/50 cursor-pointer"
-            >
-              Record update
-            </button>
-          </div>
+      {/* Link editor panel when toggled from the active step row (no duplicate step card!) */}
+      {!resolution.setupTransitionedToClients && nextStep && addingLink && (
+        <section aria-label="Saved destination link" className="rounded-3xl bg-surface border border-border/75 p-5 space-y-3">
           {addingLink && (
             <form
               onSubmit={saveVerificationLink}

@@ -110,6 +110,7 @@ export function ResponsibilityWorkspace({
   );
   const [choiceInput, setChoiceInput] = useState("");
   const [compareOpen, setCompareOpen] = useState(false);
+  const [morePrereqActions, setMorePrereqActions] = useState(false);
   const [planStart, setPlanStart] = useState(() =>
     projection.plannedBlock
       ? format(new Date(projection.plannedBlock.startIso), "yyyy-MM-dd'T'HH:mm")
@@ -552,9 +553,6 @@ export function ResponsibilityWorkspace({
                 <Circle size={15} />
               )}
               <span>{/\bform\b/i.test(projection.title) ? "Fill form" : projection.title}</span>
-              {projection.effortEstimateLabel && !projection.isCompleted && (
-                <span className="text-xs opacity-75">· {projection.effortEstimateLabel}</span>
-              )}
             </button>
 
             {/* Easy copy button once a title/value is chosen */}
@@ -569,13 +567,6 @@ export function ResponsibilityWorkspace({
               </button>
             )}
           </div>
-
-          {activePrereq.status !== "confirmed" && !projection.isCompleted && (
-            <p className="text-xs text-muted">
-              Waiting on <span className="font-medium text-foreground">{activePrereq.label}</span> before starting
-              {projection.effortEstimateLabel ? ` (${projection.effortEstimateLabel.toLowerCase()} estimated)` : ""}.
-            </p>
-          )}
         </section>
       )}
 
@@ -588,7 +579,7 @@ export function ResponsibilityWorkspace({
           <h2 className="text-xl font-serif font-medium text-foreground">
             {projection.headline}
           </h2>
-          {projection.subline && (
+          {projection.subline && !due && (
             <p className="text-sm text-muted leading-relaxed">{projection.subline}</p>
           )}
         </div>
@@ -596,11 +587,11 @@ export function ResponsibilityWorkspace({
         {/* Action buttons derived strictly from current evidence */}
         {!projection.isCompleted ? (
           <div className="flex flex-wrap items-center gap-2.5">
-            {projection.primaryAction.id === "resolve_prerequisite" && activePrereq && (
+            {projection.primaryAction.id === "resolve_prerequisite" && activePrereq && activePanel !== "prereq" && (
               <button
                 type="button"
-                onClick={() => setActivePanel(activePanel === "prereq" ? "none" : "prereq")}
-                className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
+                onClick={() => setActivePanel("prereq")}
+                className="min-h-[44px] rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white dark:text-background hover:opacity-95 cursor-pointer"
               >
                 {projection.primaryAction.label}
               </button>
@@ -833,7 +824,7 @@ export function ResponsibilityWorkspace({
                       "Marked as already decided.",
                     )
                   }
-                  className="rounded-lg border border-border bg-surface px-2.5 py-1.5 font-medium text-foreground hover:border-accent/45 cursor-pointer"
+                  className="min-h-[36px] rounded-lg border border-border bg-surface px-2.5 py-1.5 font-medium text-foreground hover:border-accent/45 cursor-pointer"
                 >
                   Already decided
                 </button>
@@ -854,36 +845,48 @@ export function ResponsibilityWorkspace({
                       "Reopened decision.",
                     )
                   }
-                  className="rounded-lg border border-border bg-surface px-2.5 py-1.5 font-medium text-foreground hover:border-accent/45 cursor-pointer"
+                  className="min-h-[36px] rounded-lg border border-border bg-surface px-2.5 py-1.5 font-medium text-foreground hover:border-accent/45 cursor-pointer"
                 >
                   Reopen decision
                 </button>
               )}
               <button
                 type="button"
-                disabled={busy}
-                onClick={() =>
-                  void savePrereqDecision(
-                    {
-                      prereqId: activePrereq.id,
-                      label: activePrereq.label,
-                      kind: activePrereq.kind,
-                      status: "removed",
-                    },
-                    "Prerequisite removed.",
-                  )
-                }
-                className="inline-flex items-center gap-1 px-2 py-1.5 text-muted hover:text-rose-600 cursor-pointer"
+                aria-expanded={morePrereqActions}
+                onClick={() => setMorePrereqActions((v) => !v)}
+                className="ml-auto min-h-[36px] rounded-lg px-2.5 py-1.5 text-muted hover:text-foreground cursor-pointer"
               >
-                <Trash2 size={12} /> Remove prerequisite
+                {morePrereqActions ? "Fewer options" : "More options"}
               </button>
-              <button
-                type="button"
-                onClick={() => setActivePanel("focus")}
-                className="ml-auto text-muted hover:text-foreground cursor-pointer"
-              >
-                Work out of order →
-              </button>
+              {morePrereqActions && (
+                <div className="w-full flex flex-wrap items-center gap-3 pt-1.5 border-t border-border/50">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void savePrereqDecision(
+                        {
+                          prereqId: activePrereq.id,
+                          label: activePrereq.label,
+                          kind: activePrereq.kind,
+                          status: "removed",
+                        },
+                        "Prerequisite removed.",
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-1.5 text-muted hover:text-rose-600 cursor-pointer"
+                  >
+                    <Trash2 size={12} /> Remove prerequisite
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActivePanel("focus")}
+                    className="text-muted hover:text-foreground cursor-pointer"
+                  >
+                    Work out of order →
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
